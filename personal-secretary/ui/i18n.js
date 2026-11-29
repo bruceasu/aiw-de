@@ -1223,6 +1223,14 @@
     '请经理评估': 'Ask the manager to review',
     '愿望': 'Wish',
     '已删除对话的愿望回执': 'Wish receipts from deleted conversations',
+    '员工任务': 'Employee task',
+    '变更文件': 'Changed files',
+    '执行检查': 'Checks run',
+    '未运行的检查': 'Checks skipped',
+    '查看可派工项目': 'Check authorized projects',
+    '当前账号没有可写项目授权。': 'This account has no writable project grant.',
+    '预先授权的项目': 'Preauthorized project',
+    '确认派给员工': 'Confirm and assign to an employee',
     '打开许愿池中的需求': 'Open the requirement in the wish pool',
     '确认提交后保存到许愿池，不会启动工作。': 'Confirmed submissions are saved in the wish pool and do not start work.'
   });

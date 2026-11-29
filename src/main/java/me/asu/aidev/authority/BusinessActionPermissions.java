@@ -157,7 +157,8 @@ public class BusinessActionPermissions {
                 && p.action() == ActionScope.Action.A05 && active(p) && p.usedUses() < p.maximumUses()
                 && (p.scopeKind() == Scope.ALL || p.scopeKind() == Scope.PLAN && plan.equals(p.scopeId())))
                 .findFirst().orElseThrow(() -> new SecurityException("PLAN_CONFIRMATION_REQUIRED: authorize plan confirmation before factory execution"));
-        var rule = new ActionScope(ActionScope.Action.A05, plan, null, "ALLOW", Set.of("DRAFT"), 0, permission.maximumUses(), Map.of());
+        var rule = new ActionScope(ActionScope.Action.A05, plan, null, "ALLOW", Set.of("DRAFT"), 0, permission.maximumUses(),
+                Map.of("reason","Confirm the task requested by the authorized Agent"));
         var grant = grants.issueForPermission(permission, rule, repo.actor(permission.ownerId()));
         targets.getObject().check(permission, rule, null, null);
         repo.jdbc().update("INSERT INTO authority_permission_child(grant_id,permission_id,request_id,source_plan,source_task,question_id) VALUES(?,?,?,?,NULL,NULL)",

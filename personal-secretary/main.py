@@ -478,6 +478,11 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
                         result = runtime.selected_goals.follow(data["requestId"], "answer",
                             {"revision": data["revision"], "questionId": data["questionId"],
                              "requestId": data["replyId"], "body": data["body"]})
+                    elif self.path == "/api/goal-assignment":
+                        result = runtime.selected_goals.follow(data["requestId"], "assignment")
+                    elif self.path == "/api/goal-assign":
+                        result = runtime.selected_goals.follow(data["requestId"], "assign",
+                            {key: data[key] for key in ("revision", "adviceId", "projectId", "confirmed")})
                     elif self.path == "/api/question-preview":
                         result = runtime.question_projection(data["questionId"], data["requestVersion"], data["rawAnswer"], data.get("selectedGoal", ""), data.get("necessaryContext", ""))
                     elif self.path == "/api/question-reply":

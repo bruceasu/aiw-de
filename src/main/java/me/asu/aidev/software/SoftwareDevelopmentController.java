@@ -25,6 +25,12 @@ public class SoftwareDevelopmentController {
     @PostMapping("/api/r1/authority/goal-proposals/{id}/answer") @ResponseBody public Object wishAnswer(HttpServletRequest request,@PathVariable String id,@RequestBody String raw){
         return secretaryWishes.answer(principal(request),request.getHeader("X-AIW-Agent-Boot"),id,read(raw,SecretaryWishes.Answer.class));
     }
+    @GetMapping("/api/r1/authority/goal-proposals/{id}/assignment") @ResponseBody public Object wishAssignment(HttpServletRequest request,@PathVariable String id){
+        return secretaryWishes.assignment(principal(request),request.getHeader("X-AIW-Agent-Boot"),id);
+    }
+    @PostMapping("/api/r1/authority/goal-proposals/{id}/assign") @ResponseBody public Object wishAssign(HttpServletRequest request,@PathVariable String id,@RequestBody String raw){
+        return secretaryWishes.assign(principal(request),request.getHeader("X-AIW-Agent-Boot"),id,read(raw,SecretaryWishes.Assign.class));
+    }
     private AuthorityBoundary.Principal principal(HttpServletRequest request){return (AuthorityBoundary.Principal)request.getAttribute("authorityPrincipal");}
     @PostMapping("/api/r1/authority/software-development/read") @ResponseBody public Object progress(@RequestBody String raw){var r=read(raw,Read.class);return delivery.read(r.ownerId(),r.planId());}
     @ExceptionHandler(SecurityException.class) @ResponseBody public ResponseEntity<?> denied(){return ResponseEntity.status(403).body(Map.of("code","SOFTWARE_SCOPE_DENIED"));}

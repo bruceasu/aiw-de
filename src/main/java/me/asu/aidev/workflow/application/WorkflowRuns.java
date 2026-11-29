@@ -26,6 +26,7 @@ import me.asu.aidev.execution.tools.SharedToolAccess;
 /** Workflow routing reuses the existing task executor; it does not call models itself. */
 @Service
 public class WorkflowRuns {
+    private static final String AGENT_PROJECT_REQUEST="agent-project:";
     public static final String REQUIRED_CHECKS = "required-command-checks-v1";
     @org.springframework.beans.factory.annotation.Autowired
     private me.asu.aidev.workflow.jdbc.JdbcWorkflowTaskReadRepository taskReadRepository;
@@ -410,7 +411,7 @@ public class WorkflowRuns {
         return db.decode((String)rows.getFirst().get("run_json"),Run.class);
     }
     @Transactional public Run start(String request,String definitionId,long expectedVersion,String input,String location) {
-        if(request!=null&&request.startsWith("caretaker:"))throw new IllegalArgumentException("Reserved request identifier");
+        requireOrdinaryRequest(request);
         String digest=AuthorityRepository.hash(db.encode(Arrays.asList("workflow",definitionId,expectedVersion,input,location)));
         var previous=replay(request,digest);if(previous!=null)return previous;
         var definition=definition(definitionId);
@@ -437,7 +438,7 @@ public class WorkflowRuns {
                 acceptance,requiredChecks,runtimeProfile,List.of());
     }
     @Transactional public Run simple(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<Material> sources,boolean workspaceTools,List<GuardContract.Command> commands,boolean autonomousShell,String acceptance,List<String> requiredChecks,String runtimeProfile,List<SharedToolAccess.Ref> sharedTools) {
-        if(request!=null&&request.startsWith("caretaker:"))throw new IllegalArgumentException("Reserved request identifier");
+        requireOrdinaryRequest(request);
         if(assignment==null)assignment=memberId==null?Assignment.GENERAL:Assignment.MEMBER;
         requiredSkills=requiredSkills==null?List.of():List.copyOf(requiredSkills);
         sources=sources==null?List.of():List.copyOf(sources);
@@ -458,9 +459,16 @@ public class WorkflowRuns {
         return start(request,digest,null,0,spec,"",location);
     }
     private String delegationKey(AuthorityBoundary.Principal agent,String request) {
+        return delegationKey(agent,request,"secretary");
+    }
+    private void requireOrdinaryRequest(String request) {
+        if(request!=null&&(request.startsWith("caretaker:")||request.startsWith(AGENT_PROJECT_REQUEST)))
+            throw new IllegalArgumentException("Reserved request identifier");
+    }
+    private String delegationKey(AuthorityBoundary.Principal agent,String request,String purpose) {
         if(!agent.equals(boundary.optionalPrincipal()))throw new SecurityException("Current authenticated Agent required");
         me.asu.aidev.authority.ActionPermissionContract.uuid(request);
-        return UUID.nameUUIDFromBytes(("secretary:"+agent.worker()+":"+request).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        return UUID.nameUUIDFromBytes((purpose+":"+agent.worker()+":"+request).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
     }
     /** Authenticated machine port. A text task cannot expand workspace or command permissions. */
     @Transactional public Run delegate(AuthorityBoundary.Principal agent,String request,String instruction,String member,List<String> skills) {
@@ -473,10 +481,14 @@ public class WorkflowRuns {
         return start(key,digest,null,0,spec,"",null,agent);
     }
     @Transactional public Map<String,Object> delegation(AuthorityBoundary.Principal agent,String request) {
-        String key=delegationKey(agent,request);boundary.lock();
+        return delegation(agent,request,delegationKey(agent,request),false);
+    }
+    private Map<String,Object> delegation(AuthorityBoundary.Principal agent,String request,String key,boolean includeCompleted) {
+        boundary.lock();
         var run=db.jdbc().query("SELECT run_json FROM workflow_execution WHERE actor=? AND request_id=?",
             (rs,i)->db.decode(rs.getString(1),Run.class),db.actor(agent.owner()),key).stream().findFirst().orElseThrow();
         var task=currentTask(run);
+        if(task==null&&includeCompleted&&run.completedTaskId!=null)task=tasks.find(new TaskId(run.completedTaskId)).orElse(null);
         if(run.state.equals("RUNNING")&&task!=null&&Set.of(TaskState.FAILED,TaskState.CANCELLED).contains(task.state())) {
             run.state="FAILED";event(run,"FAILED","Worker task "+task.state()+"; inspect the existing execution before retrying");persist(run);
         }
@@ -489,6 +501,44 @@ public class WorkflowRuns {
         status.put("activeLease",task!=null&&tasks.findLease(task.id()).isPresent());
         status.put("report",result);status.put("message",run.events.isEmpty()?"":run.events.getLast().content());
         status.put("executionPath","/ui/tasks?execution="+run.id);
+        return status;
+    }
+    @Transactional public void delegateWish(AuthorityBoundary.Principal agent,String request,String instruction,
+            me.asu.aidev.software.SecretaryWishWorkspace.ApprovedProject project) {
+        String key=AGENT_PROJECT_REQUEST+delegationKey(agent,request,"agent-project");
+        if(!agent.owner().equals(project.owner()))throw new SecurityException("Project authorization belongs to another owner.");
+        boolean requiresSource=instruction.length()>8000;
+        String task=requiresSource?"Read the frozen Confirmed wish reference. Complete its requested changes in this project and report the result.":text(instruction,8000);
+        List<Material> materials=requiresSource?List.of(new Material("knowledge","Confirmed wish",instruction,null)):List.of();
+        String digest=AuthorityRepository.hash(db.encode(List.of("agent-project",project.project().id(),instruction)));
+        if(replay(db.actor(agent.owner()),key,digest)!=null)return;
+        var checks=project.commands().stream().map(GuardContract.Command::id).toList();
+        var spec=new Spec(project.project().name(),task,"task",List.of(new Node("task","Task",Kind.TASK,task,
+            null,Map.of(),null,Assignment.AUTO,List.of(),true,checks,null)),materials,project.commands(),false,true);
+        start(key,digest,null,0,spec,"",project.location(),agent,null,0,null,project);
+    }
+    @Transactional public Map<String,Object> wishDelegation(AuthorityBoundary.Principal agent,String request) {
+        String key=AGENT_PROJECT_REQUEST+delegationKey(agent,request,"agent-project");
+        var ids=db.jdbc().queryForList("SELECT id FROM workflow_execution WHERE actor=? AND request_id=?",String.class,db.actor(agent.owner()),key);
+        if(ids.isEmpty())return Map.of();
+        var status=new LinkedHashMap<>(delegation(agent,request,key,true));
+        if("COMPLETED".equals(status.get("state"))&&status.get("taskId") instanceof String id) {
+            var delivery=db.jdbc().query("""
+                SELECT d.delivery_json FROM execution_delivery d JOIN execution_attempt a ON a.id=d.attempt_id AND a.task_id=d.task_id
+                 WHERE d.task_id=? AND a.state='COMPLETED' ORDER BY a.attempt_no DESC LIMIT 1
+                """,(rs,n)->db.decode(rs.getString(1),GuardContract.Delivery.class),id);
+            if(!delivery.isEmpty()){
+                var facts=delivery.getFirst();
+                status.put("files",facts.changes());
+                status.put("checksNotRun",facts.checksNotRun());
+                status.put("checks",facts.commandsRun().stream().map(raw->{
+                    var check=db.decode(raw,Map.class);
+                    var result=new LinkedHashMap<String,Object>();
+                    for(String field:List.of("commandId","checkStatus","exitCode"))result.put(field,check.get(field));
+                    return result;
+                }).toList());
+            }
+        }
         return status;
     }
     private Run start(String request,String digest,String definition,long definitionVersion,Spec spec,String input,String declaredLocation) {
@@ -531,6 +581,10 @@ public class WorkflowRuns {
         return start(request,digest,null,0,spec,"",null,null,null,0,task);
     }
     private Run start(String request,String digest,String definition,long definitionVersion,Spec spec,String input,String declaredLocation,AuthorityBoundary.Principal agent,String schedule,long due,String failedTask) {
+        return start(request,digest,definition,definitionVersion,spec,input,declaredLocation,agent,schedule,due,failedTask,null);
+    }
+    private Run start(String request,String digest,String definition,long definitionVersion,Spec spec,String input,String declaredLocation,AuthorityBoundary.Principal agent,String schedule,long due,String failedTask,
+            me.asu.aidev.software.SecretaryWishWorkspace.ApprovedProject wishProject) {
         if((agent!=null||schedule!=null)&&spec.nodes().stream().anyMatch(n->!n.sharedTools().isEmpty()))
             throw new SecurityException("Shared tool grants require an administrator starting the workflow in the Console.");
         String actor=failedTask!=null?db.jdbc().queryForObject("SELECT o.actor FROM work_task t JOIN plan_run_owner o ON o.plan_id=t.subject_id WHERE t.id=?",String.class,failedTask):
@@ -555,9 +609,10 @@ public class WorkflowRuns {
         else if(schedule!=null)owners.bindScheduled(binding,schedule,due);
         else if(agent==null)owners.bind(binding);
         else {
-            if(workspaceTools)throw new SecurityException("Delegation does not grant file or command authority");
-            actionPermissions.getObject().confirmFactoryPlan(agent,plan.id(),request);
-            owners.bindConfirmedAgent(binding,agent,request);
+            if(workspaceTools&&wishProject==null)throw new SecurityException("Delegation does not grant file or command authority");
+            String permissionRequest=wishProject==null?request:request.substring(AGENT_PROJECT_REQUEST.length());
+            actionPermissions.getObject().confirmFactoryPlan(agent,plan.id(),permissionRequest);
+            owners.bindConfirmedAgent(binding,agent,permissionRequest);
         }
         if(!planStore.transition(plan.id(),plan.version(),WorkflowPlan.State.DRAFT,WorkflowPlan.State.CONFIRMED,actor,"Start workflow execution",Instant.now()))
             throw new IllegalStateException("Execution changed while starting");
@@ -568,8 +623,9 @@ public class WorkflowRuns {
             var tools=new ArrayList<>(List.of(GuardContract.Tool.READ,GuardContract.Tool.SEARCH,GuardContract.Tool.WRITE,GuardContract.Tool.GIT,GuardContract.Tool.MODEL,GuardContract.Tool.QUESTION));
             if(!spec.commands().isEmpty())tools.add(GuardContract.Tool.COMMAND);
             if(spec.autonomousShell())tools.add(GuardContract.Tool.SHELL);
-            guard.confirm(new GuardContract.Policy(GuardContract.PROTOCOL,owners.currentOwner(),run.id,1,Long.MAX_VALUE,
-                tools.stream().map(tool->new GuardContract.Rule(tool,"workspace",".")).toList(),spec.commands(),null,1));
+            var policy=new GuardContract.Policy(GuardContract.PROTOCOL,agent==null?owners.currentOwner():agent.owner(),run.id,1,Long.MAX_VALUE,
+                tools.stream().map(tool->new GuardContract.Rule(tool,"workspace",".")).toList(),spec.commands(),null,1);
+            if(wishProject==null)guard.confirm(policy);else guard.confirmSecretaryWish(policy,wishProject);
         }
         event(run,"STARTED",input);
         db.jdbc().update("INSERT INTO workflow_execution VALUES(?,?,?,?,?,?,?,?,?)",run.id,definition,actor,0,run.state,db.encode(run),System.currentTimeMillis(),request,digest);

@@ -739,12 +739,17 @@ async function reviewWish(record, progress) {
   }
 }
 
-function showWishReceipt(record, progress) {
+function showWishReceipt(record, progress, assignment) {
   chatWishDialog.dataset.requestId = record.requestId;
   const title = progress?.title || record.receipt?.goalId || "愿望提交";
   const refreshProgress = async () => {
-    const { result } = await post("goal-progress", { requestId: record.requestId }, false);
+    const payload = { requestId: record.requestId };
+    const { result } = await post("goal-progress", payload, false);
     showWishReceipt(record, result);
+    if (!result.deleted) {
+      const { result: current } = await post("goal-assignment", payload, false);
+      showWishReceipt(record, result, current);
+    }
   };
   const actions = node("div", "record-actions");
   chatWishContent.replaceChildren(node("h3", "", title));
@@ -796,6 +801,46 @@ function showWishReceipt(record, progress) {
   }
   if (progress.advice && progress.advice.kind !== "NEEDS_CLARIFICATION") {
     chatWishContent.append(node("h4", "", "经理建议"), markdownContent(progress.advice.advice));
+  }
+  if (assignment?.execution?.executionId) {
+    const execution = assignment.execution;
+    chatWishContent.append(node("h4", "", "员工任务"), badge(execution.state),
+      rawNode("p", "help", execution.executionId));
+    if (execution.report) chatWishContent.append(markdownContent(execution.report));
+    if (execution.files?.length) {
+      const files = node("ul");
+      for (const file of execution.files) files.append(rawNode("li", "", file));
+      chatWishContent.append(node("h4", "", "变更文件"), files);
+    }
+    if (execution.checks?.length) {
+      const checks = node("ul");
+      for (const check of execution.checks) {
+        checks.append(rawNode("li", "", [check.commandId, check.checkStatus, check.exitCode].filter(value => value != null).join(" · ")));
+      }
+      chatWishContent.append(node("h4", "", "执行检查"), checks);
+    }
+    if (execution.checksNotRun?.length) {
+      const skipped = node("ul");
+      for (const check of execution.checksNotRun) skipped.append(rawNode("li", "", check));
+      chatWishContent.append(node("h4", "", "未运行的检查"), skipped);
+    }
+  } else if (progress.advice?.kind === "TASK") {
+    if (!assignment) {
+      actions.append(wishButton("查看可派工项目", refreshProgress));
+    } else if (!assignment.project) {
+      chatWishContent.append(node("p", "help", "当前账号没有可写项目授权。"));
+    } else if (assignment.adviceId === progress.advice.id) {
+      const project = assignment.project;
+      chatWishContent.append(node("h4", "", "预先授权的项目"), rawNode("p", "", project.name));
+      if (project.checkId) chatWishContent.append(rawNode("p", "help", project.checkId));
+      actions.append(wishButton("确认派给员工", async () => {
+        const { result } = await post("goal-assign", {
+          requestId: record.requestId, revision: assignment.revision, adviceId: assignment.adviceId,
+          projectId: project.id, confirmed: true
+        }, false);
+        showWishReceipt(record, progress, result);
+      }));
+    }
   }
   if (!progress.advice || progress.advice.kind === "NEEDS_CLARIFICATION") {
     if (!question || question.answer !== null) {

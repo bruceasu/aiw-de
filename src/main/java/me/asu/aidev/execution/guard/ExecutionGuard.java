@@ -76,12 +76,30 @@ public class ExecutionGuard {
     }
     @Transactional public Context confirm(Policy input) {
         boundary.lock();owner(input.ownerId());
+        return confirmPolicy(input,boundary.human());
+    }
+    @Transactional public Context confirmSecretaryWish(Policy input,me.asu.aidev.software.SecretaryWishWorkspace.ApprovedProject project) {
+        boundary.lock();
+        var agent=boundary.principal();
+        var saved=repo.jdbc().queryForObject("SELECT spec_json FROM flexible_workflow_plan WHERE id=?",String.class,input.planId());
+        var spec=repo.decode(saved,me.asu.aidev.workflow.domain.WorkflowPlanSpec.class);
+        if(!input.ownerId().equals(project.owner())||!input.ownerId().equals(agent.owner())||input.revision()!=1
+                ||!input.commands().equals(project.commands())
+                ||!project.location().equals(spec.location())
+                ||input.rules().stream().anyMatch(rule->!rule.repositoryRef().equals("workspace")||!rule.pathPrefix().equals(".")||rule.tool()==Tool.SHELL)
+                ||repo.jdbc().queryForObject("SELECT COUNT(*) FROM plan_run_owner WHERE plan_id=? AND owner_id=?",Long.class,input.planId(),agent.owner())!=1)
+            throw new SecurityException("Current fixed project and confirmed Plan required.");
+        String actor=repo.actor(agent.owner());
+        repo.audit("PLAN:"+input.planId(),null,null,actor,"EXECUTION_POLICY_AGENT_PROJECT_CONFIRMED",agent.worker());
+        return confirmPolicy(input,actor);
+    }
+    private Context confirmPolicy(Policy input,String actor) {
         var owners=repo.jdbc().queryForList("SELECT owner_id FROM authority_target WHERE target_key=?",String.class,"PLAN:"+input.planId());
         if(!owners.isEmpty() && !owners.getFirst().equals(input.ownerId())) throw new SecurityException("Existing target belongs to another owner");
         var graphOwners=repo.jdbc().queryForList("SELECT owner_id FROM workflow_graph WHERE id=?",String.class,input.planId());
         if(graphOwners.stream().anyMatch(o->!o.equals(input.ownerId())))throw new SecurityException("Existing graph belongs to another owner");
         var creators=repo.jdbc().queryForList("SELECT created_by FROM flexible_workflow_plan WHERE id=?",String.class,input.planId());
-        if(!creators.isEmpty() && !Objects.equals(creators.getFirst(),boundary.human())) throw new SecurityException("Existing Plan belongs to another creator");
+        if(!creators.isEmpty() && !Objects.equals(creators.getFirst(),actor)) throw new SecurityException("Existing Plan belongs to another creator");
         if(input.expiresAt()<=System.currentTimeMillis()) throw new IllegalArgumentException("Future policy expiry required");
         var previous=repo.jdbc().queryForList("SELECT * FROM execution_policy WHERE plan_id=?",input.planId());
         String encoded=repo.encode(input),digest=AuthorityRepository.hash(encoded);
@@ -100,10 +118,10 @@ public class ExecutionGuard {
                 INSERT INTO execution_policy(plan_id,owner_id,revision,digest,policy_json,expires_ms,confirmed_by,confirmed_ms)
                 VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(plan_id) DO UPDATE SET revision=excluded.revision,digest=excluded.digest,
                 policy_json=excluded.policy_json,expires_ms=excluded.expires_ms,confirmed_by=excluded.confirmed_by,confirmed_ms=excluded.confirmed_ms
-                """,input.planId(),input.ownerId(),input.revision(),digest,encoded,input.expiresAt(),boundary.human(),System.currentTimeMillis());
+                """,input.planId(),input.ownerId(),input.revision(),digest,encoded,input.expiresAt(),actor,System.currentTimeMillis());
         ledger.configure(input);
         executionService.getObject().requestGuardedAdvance(input.planId());
-        repo.audit("PLAN:"+input.planId(),null,null,boundary.human(),"EXECUTION_POLICY_CONFIRMED",digest);
+        repo.audit("PLAN:"+input.planId(),null,null,actor,"EXECUTION_POLICY_CONFIRMED",digest);
         return policyView(input.planId());
     }
     private Context policyView(String plan) {
