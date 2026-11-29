@@ -12,8 +12,16 @@
 <section id="goal-detail" hidden><div><button type="button" class="btn ghost" id="goal-back">Back to wish list</button></div><div class="card"><div class="section-title"><h2>Your wish</h2><span class="pill neutral" id="goal-revision"></span></div>
 <label class="field">Wish name<input id="goal-title" maxlength="160"></label><label class="field">What do you hope to make real?<textarea id="goal-body" rows="7" maxlength="16000"></textarea></label>
 <p class="help" id="goal-submit-help">The manager will read your description, suggest a next step, and ask for anything missing.</p>
-<div class="form-actions"><button class="btn primary" type="button" id="goal-manager-review" aria-describedby="goal-submit-help">Send to the manager</button><button class="btn ghost" id="goal-save">Save draft</button><button class="btn danger" id="goal-delete">Remove wish</button><button class="btn ghost" id="goal-restore">Restore wish</button><button class="btn ghost" id="goal-reload">Reload saved wish</button></div></div>
+<div class="form-actions"><button class="btn primary" type="button" id="goal-manager-review" aria-describedby="goal-submit-help">Send to the manager</button><button class="btn ghost" id="goal-save">Save draft</button><button class="btn danger" id="goal-delete">Remove wish</button><button class="btn ghost" id="goal-restore">Restore wish</button><button class="btn ghost" id="goal-reload">Reload saved wish</button></div><p class="help" id="goal-manager-status" role="status"></p></div>
 <section class="card" id="goal-manager-result" hidden><h2>Manager’s proposed next step</h2><h3 id="goal-manager-kind"></h3><pre id="goal-manager-advice" class="mission-fulltext" data-i18n-skip></pre><p class="help">If the manager asks a question, add the answer to your description and send it again.</p></section>
+<details class="card" id="goal-manager-history"><summary>Manager advice history</summary>
+  <p id="goal-manager-history-status" class="help" role="status"></p>
+  <div id="goal-manager-history-items"></div>
+  <div id="goal-manager-history-pages" class="form-actions" hidden>
+    <button class="btn ghost" type="button" id="goal-manager-history-previous">Previous page</button>
+    <button class="btn ghost" type="button" id="goal-manager-history-next">Next page</button>
+  </div>
+</details>
 <div class="form-actions"><button class="btn ghost" id="goal-discussion-open" type="button" aria-haspopup="dialog" aria-controls="goal-discussion-dialog" aria-expanded="false">Supporting materials and discussion</button><a id="goal-board-link" class="btn ghost" href="/ui/discussions">Related discussions</a></div>
 <details class="card" id="goal-history" hidden><summary>Wish history</summary><div id="goal-versions"></div></details>
 </section>
@@ -26,4 +34,4 @@
     </div>
   </div>
 </dialog>
-</div></div></main></div><script src="/ui/console.js" defer></script><script src="/ui/goals.js?v=discussions-1" defer></script></body></html>
+</div></div></main></div><script src="/ui/console.js" defer></script><script src="/ui/goals.js?v=manager-history-2" defer></script></body></html>

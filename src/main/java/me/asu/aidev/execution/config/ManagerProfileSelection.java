@@ -185,9 +185,19 @@ public class ManagerProfileSelection {
                     if(System.nanoTime()>=deadline)throw waiting;
                 }
             }
-            if(result.length>32768||!process.waitFor(2,TimeUnit.SECONDS)||process.exitValue()!=0)
-                throw new IllegalStateException("The manager did not return a usable recommendation.");
-            var output=repo.decode(new String(result,StandardCharsets.UTF_8),responseType);
+            if(result.length>32768||!process.waitFor(2,TimeUnit.SECONDS))
+                throw new InferenceFailure("The manager did not return a usable recommendation.");
+            String response=new String(result,StandardCharsets.UTF_8);
+            if(process.exitValue()!=0) {
+                String reason=process.exitValue()==2?switch(response) {
+                    case "MANAGER_MODEL_CONNECTION_UNSUPPORTED" -> "The manager profile uses an unsupported model protocol.";
+                    case "MANAGER_DEEPSEEK_KEY_REQUIRED" -> "The manager requires a DeepSeek API key in the Plane environment.";
+                    case "MANAGER_OPENAI_KEY_REQUIRED" -> "The manager requires an OpenAI API key in the Plane environment.";
+                    default -> "The manager did not return a usable recommendation.";
+                }:"The manager did not return a usable recommendation.";
+                throw new InferenceFailure(reason);
+            }
+            var output=repo.decode(response,responseType);
             if(output==null)throw new IllegalStateException("The manager returned an empty recommendation.");
             return output;
         } catch(TimeoutException failure) {

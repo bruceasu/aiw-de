@@ -38,6 +38,9 @@ public class DiscussionBoardController {
     @GetMapping("/api/r1/discussions/{id}") @ResponseBody public Object detail(HttpSession session,@PathVariable String id) {
         return board.detail(actor(session),id);
     }
+    @DeleteMapping("/api/r1/discussions/{id}") @ResponseBody public Object delete(HttpSession session,@PathVariable String id) {
+        board.delete(actor(session),id);return Map.of("deleted",true);
+    }
     @PostMapping("/api/r1/discussions/{id}/reply") @ResponseBody public Object reply(HttpSession session,@PathVariable String id,@RequestBody Input input) {
         board.reply(actor(session),id,input.body());return Map.of("saved",true);
     }

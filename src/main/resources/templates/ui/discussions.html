@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="csrf-token" th:content="${csrfToken}"><title>Discussions · AIW</title>
   <link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css">
-  <script src="/ui/appearance.js"></script><script src="/ui/discussions.js?v=clarification-1" defer></script>
+  <script src="/ui/appearance.js"></script><script src="/ui/discussions.js?v=manager-history-1" defer></script>
 </head>
 <body><div class="app">
   <nav th:replace="~{ui/fragments :: nav('discussions')}"></nav>
@@ -42,6 +42,7 @@
         <label class="field">Reply<textarea name="body" required rows="5" maxlength="16000"></textarea></label>
         <div class="form-actions"><button type="submit" class="btn primary">Post reply</button><button id="discussion-close" type="button" class="btn ghost">Close discussion</button></div>
       </form>
+      <div class="form-actions"><button id="discussion-delete" type="button" class="btn danger">Delete discussion</button></div>
     </section>
   </div></main>
 </div></body></html>

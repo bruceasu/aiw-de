@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" th:content="${csrfToken}">
-  <title th:text="${workflowTitle}">Workflows</title><link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css"><link rel="stylesheet" href="/ui/workflows.css?v=module-lists-1">
-  <script src="/ui/appearance.js"></script><script src="/ui/workflows.js?v=aiw-command-presets-1" defer></script>
+  <title th:text="${workflowTitle}">Workflows</title><link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css"><link rel="stylesheet" href="/ui/workflows.css?v=task-detail-layout-2">
+  <script src="/ui/appearance.js"></script><script src="/ui/workflows.js?v=task-detail-jenkins-1" defer></script>
 </head>
 <body th:attr="data-wf-mode=${workflowMode},data-wf-admin=${canAdmin},data-wf-task-page=${taskPage},data-wf-task-execution=${taskExecution}"><div class="app"><aside th:replace="~{ui/fragments :: nav(${workflowMode})}"></aside><main class="main">
   <header th:replace="~{ui/fragments :: topbar(${workflowTitle},${workflowSubtitle})}"></header>
@@ -155,7 +155,36 @@
         <p class="help" data-wf-label="Starting freezes this definition for this execution. Later edits do not change existing executions.">Starting freezes this definition for this execution. Later edits do not change existing executions.</p>
         <button class="btn primary" data-wf-start>Start execution</button>
       </section>
-      <section class="card" data-wf-run hidden><div class="wf-actions"><h2 data-wf-run-title></h2><span class="pill neutral" data-wf-run-state></span></div>
+      <section class="card" data-wf-run hidden>
+        <div class="wf-task-layout" data-wf-task-layout hidden>
+          <div class="wf-task-summary" data-wf-task-summary>
+            <div class="wf-task-status"><span data-wf-label="Task status">Task status</span><div data-wf-task-heading></div></div>
+            <p class="wf-task-next" data-wf-task-next role="status"></p>
+            <div class="wf-task-attention" data-wf-task-attention></div>
+          </div>
+          <section class="wf-task-section wf-task-result" id="task-delivery" data-wf-task-result hidden>
+            <h3 data-wf-label="Delivery and verification">Delivery and verification</h3>
+            <dl class="wf-task-facts" data-wf-task-delivery></dl>
+            <div data-wf-task-report hidden>
+              <h4 data-wf-task-result-title></h4><pre data-wf-task-result-text data-i18n-skip></pre>
+            </div>
+          </section>
+          <details class="wf-task-section" data-wf-task-requirements>
+            <summary data-wf-label="Task requirements">Task requirements</summary>
+          </details>
+          <details class="wf-task-section" data-wf-task-context hidden>
+            <summary data-wf-label="Context and sent updates">Context and sent updates</summary>
+          </details>
+          <div class="wf-task-folds">
+            <details class="wf-task-section" data-wf-task-execution>
+              <summary data-wf-label="Execution configuration">Execution configuration</summary>
+            </details>
+            <details class="wf-task-section" data-wf-task-diagnostics>
+              <summary data-wf-label="Execution details and activity">Execution details and activity</summary>
+            </details>
+          </div>
+        </div>
+        <div class="wf-actions wf-run-heading"><h2 data-wf-run-title></h2><span class="pill neutral" data-wf-run-state></span></div>
         <p class="help" data-wf-runtime-profile></p>
         <div data-wf-shared-tool-grants class="form-actions"></div>
         <dialog class="workspace-confirm console-confirm" data-wf-tool-confirm aria-labelledby="wf-tool-confirm-title">
@@ -172,8 +201,11 @@
         <p class="help" data-wf-execution-tools></p>
         <p data-wf-run-current></p>
         <div data-wf-task-overview hidden>
-          <h3 data-wf-label="Instruction">Instruction</h3><p class="wf-instructions" data-wf-task-instruction></p>
-          <p class="help" data-wf-task-location></p>
+          <dl class="wf-task-facts">
+            <dt data-wf-label="Instruction">Instruction</dt><dd data-wf-task-instruction data-i18n-skip></dd>
+            <dt data-wf-label="Acceptance criteria" data-wf-task-acceptance-label>Acceptance criteria</dt><dd data-wf-task-acceptance data-i18n-skip></dd>
+            <dt data-wf-label="Working location" data-wf-task-location-label>Working location</dt><dd data-wf-task-location data-i18n-skip></dd>
+          </dl>
         </div>
         <div class="wf-history-actions" data-wf-task-management hidden></div>
         <div class="wf-run-workbench" data-wf-run-workbench hidden>
@@ -183,7 +215,8 @@
         <p class="help" data-wf-assigned-member data-i18n-skip></p>
         <p class="help" data-wf-preparation></p>
         <p class="help" data-wf-failure role="status" hidden></p>
-        <div class="wf-actions"><button class="btn ghost" data-wf-control="pause">Pause following steps</button><button class="btn primary" data-wf-control="resume">Resume workflow</button><button class="btn primary" data-wf-control="retry">Retry this step</button><button class="btn primary" data-wf-control="accept-result" data-wf-label="Use recorded result" hidden>Use recorded result</button><button class="btn ghost" data-wf-control="stop">Stop execution</button><button class="btn primary" type="button" data-wf-confirm-stop data-wf-label="Resolve interrupted execution" hidden>Resolve interrupted execution</button></div>
+        <div class="wf-actions" data-wf-run-controls><button class="btn ghost" data-wf-control="pause">Pause following steps</button><button class="btn primary" data-wf-control="resume">Resume workflow</button><button class="btn primary" data-wf-control="retry">Retry this step</button><button class="btn primary" data-wf-control="accept-result" data-wf-label="Use recorded result" hidden>Use recorded result</button><button class="btn ghost" data-wf-control="stop">Stop execution</button><button class="btn primary" type="button" data-wf-confirm-stop data-wf-label="Resolve interrupted execution" hidden>Resolve interrupted execution</button></div>
+        <a class="btn ghost" data-wf-task-jenkins href="/ui/jenkins" hidden>Jenkins</a>
         <p class="help" data-wf-interrupted data-wf-label="A lost connection does not mean the Worker stopped. Check the existing execution before retrying." hidden>A lost connection does not mean the Worker stopped. Check the existing execution before retrying.</p>
         <dialog class="workspace-confirm wf-node-dialog" data-wf-recovery aria-labelledby="wf-recovery-title">
           <div class="workspace-confirm__body">
@@ -213,7 +246,7 @@
           </div>
           <div class="workspace-confirm__footer"><button class="btn ghost" type="button" data-wf-recovery-close data-wf-label="Close">Close</button></div>
         </dialog>
-        <section class="card">
+        <section class="card" data-wf-worker-activity>
           <h3 data-wf-label="Worker activity">Worker activity</h3>
           <p class="help" data-wf-label="Recent model and tool metadata. This is not the complete model conversation.">Recent model and tool metadata. This is not the complete model conversation.</p>
           <p data-wf-connection role="status"></p><p data-wf-model></p>
@@ -222,7 +255,7 @@
           <details><summary data-wf-label="Recent activity (up to 64 events)">Recent activity (up to 64 events)</summary><div data-wf-activity-events></div></details>
           <p><a data-wf-worker-detail data-wf-label="Worker execution details">Worker execution details</a> <a data-wf-inspect data-wf-label="Inspect existing execution" hidden>Inspect existing execution</a></p>
         </section>
-        <details class="card">
+        <details class="card" data-wf-recorded-usage>
           <summary data-wf-label="Recorded usage">Recorded usage</summary>
           <p class="help" data-wf-label="Recorded calls include retries and summaries. Calls are not rounds. Cached input is part of input. Costs are estimates, not invoices.">Recorded calls include retries and summaries. Calls are not rounds. Cached input is part of input. Costs are estimates, not invoices.</p>
           <div data-wf-usage></div><a data-wf-usage-link data-wf-label="View recorded calls">View recorded calls</a>
@@ -252,7 +285,7 @@
         <section data-wf-answer hidden><h3 data-wf-question></h3><div data-wf-answer-options class="wf-actions"></div>
           <form data-wf-answer-form><label class="field"><span data-wf-label="Your answer">Your answer</span><textarea name="answer" required maxlength="8000" rows="3"></textarea></label><button class="btn primary" data-wf-label="Answer and continue">Answer and continue</button></form>
         </section>
-        <h3 data-wf-label="Execution timeline">Execution timeline</h3><div data-wf-timeline></div>
+        <h3 data-wf-label="Execution timeline" data-wf-timeline-heading>Execution timeline</h3><div data-wf-timeline></div>
       </section>
     </section>
   </div>

@@ -216,7 +216,12 @@ public class WorkflowRuns {
         public Run() {}
     }
     public record TaskManagement(boolean manageable,boolean archived,Long deleteAfter) {}
-    public record View(Run run,WorkTask task,String taskDisplayState,String report,String failureCode,List<WorkflowWorkerProvisioning.Preparation> preparation,Object activity,ModelUsageView.Snapshot usage,Map<String,Object> member,ProposalView proposal,TaskManagement management,Map<String,Object> runtimeProfile,Map<String,Object> taskCapabilities) {}
+    public record DeliveryCheck(String commandId,String status,Integer exitCode) {}
+    public record TaskDelivery(List<String> files,String reportedDirectory,String handoffLocation,String manifest,
+                               List<DeliveryCheck> checks,List<String> checksNotRun) {}
+    public record View(Run run,WorkTask task,String taskDisplayState,String report,String failureCode,List<WorkflowWorkerProvisioning.Preparation> preparation,Object activity,ModelUsageView.Snapshot usage,Map<String,Object> member,ProposalView proposal,TaskManagement management,Map<String,Object> runtimeProfile,Map<String,Object> taskCapabilities,
+                       @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                       TaskDelivery delivery) {}
     @org.springframework.beans.factory.annotation.Autowired private ModelUsageView modelUsage;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.worker.application.TeamMembers team;
     @org.springframework.beans.factory.annotation.Autowired private ObjectProvider<ExecutionRuns> executionRuns;
@@ -1475,8 +1480,50 @@ public class WorkflowRuns {
                 capabilities.put("commands",policy.commands().stream().map(GuardContract.Command::id).toList());
             }
         }
+        var delivery=run.spec.simpleTask()&&evidenceTask!=null&&report!=null
+                &&Set.of("COMPLETED","FAILED","STOPPED").contains(run.state)?taskDelivery(evidenceTask,report,run.spec):null;
         return new View(run,task,taskDisplayState,report,failureCode,provisioner.getObject().pending(run.id),activity,
-                modelUsage.summary(owners.currentOwner(),new ModelUsageView.Query(run.id,null)),team.identity(run.memberWait!=null||activityTask==null?null:activityTask.id().value()),proposalView(run),management,profile,capabilities);
+                modelUsage.summary(owners.currentOwner(),new ModelUsageView.Query(run.id,null)),team.identity(run.memberWait!=null||activityTask==null?null:activityTask.id().value()),proposalView(run),management,profile,capabilities,delivery);
+    }
+    private TaskDelivery taskDelivery(WorkTask task,String report,Spec spec) {
+        return db.jdbc().query("""
+                SELECT a.result_revision,a.changed_files,d.delivery_json,h.location,h.manifest_path
+                  FROM execution_attempt a
+                  LEFT JOIN execution_delivery d ON d.attempt_id=a.id AND d.task_id=a.task_id
+                  LEFT JOIN execution_handoff h ON h.attempt_id=a.id AND h.task_id=a.task_id
+                 WHERE a.task_id=? AND a.state='COMPLETED' AND a.completion_verdict IS NOT NULL
+                 ORDER BY a.attempt_no DESC LIMIT 1
+                """, (rs,row)->{
+            String raw=rs.getString("delivery_json"),changed=rs.getString("changed_files");
+            var delivery=raw==null?null:db.decode(raw,GuardContract.Delivery.class);
+            List<String> files=delivery!=null?delivery.changes():rs.getString("result_revision")==null?null:
+                    changed==null||changed.isBlank()?List.of():changed.lines().toList();
+            String manifest=rs.getString("manifest_path"),directory=null;
+            String marker="\n\nWorking directory: ";
+            int start=report.lastIndexOf(marker);
+            if(manifest!=null&&start>=0&&spec.nodes().stream().anyMatch(Node::workspaceTools)) {
+                String reported=report.substring(start+marker.length()).strip();
+                if(!reported.isEmpty()&&reported.lines().count()==1)directory=reported;
+            }
+            var namedChecks=new LinkedHashMap<String,DeliveryCheck>();
+            var checks=new ArrayList<DeliveryCheck>();
+            if(delivery!=null)for(String command:delivery.commandsRun()) {
+                try {
+                    var data=db.decode(command,Map.class);
+                    String id=data.get("commandId") instanceof String key?key:null;
+                    String status=data.get("checkStatus") instanceof String value?value:null;
+                    Integer exit=data.get("exitCode") instanceof Integer value?value:null;
+                    var check=new DeliveryCheck(id,status,exit);
+                    if(id!=null)namedChecks.put(id,check);
+                    else checks.add(check);
+                } catch(IllegalArgumentException legacy) {
+                    checks.add(new DeliveryCheck(null,null,null));
+                }
+            }
+            checks.addAll(namedChecks.values());
+            return new TaskDelivery(files,directory,rs.getString("location"),manifest,checks,
+                    delivery==null?null:delivery.checksNotRun());
+        },task.id().value()).stream().findFirst().orElse(null);
     }
     @Transactional public Run control(String id,long version,String action,String answer) {
         var run=load(id,true);

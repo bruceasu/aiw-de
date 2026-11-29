@@ -982,6 +982,127 @@
     status(result.profileId+' · '+result.reason);
   });
   function assignment(value){return {assignment:['AUTO','GENERAL'].includes(value)?value:'MEMBER',memberId:['AUTO','GENERAL'].includes(value)?null:value};}
+  const taskLayout=$('[data-wf-task-layout]');
+  if(pageMode==='tasks'){
+    const sections={
+      heading:['.wf-run-heading'],
+      attention:['[data-wf-preparation]','[data-wf-failure]','[data-wf-interrupted]','[data-wf-answer]','[data-wf-run-controls]'],
+      requirements:['[data-wf-task-overview]'],
+      context:['[data-wf-supplement]','[data-wf-input-receipts]'],
+      execution:['[data-wf-run-current]','[data-wf-assigned-member]','[data-wf-runtime-profile]',
+        '[data-wf-execution-skills]','[data-wf-execution-tools]','[data-wf-shared-tool-grants]','[data-wf-task-management]'],
+      diagnostics:['[data-wf-connection]','[data-wf-worker-activity]','[data-wf-recorded-usage]','[data-wf-timeline-heading]','[data-wf-timeline]']
+    };
+    for(const [section,fields] of Object.entries(sections)){
+      taskLayout.querySelector('[data-wf-task-'+section+']').append(...fields.map(field=>$(field)));
+    }
+    taskLayout.hidden=false;
+    $('[data-wf-run-state]').className='badge';
+  }
+  function renderTaskNext(data,state,stage) {
+    const {run,task,activity}=data;
+    const messages={
+      INTERRUPTED:'Execution was interrupted. Confirm the Worker has stopped.',
+      WAITING_USER:'Waiting for your answer before continuing.',
+      WAITING_MEMBER:run.selectingRuntimeProfile?'The manager is choosing a runtime profile.':'Waiting for an employee who can take this task.',
+      PAUSED:'The task is paused. Resume it to continue.',
+      STOPPING:'Waiting for the Worker to confirm it has stopped.',
+      STOPPED:'The task has been stopped.',
+      FAILED:task?.state==='COMPLETED'?'The Worker submitted a result that needs your review.':'The task could not finish. Review the failure details.',
+      COMPLETED:'The task is complete. See the recorded delivery below.'
+    };
+    const message=t(messages[state]||(activity?.stale&&activity.phase!=='SETTLED'?'Connection delayed; execution state is not confirmed':
+      task?.state==='READY'?'Waiting for a compatible Worker':stage||'The task is in progress.'));
+    const next=$('[data-wf-task-next]');
+    if(next.textContent!==message)next.textContent=message;
+  }
+  function renderTaskDelivery(delivery,run,visible) {
+    const host=$('[data-wf-task-delivery]');
+    const stamp=JSON.stringify([run.id,delivery,run.location,visible]);
+    if(host.dataset.stamp===stamp)return;
+    host.dataset.stamp=stamp;
+    host.replaceChildren();
+    if(!visible)return;
+    function fact(label,content) {
+      const value=element('dd');
+      value.append(content);
+      host.append(element('dt',t(label)),value);
+    }
+    function path(value) {
+      const row=element('div',undefined,'wf-task-path'),code=element('code',value);
+      code.dataset.i18nSkip='';
+      row.append(code,button('Copy path',async()=>{
+        try {
+          await navigator.clipboard.writeText(value);
+          status(t('Path copied.'));
+        } catch {
+          const range=document.createRange(),selection=window.getSelection();
+          range.selectNodeContents(code);
+          selection.removeAllRanges();
+          selection.addRange(range);
+          status(t('Path selected for manual copying.'));
+        }
+      }));
+      return row;
+    }
+    const files=delivery?.files;
+    const fileList=element('ul');
+    for(const file of files||[]){
+      const item=element('li');item.append(path(file));fileList.append(item);
+    }
+    fact('Changed files',fileList.childElementCount?fileList:t(files?'No file changes recorded.':'File changes were not captured.'));
+    if(delivery?.reportedDirectory)fact('Worker-reported working directory',path(delivery.reportedDirectory));
+    else if(run.location)fact('Configured working location',path(run.location));
+    if(delivery?.manifest){
+      if(delivery.handoffLocation&&delivery.handoffLocation!==(delivery.reportedDirectory||run.location))
+        fact('Worker handoff location',path(delivery.handoffLocation));
+      fact('Report path relative to the handoff location',path(delivery.manifest.replace(/manifest\.json$/,'report.md')));
+    }
+    const checks=element('ul');
+    for(const check of delivery?.checks||[]){
+      const outcome=check.status==='stale'?'Needs rerun after later changes':
+        check.exitCode===0?'Passed':check.exitCode!=null?'Failed':'Outcome not recorded';
+      const row=element('li');
+      if(check.commandId){
+        const id=element('code',check.commandId);id.dataset.i18nSkip='';row.append(id,' · ');
+      }
+      row.append(t(outcome)+(check.exitCode!=null?' · '+t('Exit code')+' '+check.exitCode:''));
+      checks.append(row);
+    }
+    for(const check of delivery?.checksNotRun||[]){
+      const row=element('li');
+      const id=element('code',t(check));id.dataset.i18nSkip='';row.append(t('Not run'),' · ',id);checks.append(row);
+    }
+    fact('Verification',checks.childElementCount?checks:t('No verification evidence recorded.'));
+  }
+  function renderTaskSummary(data,state) {
+    const {run,task,delivery}=data;
+    const requirements=$('[data-wf-task-requirements]');
+    const acceptance=run.spec.nodes.find(node=>node.kind==='TASK')?.acceptance||'';
+    $('[data-wf-run-state]').dataset.status=state;
+    $('[data-wf-run-current]').textContent=t('Execution ID')+' · '+run.id;
+    $('[data-wf-task-instruction]').textContent=run.spec.goal;
+    for(const [field,value] of [['location',run.location],['acceptance',acceptance]]){
+      $('[data-wf-task-'+field+']').textContent=value||'';
+      $('[data-wf-task-'+field+'-label]').hidden=!value;
+      $('[data-wf-task-'+field+']').hidden=!value;
+    }
+    const terminal=['COMPLETED','FAILED','STOPPED'].includes(run.state);
+    const report=terminal?(data.report||run.events.findLast(event=>event.type===(run.state==='COMPLETED'?'RESULT':'DRAFT_RESULT'))?.content):null;
+    const resultTitle=run.state==='COMPLETED'?'Task result':task?.state==='COMPLETED'?'Recorded result':'Execution report';
+    const showDelivery=terminal&&(!!(report||delivery)||run.state==='COMPLETED');
+    $('[data-wf-task-result]').hidden=!showDelivery;
+    $('[data-wf-task-report]').hidden=!report;
+    renderTaskDelivery(delivery,run,showDelivery);
+    $('[data-wf-task-result-title]').textContent=t(resultTitle);
+    $('[data-wf-task-result-text]').textContent=report||'';
+    if(requirements.dataset.run!==run.id){
+      requirements.dataset.run=run.id;
+      requirements.open=!showDelivery;
+      for(const name of ['context','execution','diagnostics'])$('[data-wf-task-'+name+']').open=false;
+    }
+    $('[data-wf-task-context]').hidden=$('[data-wf-supplement]').hidden&&!(run.inputs||[]).length;
+  }
   let selectedRunStep=null;
   async function openRun(id) {
     if(pageMode==='tasks'&&(taskPage==='new'||taskPage!=='detail'&&!window.aiwDesktopWindow)){
@@ -1032,6 +1153,7 @@
   }
   function renderActivity(data) {
     const activity=data.activity||{}, events=activity.events||[], connection=$('[data-wf-connection]');
+    let stage='';
     const progress=events.filter(e=>e.event_type==='progress-stalled'||e.event_type==='progress-review').at(-1);
     let progressCode='';try{progressCode=JSON.parse(progress?.payload_json||'{}').code;}catch(_){/* Keep ordinary activity available. */}
     const progressMessage=progressCode==='MODEL_NO_PROGRESS'
@@ -1053,13 +1175,14 @@
         try {
           const payload=JSON.parse(event.payload_json);
           if(event.event_type==='workspace-lock') {
-            if(['pending','waiting'].includes(payload.status))connection.textContent=t('Waiting for the workspace to become available');
-            else if(['completed','acquired'].includes(payload.status))connection.textContent=t('Preparing workspace');
+            if(['pending','waiting'].includes(payload.status))stage='Waiting for the workspace to become available';
+            else if(['completed','acquired'].includes(payload.status))stage='Preparing workspace';
             else continue;
           } else {
             if(!Object.hasOwn(stages,payload.runtimeEvent))continue;
-            connection.textContent=t(stages[payload.runtimeEvent]);
+            stage=stages[payload.runtimeEvent];
           }
+          if(pageMode!=='tasks')connection.textContent=t(stage);
           break;
         } catch (_) { /* Try the preceding event when this one cannot be read. */ }
       }
@@ -1077,6 +1200,7 @@
       const entry=element('details',undefined,'wf-event');entry.dataset.sequence=String(event.sequence_no);
       entry.append(element('summary',new Date(event.occurred_ms).toLocaleTimeString()+' · '+t(event.event_type)),element('pre',event.payload_json));list.append(entry);
     }
+    return stage;
   }
   function renderUsage(data) {
     const usage=data.usage,totals=usage?.totals,host=$('[data-wf-usage]');
@@ -1150,10 +1274,12 @@
   async function refreshRun() {
     if(!selectedRun)return;
     const id=selectedRun,data=await api('/executions/'+encodeURIComponent(id));if(id!==selectedRun)return;
-    currentView=data;renderActivity(data);renderUsage(data);
+    currentView=data;const stage=renderActivity(data);renderUsage(data);
+    const state=data.taskDisplayState==='INTERRUPTED'&&['RUNNING','FAILED'].includes(data.run.state)?'INTERRUPTED':data.run.state;
+    if(pageMode==='tasks')renderTaskNext(data,state,stage);
     if(pageMode==='tasks'||data.run.spec.simpleTask)$('[data-wf-amendment]').hidden=true;else renderAmendment(data);
     const member=data.member||{};$('[data-wf-assigned-member]').textContent=member.id?t('Assigned member snapshot')+': '+member.name+' · v'+member.revision+(member.state==='DRAINING'?' · '+t(['READY','BLOCKED'].includes(data.task?.state)?'Resume the selected member to claim this work.':'Current work continues.'):''):'';
-    const run=data.run,taskState=data.task?{id:data.task.id,state:data.task.state,instruction:data.task.instruction}:null,stamp=JSON.stringify([run,taskState,data.taskDisplayState,data.activity?.attemptId,data.activity?.stale,data.report,data.failureCode,data.preparation,data.management,data.taskCapabilities]);if(stamp===signature)return;signature=stamp;
+    const run=data.run,taskState=data.task?{id:data.task.id,state:data.task.state,instruction:data.task.instruction}:null,stamp=JSON.stringify([run,taskState,data.taskDisplayState,data.activity?.attemptId,data.activity?.stale,data.report,data.delivery,data.failureCode,data.preparation,data.management,data.taskCapabilities]);if(stamp===signature)return;signature=stamp;
     const title=taskTitle(run.spec.title);
     $('[data-wf-run-title]').textContent=title;
     if(taskPage==='detail'||route.get('execution')===run.id)
@@ -1193,15 +1319,11 @@
         :code==='WORKSPACE_LOCK_OWNER_UNKNOWN'?'The workspace is locked and the Worker could not identify its owner. Check for an existing execution before retrying.':'';
       failure.textContent=help?t(help)+' ('+code+')':code;
     }
-    $('[data-wf-run-state]').textContent=t(interrupted&&['RUNNING','FAILED'].includes(run.state)?'INTERRUPTED':run.state);
+    $('[data-wf-run-state]').textContent=t(state);
     const node=run.spec.nodes.find(n=>n.key===run.current),task=data.task;
     $('[data-wf-run-current]').textContent=(pageMode==='tasks'||run.spec.simpleTask?run.id:node?.title||'')+(task?' · '+t(data.taskDisplayState||task.state):'');
     const overview=$('[data-wf-task-overview]'),management=$('[data-wf-task-management]');
     overview.hidden=pageMode!=='tasks';
-    if(!overview.hidden){
-      $('[data-wf-task-instruction]').textContent=run.spec.goal;
-      $('[data-wf-task-location]').textContent=run.location?t('Working location')+' · '+run.location:'';
-    }
     renderTaskActions(management,run.id,title,pageMode==='tasks'?data.management:null);
     if(pageMode==='tasks'&&data.management?.archived)management.prepend(element('span',t('Archived'),'pill neutral'));
     if(pageMode==='tasks'&&data.management?.deleteAfter)management.append(
@@ -1214,6 +1336,13 @@
       renderRunStep(run,run.spec.nodes.some(item=>item.key===selectedRunStep)?selectedRunStep:run.current);
     }
     controlButtons(data);
+    const jenkins=$('[data-wf-task-jenkins]');
+    jenkins.hidden=pageMode!=='tasks'||run.state!=='COMPLETED';
+    if(!jenkins.hidden){
+      jenkins.href='/ui/jenkins?'+new URLSearchParams({task:run.id});
+      const deliveryTitle=$('[data-wf-task-result] > h3');
+      if(deliveryTitle&&deliveryTitle.nextElementSibling!==jenkins)deliveryTitle.after(jenkins);
+    }
     $('[data-wf-interrupted]').hidden=!interrupted&&(run.state!=='FAILED'||run.events.at(-1)?.type!=='INTERRUPTED');
     $('[data-wf-confirm-stop]').hidden=!task||!(interrupted||run.state==='STOPPING'&&data.activity?.stale);
     const inspect=$('[data-wf-inspect]');inspect.hidden=!task||!data.activity?.attemptId;
@@ -1230,15 +1359,16 @@
     if(!answer.hidden)Object.keys(node.branches).forEach(choice=>options.append(button(choice,()=>act(()=>control('answer',choice)))));
     $('[data-wf-answer-form]').hidden=!!Object.keys(node?.branches||{}).length;
     const profileFailure=run.state==='FAILED'&&['MANAGER_MODEL_FAILED','PROFILE_UNAVAILABLE'].includes(run.events.at(-1)?.type)?run.events.at(-1).content:'';
-    $('[data-wf-preparation]').textContent=(run.memberWait&&['WAITING_MEMBER','PAUSED'].includes(run.state)?t(run.memberWait)+(!run.selectingRuntimeProfile&&node?.requiredSkills?.length?' ('+node.requiredSkills.join(', ')+')':''):'') || profileFailure || data.preparation.map(p=>t(p.message)).join('\n') || (task?.state==='READY'?t('Waiting for a compatible Worker'):'');
+    $('[data-wf-preparation]').textContent=(run.memberWait&&['WAITING_MEMBER','PAUSED'].includes(run.state)?t(run.memberWait)+(!run.selectingRuntimeProfile&&node?.requiredSkills?.length?' ('+node.requiredSkills.join(', ')+')':''):'') || profileFailure || data.preparation.map(p=>t(p.message)).join('\n') || (pageMode!=='tasks'&&task?.state==='READY'?t('Waiting for a compatible Worker'):'');
     const detail=$('[data-wf-worker-detail]'), activityTask=task?.id.value||data.activity?.taskId;
     detail.hidden=!activityTask;detail.href=activityTask?'/ui/plans/'+encodeURIComponent(run.id)+'/tasks/'+encodeURIComponent(activityTask):'#';
     const timeline=$('[data-wf-timeline]');timeline.replaceChildren();
     for(const event of run.events) {
-      const section=element('details',undefined,'wf-event');section.open=['RESULT','DRAFT_RESULT','FAILED','QUESTION','INTERRUPTED'].includes(event.type);
+      const section=element('details',undefined,'wf-event');section.open=pageMode!=='tasks'&&['RESULT','DRAFT_RESULT','FAILED','QUESTION','INTERRUPTED'].includes(event.type);
       section.append(element('summary',new Date(event.time).toLocaleTimeString()+' · '+(run.spec.nodes.find(n=>n.key===event.node)?.title||'')+' · '+t(event.type)),element('pre',['INTERRUPTED','WAITING_MEMBER','GENERAL_ASSIGNED'].includes(event.type)?t(event.content):event.content));timeline.append(section);
     }
     if(data.report&&!run.events.some(e=>e.type==='RESULT'&&e.content===data.report)){const section=element('details',undefined,'wf-event');section.append(element('summary',t('RESULT')),element('pre',data.report));timeline.append(section);}
+    if(pageMode==='tasks')renderTaskSummary(data,state);
     if(run.state==='COMPLETED'&&preparingGoal&&!importAttempted) {
       importAttempted=true;
       const response=await fetch('/api/r1/goals/versions/'+encodeURIComponent(preparingGoal)+'/workflow/read',{

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="csrf-token" th:content="${csrfToken}">
+  <title>Jenkins</title>
+  <link rel="stylesheet" href="/ui/console.css">
+  <link rel="stylesheet" href="/ui/appearance.css">
+  <script src="/ui/appearance.js"></script>
+  <script src="/ui/jenkins.js?v=1" defer></script>
+</head>
+<body th:attr="data-jenkins-admin=${canAdmin}">
+<div class="app">
+  <aside th:replace="~{ui/fragments :: nav('tasks')}"></aside>
+  <main class="main">
+    <header th:replace="~{ui/fragments :: topbar('Jenkins','Test environment delivery')}"></header>
+    <div class="content">
+      <p role="status" data-jenkins-message></p>
+      <section class="card" data-jenkins-settings hidden>
+        <div class="form-actions">
+          <a class="btn ghost" href="/ui/tasks" data-jenkins-back data-jenkins-label>Back to tasks</a>
+          <button type="button" class="btn ghost" data-jenkins-refresh data-jenkins-label>Refresh</button>
+          <button type="button" class="btn ghost" data-jenkins-open="register" th:if="${canAdmin}" data-jenkins-label>Register Job</button>
+          <button type="button" class="btn ghost" data-jenkins-open="create" th:if="${canAdmin}" data-jenkins-label>Create Pipeline Job</button>
+          <button type="button" class="btn primary" data-jenkins-open="release" hidden data-jenkins-label>Release to test environment</button>
+        </div>
+        <p class="help" data-jenkins-context data-i18n-skip></p>
+      </section>
+      <section class="card console-list">
+        <h2 data-jenkins-label>Jenkins operations</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Job</th><th data-jenkins-label>Operation</th><th data-jenkins-label>Status</th><th data-jenkins-label>Updated</th></tr></thead>
+            <tbody data-jenkins-operations></tbody>
+          </table>
+        </div>
+      </section>
+      <dialog data-jenkins-form-dialog aria-labelledby="jenkins-form-title">
+        <form data-jenkins-form>
+          <h2 id="jenkins-form-title" data-jenkins-form-title></h2>
+          <p class="help" data-jenkins-preview data-i18n-skip></p>
+          <label class="field" data-jenkins-field="name"><span data-jenkins-label>Job name</span><input name="name" maxlength="100"></label>
+          <label class="field" data-jenkins-field="job"><span data-jenkins-label>Registered Job</span><select name="job"></select></label>
+          <label class="field" data-jenkins-field="revision"><span data-jenkins-label>Full Git commit SHA</span><input name="revision" maxlength="64"></label>
+          <p role="alert" data-jenkins-form-error></p>
+          <div class="form-actions">
+            <button type="button" class="btn ghost" data-jenkins-close data-jenkins-label>Close</button>
+            <button type="submit" class="btn primary" data-jenkins-label>Continue</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog data-jenkins-detail aria-labelledby="jenkins-detail-title">
+        <h2 id="jenkins-detail-title" data-jenkins-detail-title data-i18n-skip></h2>
+        <dl class="configuration-readout" data-jenkins-facts></dl>
+        <div class="form-actions" data-jenkins-actions></div>
+        <form data-jenkins-resolution hidden>
+          <h3 data-jenkins-resolution-title></h3>
+          <label class="field" data-jenkins-resolution-field="queueId"><span data-jenkins-label>Queue ID</span><input name="queueId" type="number" min="1" step="1"></label>
+          <label class="field" data-jenkins-resolution-field="deployedRevision"><span data-jenkins-label>Observed deployed Git commit SHA</span><input name="deployedRevision" maxlength="64"></label>
+          <label class="field" data-jenkins-resolution-field="evidence"><span data-jenkins-label>Evidence reference and observation</span><textarea name="evidence" maxlength="1000"></textarea></label>
+          <div class="form-actions"><button type="submit" class="btn primary" data-jenkins-label>Confirm and record</button></div>
+        </form>
+        <p role="alert" data-jenkins-detail-error></p>
+        <div class="form-actions"><button type="button" class="btn ghost" data-jenkins-close data-jenkins-label>Close</button></div>
+      </dialog>
+    </div>
+  </main>
+</div>
+</body>
+</html>

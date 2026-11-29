@@ -7,6 +7,10 @@ import sys
 from model_runtime import complete_text
 
 
+class ModelSetupError(ValueError):
+    """Fixed setup codes that Plane can report without exposing provider errors."""
+
+
 def advice_prompt(mode, language, draft):
     if mode == "wish":
         guidance = (
@@ -58,14 +62,13 @@ def main():
     if settings["provider"] == "openai-agents":
         provider = settings["apiProvider"]
         protocol = settings["apiProtocol"]
-        if (provider, protocol) not in {("openai", "responses"), ("openai", "chat-completions"),
-                                       ("deepseek", "chat-completions")}:
-            raise ValueError("MANAGER_MODEL_CONNECTION_UNSUPPORTED")
+        if provider not in {"openai", "deepseek"} or protocol not in {"responses", "chat-completions"}:
+            raise ModelSetupError("MANAGER_MODEL_CONNECTION_UNSUPPORTED")
         deepseek = provider == "deepseek"
         key_name = "DEEPSEEK_API_KEY" if deepseek else "OPENAI_API_KEY"
         settings["key"] = os.environ.get(key_name, "").strip()
         if not settings["key"]:
-            raise ValueError("MANAGER_MODEL_KEY_REQUIRED")
+            raise ModelSetupError("MANAGER_DEEPSEEK_KEY_REQUIRED" if deepseek else "MANAGER_OPENAI_KEY_REQUIRED")
         settings["endpoint"] = "https://api.deepseek.com" if deepseek else os.environ.get("OPENAI_BASE_URL")
     response = complete_text(settings, instruction, None)
     fenced = re.fullmatch(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", response, re.IGNORECASE | re.DOTALL)
@@ -84,4 +87,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except ModelSetupError as error:
+        sys.stdout.write(str(error))
+        sys.exit(2)

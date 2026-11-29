@@ -1,6 +1,11 @@
 """Wire-level regressions. Standard library only; no SDK, server, files or network."""
 import unittest
+import io
+import json
 import os
+from pathlib import Path
+import runpy
+import sys
 from types import SimpleNamespace
 from unittest.mock import patch
 from api_connection import runtime_type
@@ -9,6 +14,29 @@ from tool_arguments import parse_tool_arguments
 
 
 class DeepSeekProtocolTest(unittest.TestCase):
+    def test_manager_preserves_the_configured_deepseek_protocol_for_wish_review(self):
+        script = Path(__file__).with_name("manager_model.py")
+        for protocol in ("responses", "chat-completions"):
+            request = {"requestId": "local-test", "mode": "wish", "language": "Chinese",
+                       "draft": {"body": "Document review"},
+                       "settings": {"provider": "openai-agents", "apiProvider": "deepseek",
+                                    "apiProtocol": protocol}}
+            stdout = io.BytesIO()
+
+            def complete(settings, instruction, _cancelled):
+                self.assertEqual(settings["apiProtocol"], protocol)
+                self.assertEqual(settings["endpoint"], "https://api.deepseek.com")
+                self.assertEqual(settings["key"], "fixture-only")
+                self.assertIn("Document review", instruction)
+                return json.dumps({"kind": "TASK", "advice": "Document the next action", "content": None})
+
+            with (self.subTest(protocol=protocol), patch.dict(os.environ, {"DEEPSEEK_API_KEY": "fixture-only"}, clear=True),
+                  patch.dict(sys.modules, {"model_runtime": SimpleNamespace(complete_text=complete)}),
+                  patch.object(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(json.dumps(request).encode()))),
+                  patch.object(sys, "stdout", SimpleNamespace(buffer=stdout))):
+                runpy.run_path(str(script), run_name="__main__")
+                self.assertEqual(json.loads(stdout.getvalue())["kind"], "TASK")
+
     def test_openai_chat_has_a_distinct_identity_while_codex_ignores_api_settings(self):
         with patch.dict(os.environ, {"AIW_API_PROVIDER": "openai", "AIW_API_PROTOCOL": "chat-completions"}, clear=True):
             self.assertEqual(runtime_type(SimpleNamespace(runtime="openai-agents", process_role="goal-discussion")),

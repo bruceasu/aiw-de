@@ -56,13 +56,23 @@ public class DiscussionBoard {
     }
 
     @Transactional public void reply(String actor,String id,String body) {
-        if(!add(actor,id,UUID.randomUUID().toString(),"USER",body))
+        if(!add(actor,id,UUID.randomUUID().toString(),"USER",body)) {
+            find(actor,id);
             throw new IllegalStateException("This discussion is closed.");
+        }
     }
 
     @Transactional public void close(String actor,String id) {
         if(repo.jdbc().update("UPDATE discussion_thread SET closed=TRUE,updated_ms=? WHERE actor=? AND id=? AND closed=FALSE",
                 System.currentTimeMillis(),actor,id)==0)find(actor,id);
+    }
+
+    @Transactional public void delete(String actor,String id) {
+        if(repo.jdbc().update("UPDATE discussion_thread SET updated_ms=updated_ms WHERE actor=? AND id=?",actor,id)!=1)
+            throw new NoSuchElementException();
+        repo.jdbc().update("DELETE FROM discussion_clarification WHERE thread_id=?",id);
+        repo.jdbc().update("DELETE FROM discussion_post WHERE thread_id=?",id);
+        repo.jdbc().update("DELETE FROM discussion_thread WHERE actor=? AND id=?",actor,id);
     }
 
     @Transactional public void delegate(String actor,String id,String question) {
@@ -139,8 +149,12 @@ public class DiscussionBoard {
     }
 
     private void lockOpen(String actor,String id) {
-        if(repo.jdbc().update("UPDATE discussion_thread SET updated_ms=updated_ms WHERE actor=? AND id=? AND closed=FALSE",
-                actor,id)!=1)throw new IllegalStateException("Discussion is unavailable or closed.");
+        if(!lockOpenIfAvailable(actor,id))throw new IllegalStateException("Discussion is unavailable or closed.");
+    }
+
+    private boolean lockOpenIfAvailable(String actor,String id) {
+        return repo.jdbc().update("UPDATE discussion_thread SET updated_ms=updated_ms WHERE actor=? AND id=? AND closed=FALSE",
+                actor,id)==1;
     }
 
     private Clarification clarification(String id) {
@@ -206,8 +220,7 @@ public class DiscussionBoard {
              ON CONFLICT (actor,wish_id) DO NOTHING
             """,UUID.randomUUID().toString(),wish.actor(),wish.id(),wish.title(),System.currentTimeMillis());
         for(String id:wishTopics(wish.actor(),wish.id())) {
-            if(find(wish.actor(),id).closed())continue;
-            lockOpen(wish.actor(),id);
+            if(!lockOpenIfAvailable(wish.actor(),id))continue;
             if(!answers(wish.actor(),wish.id()).equals(knownAnswers))
                 throw new IllegalStateException("A clarification was answered during review. Submit the wish again.");
             String question="manager-"+wish.revision();
@@ -254,7 +267,7 @@ public class DiscussionBoard {
         String content=text(body,16000);
         if(repo.jdbc().update("""
             UPDATE discussion_thread SET updated_ms=? WHERE id=? AND actor=? AND closed=FALSE
-            """,now,id,actor)==0){find(actor,id);return false;}
+            """,now,id,actor)==0)return false;
         repo.jdbc().update("""
             INSERT INTO discussion_post(thread_id,id,author_role,body,created_ms) VALUES(?,?,?,?,?)
              ON CONFLICT (thread_id,id) DO NOTHING

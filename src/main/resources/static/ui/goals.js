@@ -6,6 +6,9 @@
   let goals = [], showDeleted = false;
   let pendingDeletion = null;
   let activeStatus = null, replyTimer = null, replyPolls = 0;
+  let advicePage = 0, adviceRequest = 0;
+  const adviceTypes={WORKFLOW:'Reusable workflow',SKILL:'Reusable Skill',TASK:'One-time task',
+    MIXED:'Multiple deliverables',NEEDS_CLARIFICATION:'Clarification needed'};
   const text = message => window.aiwI18n?.t(message) || message;
   const status = message => {
     $('goal-status').textContent = text(message);
@@ -213,7 +216,11 @@
     clearTimeout(replyTimer);
     const latest = await api(`/${encodeURIComponent(id)}`);
     if (preserveEdits && (dirty || current?.id !== id)) { scheduleReplies(); return; }
-    if(current?.id!==latest.draft.id||current?.revision!==latest.draft.revision)$('goal-manager-result').hidden=true;
+    if(current?.id!==latest.draft.id)resetAdviceHistory();
+    if(current?.id!==latest.draft.id||current?.revision!==latest.draft.revision){
+      $('goal-manager-result').hidden=true;
+      $('goal-manager-status').textContent='';
+    }
     data = latest; current = data.draft; dirty = false;
     showDeleted = current.deleted;
     const detail=$('goal-detail');
@@ -341,14 +348,61 @@
     $('goal-manager-result').hidden=true;
     status('The manager is preparing a next step…');
     const result=await api(`/${encodeURIComponent(id)}/manager-review`,{revision,language:window.aiwI18n?.locale});
+    if(current?.id===id&&$('goal-manager-history').open)loadAdviceHistory(0);
     if(current?.id!==id||current.revision!==revision||dirty){status('The draft changed during review. Ask the manager again.');return;}
-    const kind={WORKFLOW:'Reusable workflow',SKILL:'Reusable Skill',TASK:'One-time task',
-      MIXED:'Multiple deliverables',NEEDS_CLARIFICATION:'Clarification needed'};
-    $('goal-manager-kind').textContent=text(kind[result.kind]);
+    $('goal-manager-kind').textContent=text(adviceTypes[result.kind]);
     $('goal-manager-advice').textContent=result.advice;
     $('goal-manager-result').hidden=false;
+    $('goal-manager-result').scrollIntoView({block:'nearest'});
     status('');
-  });
+  }, 'goal-manager-status');
+  function resetAdviceHistory(){
+    ++adviceRequest;
+    advicePage=0;
+    $('goal-manager-history').open=false;
+    $('goal-manager-history-items').replaceChildren();
+    $('goal-manager-history-status').textContent='';
+    $('goal-manager-history-pages').hidden=true;
+  }
+  async function loadAdviceHistory(page){
+    if(!current)return;
+    const id=current.id, request=++adviceRequest;
+    const notice=$('goal-manager-history-status');
+    const previous=$('goal-manager-history-previous'), next=$('goal-manager-history-next');
+    previous.disabled=next.disabled=true;
+    notice.textContent=text('Loading manager advice…');
+    try{
+      const result=await api(`/${encodeURIComponent(id)}/manager-reviews?page=${page}`);
+      if(request!==adviceRequest||current?.id!==id)return;
+      const rows=result.items.map(entry=>{
+        const card=node('section',null,'goal-version');
+        const when=new Date(entry.createdMs).toLocaleString(window.aiwI18n?.locale||undefined);
+        const metadata=entry.sourceRevision==null?when:`${when} · ${text('Wish version')} ${entry.sourceRevision}`;
+        card.append(node('h3',text(adviceTypes[entry.kind]||entry.kind)),node('p',metadata,'help'));
+        if(entry.advice==null)card.append(node('p',text('The original advice text was not saved.'),'help'));
+        else{
+          const body=node('pre',entry.advice,'mission-fulltext');
+          body.dataset.i18nSkip='';
+          card.append(body);
+        }
+        return card;
+      });
+      $('goal-manager-history-items').replaceChildren(...rows);
+      notice.textContent=rows.length?'':text('No manager advice has been saved yet.');
+      advicePage=page;
+      previous.disabled=page===0;
+      next.disabled=!result.hasMore;
+      $('goal-manager-history-pages').hidden=page===0&&!result.hasMore;
+    }catch(error){
+      if(request!==adviceRequest||current?.id!==id)return;
+      notice.textContent=text(error.message);
+      previous.disabled=advicePage===0;
+      next.disabled=false;
+    }
+  }
+  $('goal-manager-history').ontoggle=()=>{if($('goal-manager-history').open)loadAdviceHistory(0);};
+  $('goal-manager-history-previous').onclick=()=>loadAdviceHistory(advicePage-1);
+  $('goal-manager-history-next').onclick=()=>loadAdviceHistory(advicePage+1);
   function renderVersions(){
     $('goal-history').hidden=!data.versions.length;
     $('goal-versions').replaceChildren();

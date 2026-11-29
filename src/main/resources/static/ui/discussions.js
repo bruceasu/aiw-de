@@ -3,14 +3,16 @@
   const search = byId('discussion-search'), create = byId('discussion-create');
   const detail = byId('discussion-detail'), reply = byId('discussion-reply');
   const delegate = byId('discussion-delegate'), withdraw = byId('discussion-withdraw');
+  const remove = byId('discussion-delete'), close = byId('discussion-close');
   const wish = new URLSearchParams(location.search).get('wish') || '';
   const csrf = document.querySelector('meta[name="csrf-token"]').content;
   const t = value => window.aiwI18n?.t(value) || value;
   const status = (root, value) => root.querySelector('[role=status]').textContent = t(value);
-  let page = 0, selected = null, clarification = null, listRequest = 0, currentRequest = 0;
-  async function api(path = '', body) {
+  let page = 0, selected = null, selectedTitle = '', clarification = null, listRequest = 0, currentRequest = 0;
+  const idle = () => ![reply.querySelector('[type=submit]'),delegate,withdraw,remove,close].some(button => button.disabled);
+  async function api(path = '', body, method = body === undefined ? 'GET' : 'POST') {
     const response = await fetch('/api/r1/discussions' + path, {
-      method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', cache: 'no-store',
+      method, credentials: 'same-origin', cache: 'no-store',
       headers: {'Content-Type':'application/json', 'X-CSRF-Token':csrf},
       body: body === undefined ? undefined : JSON.stringify(body)
     });
@@ -48,6 +50,7 @@
     }
     byId('discussion-previous').disabled = page === 0;
     byId('discussion-next').disabled = !result.hasMore;
+    return result.items.length;
   }
   async function runList(action) {
     status(document, '');
@@ -65,6 +68,7 @@
     const {topic, posts} = result;
     if(selected!==topic.id)reply.reset();
     selected = topic.id;
+    selectedTitle = topic.title;
     clarification = topic.closed ? null : result.clarification;
     const items = byId('discussion-posts'), source = byId('discussion-wish');
     source.hidden = !topic.wishId;
@@ -92,9 +96,8 @@
     reply.elements.body.maxLength=pending?4000:16000;
     reply.querySelector('[type=submit]').textContent=t(pending?'Send clarification answer':'Post reply');
     status(detail, topic.closed ? 'This discussion is closed.' : '');
-    const idle = () => !reply.querySelector('[type=submit]').disabled && !delegate.disabled && !withdraw.disabled;
     show(detail,{title:topic.title,recordTitle:true,canClose:idle,canMinimize:idle,
-      onClose:()=>{++currentRequest;detail.hidden=true;selected=null;reply.reset();}});
+      onClose:()=>{++currentRequest;detail.hidden=true;selected=null;selectedTitle='';reply.reset();}});
   }
   byId('discussion-all').hidden = !wish;
   byId('discussion-new').hidden = Boolean(wish);
@@ -117,6 +120,7 @@
   };
   reply.onsubmit = async event => {
     event.preventDefault();
+    if (!idle()) return;
     const button = event.submitter, id = selected;
     button.disabled = true;
     try {
@@ -131,7 +135,7 @@
     finally {button.disabled = false;}
   };
   async function changeDelegation(button, action) {
-    if(!clarification||clarification.answerId||delegate.disabled||withdraw.disabled)return;
+    if(!clarification||clarification.answerId||!idle())return;
     const id=selected, questionId=clarification.questionId;
     button.disabled = true;
     try {
@@ -142,17 +146,36 @@
   }
   delegate.onclick=()=>changeDelegation(delegate,'delegate');
   withdraw.onclick=()=>changeDelegation(withdraw,'withdraw');
-  byId('discussion-close').onclick = async () => {
-    const button = byId('discussion-close');
-    if (button.disabled || !await window.aiwConfirm(t('Close this discussion to new replies?'))) return;
+  close.onclick = async () => {
+    if (!idle() || !await window.aiwConfirm(t('Close this discussion to new replies?'))) return;
     const id = selected;
-    button.disabled = true;
+    close.disabled = true;
     try {
       await api('/' + encodeURIComponent(id) + '/close',{});
       if (selected === id) await open(id);
       await runList(() => load());
     } catch (error) {status(detail,error.message);}
-    finally {button.disabled = false;}
+    finally {close.disabled = false;}
+  };
+  remove.onclick = async () => {
+    if (!selected || !idle()) return;
+    const id = selected;
+    const confirmed = await window.aiwConfirm(t('Permanently delete this discussion, its replies and clarifications? The related wish and its manager advice history will be kept.'),
+      {title:t('Delete discussion'),target:selectedTitle,acceptLabel:t('Delete discussion'),danger:true});
+    if (!confirmed || selected !== id || !idle()) return;
+    remove.disabled = true;
+    try {
+      await api('/' + encodeURIComponent(id),undefined,'DELETE');
+    } catch (error) {
+      status(detail,error.message);
+      return;
+    } finally {remove.disabled = false;}
+    window.aiwDesktopWindow.close(detail);
+    await runList(async () => {
+      if (await load() === 0 && page > 0) await load(page - 1);
+      status(document,'Discussion deleted.');
+      search.elements.q.focus();
+    });
   };
   runList(() => load());
 })();
