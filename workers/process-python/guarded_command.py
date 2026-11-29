@@ -84,7 +84,11 @@ def run_command(workspace, command, attempt):
                     argv.insert(1, "-NoProfile")
                 if "-noninteractive" not in [value.casefold() for value in argv[1:]]:
                     argv.insert(2, "-NonInteractive")
-            session = StdioSession(attempt, str(empty), environment=environment,
+            session = StdioSession(attempt, str(empty), argv=[preflight(), "app-server", "--listen", "stdio://",
+                                   "--config", "sandbox_workspace_write.network_access=false",
+                                   "--config", "sandbox_read_only.network_access=false",
+                                   "--config", "features.plugins=false", "--config", "features.remote_plugin=false",
+                                   "--config", "features.plugin_sharing=false"], environment=environment,
                                    windows_job_memory_bytes=command["memoryBytes"],
                                    windows_job_process_limit=command["processLimit"])
             cancel_callback = session.interrupt
@@ -168,4 +172,9 @@ def run_command(workspace, command, attempt):
         finally:
             if cancel_callback is not None:
                 attempt.remove_cancel_callback(cancel_callback)
-            if not uncertain: shutil.rmtree(empty)
+            if not uncertain:
+                try:
+                    shutil.rmtree(empty)
+                except OSError:
+                    attempt.evidence.record("resource-retained", runtime="codex-app-server", status="retained",
+                                            reason="command-temporary-home-cleanup-failed")

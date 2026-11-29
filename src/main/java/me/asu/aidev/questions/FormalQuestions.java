@@ -223,7 +223,7 @@ public class FormalQuestions {
         String next=root+"-resume-"+n;var now=Instant.now();
         var capabilities=new HashSet<>(old.requiredCapabilities());capabilities.add(q.checkpoint().storageCapability());
         var task=new WorkTask(new TaskId(next),old.type(),TaskState.READY,old.subjectType(),old.subjectId(),Set.copyOf(capabilities),old.skillRef(),
-                old.instruction()+"\nFormal question: "+q.question()+"\nOriginal answer: "+q.answer().rawAnswer(),old.instructionRevision()+1,old.repositoryRef(),q.checkpoint().resultRevision(),old.priority(),0,now,now);
+                old.instruction()+"\nFormal question: "+q.question()+"\nOriginal answer: "+q.answer().rawAnswer(),old.repositoryRef(),q.checkpoint().resultRevision(),old.priority(),0,now,now);
         var refs=List.of(checkpointRef(q),new FrozenRef("question",q.questionId(),Long.toString(q.answerRevision()),AuthorityRepository.hash(repo.encode(q.answer()))));
         String result=yields.continueTask(old.id().value(),old.version(),task,q.questionId(),refs).value();
         repo.jdbc().update("UPDATE formal_question_slot SET successor_task_id=? WHERE source_task_id=? AND successor_task_id IS NULL",result,old.id().value());return result;

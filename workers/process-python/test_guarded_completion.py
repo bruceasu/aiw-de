@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from guarded_app_server import _run_turns, _usage_delta, _respond_tool
+from execution_guard import GuardBroker
 from formal_questions import YieldRequested
 
 
@@ -28,6 +29,22 @@ class Session:
 
 
 class GuardedCompletionTest(unittest.TestCase):
+    def test_direct_delivery_includes_files_from_its_verified_checkpoint(self):
+        broker = SimpleNamespace(
+            attempt=SimpleNamespace(), file_changes={"after.txt": {"path": "after.txt"}},
+            task={"handoffInputs": [
+                {"checkpoint": True, "checkpointChanges": ["before.txt"],
+                 "deliverables": [{"path": "unrelated.txt"}, {"path": "before.txt"}]},
+                {"deliverables": [{"path": "unrelated.txt"}]},
+            ]},
+            context={"snapshot": {"task": {"instruction": "Finish the work"}, "references": []}},
+            commands_run=[], check_receipts={}, required_checks=[], client=Mock(), base="/task", lease={},
+        )
+        GuardBroker.record_delivery(broker, None, {"verdict": "PASS"})
+        delivery = broker.client._post.call_args.args[1]["delivery"]
+        self.assertEqual(delivery["changes"], ["after.txt", "before.txt"])
+        self.assertEqual(list(broker.file_changes), ["after.txt"])
+
     def request(self, validator):
         attempt = SimpleNamespace(check=Mock(), evidence=Mock(), resource_uncertain=False, instruction_revision=3)
         broker = SimpleNamespace(attempt=attempt, pending_question=None, shell_enabled=lambda: False,

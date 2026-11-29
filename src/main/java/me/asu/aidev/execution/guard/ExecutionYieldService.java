@@ -3,6 +3,7 @@ package me.asu.aidev.execution.guard;
 import java.time.Instant;
 import java.util.*;
 import me.asu.aidev.authority.*;
+import me.asu.aidev.execution.config.FactoryTaskProfiles;
 import me.asu.aidev.execution.port.TaskConcurrencyBudget;
 import me.asu.aidev.work.domain.*;
 import me.asu.aidev.work.port.WorkTaskRepository;
@@ -22,9 +23,11 @@ public class ExecutionYieldService {
     private final AuthorityRepository repo;private final AuthorityBoundary boundary;private final ExecutionGuard guard;
     private final ExecutionLedger ledger;private final WorkTaskRepository tasks;private final WorkerRepository workers;
     private final List<TaskConcurrencyBudget> concurrency;
+    private final FactoryTaskProfiles factoryProfiles;
     public ExecutionYieldService(AuthorityRepository repo,AuthorityBoundary boundary,ExecutionGuard guard,ExecutionLedger ledger,
-            WorkTaskRepository tasks,WorkerRepository workers,List<TaskConcurrencyBudget> concurrency) {
+            WorkTaskRepository tasks,WorkerRepository workers,List<TaskConcurrencyBudget> concurrency,FactoryTaskProfiles factoryProfiles) {
         this.repo=repo;this.boundary=boundary;this.guard=guard;this.ledger=ledger;this.tasks=tasks;this.workers=workers;this.concurrency=concurrency;
+        this.factoryProfiles=factoryProfiles;
     }
     @Transactional public Object prepare(String task,Yield input) {
         boundary.lock();String digest=AuthorityRepository.hash(repo.encode(input));
@@ -113,6 +116,7 @@ public class ExecutionYieldService {
         if(!guard.canClaim(source)) throw new IllegalStateException("Continuation control or budget blocked");
         tasks.lock(old.id());tasks.insert(successor);
         configurations.getObject().continueBinding(source,successor.id().value());
+        factoryProfiles.inherit(source,successor.id().value());
         var refs=new ArrayList<>(c.snapshot().references());refs.addAll(additionalRefs);
         var inputs=new ArrayList<>(c.snapshot().inputs());
         var approvals=repo.jdbc().queryForList("SELECT task_id,attempt_id,binding_json FROM execution_tool_approval WHERE id=? AND state='APPROVED'",decisionId);

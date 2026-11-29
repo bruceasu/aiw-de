@@ -546,7 +546,7 @@ class GuardBroker:
             if state == "SUCCEEDED":
                 if not re.fullmatch(r"[0-9a-f]{64}", str(approved.get("resultDigest", ""))):
                     raise RuntimeError("APPROVED_OPERATION_REPLAY_UNVERIFIED")
-                self.attempt.evidence.record("approved-operation-already-completed", operation=fixed["operationId"], resultDigest=approved["resultDigest"])
+                self.attempt.evidence.record("approved-operation-already-completed", operation=fixed["operationId"], digest=approved["resultDigest"])
                 if command_action:
                     result = self._read_approved_command_result(approved["approvalId"], approved["resultDigest"], command)
                     self._record_approved_command(command, result)
@@ -561,7 +561,7 @@ class GuardBroker:
                 return {"status": "already-completed", "target": fixed["resource"], "resultDigest": approved["resultDigest"], "result": result}
             if state not in {"FAILED", "EXPIRED", "INVALIDATED"}:
                 raise RuntimeError("APPROVED_OPERATION_STATE_UNVERIFIED")
-            self.attempt.evidence.record("approved-operation-not-applied", operation=fixed["operationId"], state=state)
+            self.attempt.evidence.record("approved-operation-not-applied", operation=fixed["operationId"], status=state.lower())
             return {"status": "not-applied", "target": fixed["resource"]}
         if approved.get("operationState") != "APPROVED":
             raise RuntimeError("APPROVED_OPERATION_STATE_MISMATCH")
@@ -597,7 +597,7 @@ class GuardBroker:
                 raise RuntimeError("APPROVED_OPERATION_NOT_STARTED")
             self._active.add(fixed["operationId"])
             started = True
-            self.attempt.evidence.record("approved-operation-started", operation=fixed["operationId"], target=fixed["resource"])
+            self.attempt.evidence.record("approved-operation-started", operation=fixed["operationId"], path=fixed["resource"])
             self.attempt.check()
             result = self._execute(name, args)
             if command_action:
@@ -942,9 +942,11 @@ class GuardBroker:
             if channel.seal("final-delivery") is not None:
                 raise RuntimeError("RUN_UNCONSUMED_OPERATOR_INPUT")
         report["outputFiles"] = list(self.file_changes.values())
+        from plan_workspace import checkpoint_changes
+        changes = result["changedFiles"] if result is not None else sorted(checkpoint_changes(self.task) | self.file_changes.keys())
         delivery = {"scope": self.context["snapshot"]["task"]["instruction"][:8192],
                     "baseline": self.context["snapshot"]["task"].get("baseRevision"),
-                    "resultRevision": (result or {}).get("resultRevision"), "changes": (result or {}).get("changedFiles", sorted(self.file_changes)),
+                    "resultRevision": (result or {}).get("resultRevision"), "changes": changes,
                     "commandsRun": [json.dumps(c, sort_keys=True) for c in [*self.commands_run, *self.check_receipts.values()]],
                     "checksNotRun": ([key for key in self.required_checks if key not in self.check_receipts]
                                      if self.required_checks else ([] if self.commands_run else ["No verification command was authorized and run"])),

@@ -35,6 +35,24 @@ def load_runtime():
 
 
 class EvidenceUsageTest(unittest.TestCase):
+    def test_approval_yield_records_only_its_platform_reference(self):
+        from tool_approvals import acknowledge
+        import threading
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ,
+                {"AIW_WORKER_EVIDENCE_ROOT": str(Path(root) / "evidence")}, clear=False):
+            config = SimpleNamespace(fallback_workspace=str(Path(root) / "workspace"), repository_root=None,
+                                     worktree_root=None, process_role="workspace")
+            evidence = Evidence(config, {"taskId": "task", "attemptId": "attempt"})
+            attempt = SimpleNamespace(evidence=evidence, resource_uncertain=False, reason=None, check=Mock())
+            client = SimpleNamespace(_post=Mock())
+            broker = SimpleNamespace(lock=threading.Lock(), pending_approval={"approvalId": "A-123", "yield": {}},
+                                     _active=False, attempt=attempt, client=client, base="/task")
+            acknowledge(broker)
+            last = json.loads((evidence.directory / "events.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+            self.assertEqual((last["event"], last["approvalId"]), ("approval-yield", "A-123"))
+            self.assertFalse(evidence.failed)
+            client._post.assert_called_once_with("/task/yield/ack", {})
+
     def test_completed_model_turn_records_known_and_unknown_usage(self):
         with load_runtime() as module, tempfile.TemporaryDirectory() as root, \
                 patch.dict(os.environ, {"AIW_WORKER_EVIDENCE_ROOT": str(Path(root) / "evidence")}, clear=False):

@@ -106,6 +106,11 @@ REPORT_FILE_MAX_BYTES = 1024 * 1024
 REPORT_PREVIEW_CHARS = 4000
 
 
+def checkpoint_changes(task):
+    return {path for source in task.get("handoffInputs", []) if source.get("checkpoint") is True
+            for path in source.get("checkpointChanges", []) if isinstance(path, str)}
+
+
 def input_manifests(task, reports=None):
     result = []
     for item, checkpoint in [*((item, False) for item in task.get("inputs", [])), *((item, True) for item in task.get("checkpointInputs", []))]:
@@ -145,10 +150,15 @@ def input_manifests(task, reports=None):
         if checkpoint:
             from worker_runtime import current_attempt, snapshot
             expected = manifest.get("checkpointTreeSha256")
+            changes = manifest.get("checkpointChanges", [])
+            if not isinstance(changes, list) or any(not isinstance(path, str) for path in changes):
+                raise RuntimeError("HANDOFF_CHECKPOINT_CHANGES_INVALID")
             attempt = current_attempt()
             if attempt is None or not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected) or snapshot(str(candidate), attempt) != expected:
                 raise RuntimeError("HANDOFF_CHECKPOINT_TREE_CHANGED")
             manifest["checkpoint"] = True
+        else:
+            manifest.pop("checkpoint", None)
         manifest["location"] = str(root)
         result.append(manifest)
         if reports is not None and not checkpoint:
@@ -342,6 +352,7 @@ class PlanWorkspace:
                     "deliverables": list(outputs.values())}
         if checkpoint_tree_digest is not None:
             manifest["checkpointTreeSha256"] = checkpoint_tree_digest
+            manifest["checkpointChanges"] = sorted(checkpoint_changes(task) | (broker.file_changes.keys() if broker else set()))
             if self.handoff_cwd != self.cwd:
                 manifest["projectDirectory"] = manifest["workingDirectory"]
                 manifest["workingDirectory"] = self.cwd

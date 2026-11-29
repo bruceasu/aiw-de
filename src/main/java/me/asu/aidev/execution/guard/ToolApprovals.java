@@ -270,7 +270,7 @@ public class ToolApprovals {
         String applied=switch(binding.action()) {case DELETE_FILE->"delete the single file";case REPLACE_FILE->"replace the whole file";case EXECUTE_COMMAND->"run command "+binding.command().id();};
         var now=java.time.Instant.now();var task=new WorkTask(new TaskId(next),old.type(),TaskState.READY,old.subjectType(),old.subjectId(),
                 old.requiredCapabilities(),old.skillRef(),old.instruction()+"\n\nThe Worker will apply the approved operation ("+applied+") for "+binding.operation().resource()+" before continuing. Continue from the updated workspace and do not repeat that operation.",
-                old.instructionRevision()+1,old.repositoryRef(),revision,old.priority(),0,now,now);
+                old.repositoryRef(),revision,old.priority(),0,now,now);
         var ref=new FrozenRef("tool-approval",String.valueOf(approval.get("id")),cp.revision(),AuthorityRepository.hash(repo.encode(binding)));
         return yields.continueTask(source,old.version(),task,String.valueOf(approval.get("id")),List.of(ref)).value();
     }

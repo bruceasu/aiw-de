@@ -39,7 +39,7 @@ def _regular_parents(target):
             entry.mkdir(mode=0o700)
 
 class Evidence:
-    context_fields = frozenset("sourceKind version purpose visibility requestScope changed capabilities questionKey questionId instructionRevision configurationDigest toolSchemaDigest materialInventoryDigest".split())
+    context_fields = frozenset("sourceKind version purpose visibility requestScope changed capabilities questionKey questionId approvalId instructionRevision configurationDigest toolSchemaDigest materialInventoryDigest".split())
     fields = set("status runtime unknown usageKnown usageSource path digest bytes count inputBytes outputBytes durationMs complete truncated operation callId parentCallId tool inputTokens estimatedInputTokens inputTokenLimit outputTokens cachedTokens publicationRef resultRevision sideEffect verdict code reportStatus reason model effort phase provider protocol prefixDigest fileId sourceHash expiresAt".split())
     def __init__(self, config, task):
         root = Path(os.getenv("AIW_WORKER_EVIDENCE_ROOT", str(Path(config.fallback_workspace).parent / ".aidev-attempt-evidence"))).absolute()
