@@ -625,9 +625,208 @@ function renderMemories() {
     target.append(item);
   }
 }
+const chatWishDialog = byId("chat-wish");
+const chatWishList = node("div", "record-actions");
+byId("chat-messages").before(chatWishList);
+const chatWishContent = byId("chat-wish-content");
+const chatWishStatus = byId("chat-wish-status");
+let chatWishBusy = false;
+const reviewingWishes = new Set();
+chatWishDialog.addEventListener("cancel", event => { if (chatWishBusy) event.preventDefault(); });
+chatWishDialog.querySelector('form[method="dialog"]').addEventListener("submit", event => {
+  if (chatWishBusy) event.preventDefault();
+});
+
+function wishButton(label, action) {
+  const control = button(label, async () => {
+    if (chatWishBusy) return;
+    chatWishBusy = true;
+    chatWishContent.inert = true;
+    chatWishStatus.textContent = "正在处理…";
+    try {
+      await action();
+      if (chatWishStatus.textContent === "正在处理…") chatWishStatus.textContent = "";
+    } catch (error) {
+      chatWishStatus.textContent = errorMessage(error);
+    } finally {
+      chatWishContent.inert = false;
+      chatWishBusy = false;
+    }
+  });
+  control.className = "btn primary";
+  return control;
+}
+
+function wishField(form, name, label, value, limit) {
+  const field = node("label", "field full", label);
+  const input = node("textarea");
+  input.name = name;
+  input.value = value;
+  input.maxLength = limit;
+  input.rows = 3;
+  field.append(input);
+  form.append(field);
+  return input;
+}
+
+function openWishDraft(workId, source) {
+  delete chatWishDialog.dataset.requestId;
+  const form = node("form", "form-grid");
+  const goal = wishField(form, "selectedGoal", "希望达到的结果", source, 8000);
+  const context = wishField(form, "necessaryContext", "必要背景或重现步骤", "", 8000);
+  const acceptance = wishField(form, "acceptance", "验收条件", "", 8000);
+  goal.required = true;
+  const hint = node("p", "help full", "请检查这三项内容。只将你确认的文字交给经理。");
+  const actions = node("div", "record-actions full");
+  const preview = wishButton("预览要送出的愿望", async () => {
+    if (!form.reportValidity() || !goal.value.trim()) return;
+    const { result } = await post("goal-preview", {
+      workId, selectedGoal: goal.value, necessaryContext: context.value, acceptance: acceptance.value
+    }, false);
+    for (const input of [goal, context, acceptance]) input.readOnly = true;
+    actions.replaceChildren(wishButton("确认并交给经理", async () => {
+      let submission;
+      try {
+        ({ result: submission } = await post("goal-submit", result));
+      } catch (error) {
+        const refreshed = await refresh().catch(() => false);
+        const saved = rows("decisions").find(row => row.kind === "SELECTED_GOAL" && row.requestId === result.requestId);
+        if (!refreshed || saved?.state !== "PREVIEWED") {
+          showWishReceipt(saved?.state === "RECORDED" ? saved : { requestId: result.requestId, state: "UNKNOWN" });
+        }
+        throw error;
+      }
+      showWishReceipt(submission);
+      if (submission.state !== "RECORDED") return;
+      const { result: progress } = await post("goal-progress", { requestId: submission.requestId }, false);
+      showWishReceipt(submission, progress);
+      if (!progress.deleted && !progress.advice && !progress.question) void reviewWish(submission, progress);
+    }), button("返回编辑", () => {
+      for (const input of [goal, context, acceptance]) input.readOnly = false;
+      actions.replaceChildren(preview);
+      goal.focus();
+    }));
+    chatWishStatus.textContent = "请核对上面的内容，再确认提交。";
+  });
+  form.addEventListener("submit", event => event.preventDefault());
+  actions.append(preview);
+  form.prepend(hint);
+  form.append(actions);
+  chatWishContent.replaceChildren(form);
+  chatWishStatus.textContent = "";
+  chatWishDialog.showModal();
+}
+
+async function reviewWish(record, progress) {
+  const id = record.requestId;
+  if (reviewingWishes.has(id)) return;
+  reviewingWishes.add(id);
+  const visible = () => chatWishDialog.open && chatWishDialog.dataset.requestId === id;
+  chatWishStatus.textContent = "愿望已保存。正在等经理评估…";
+  try {
+    const { result } = await post("goal-review", {
+      requestId: id, revision: progress.revision,
+      language: window.aiwI18n?.locale?.startsWith("en") ? "en" : "zh"
+    }, false);
+    reviewingWishes.delete(id);
+    if (visible()) {
+      showWishReceipt(record, result);
+      chatWishStatus.textContent = "";
+    }
+  } catch (_) {
+    reviewingWishes.delete(id);
+    if (visible()) chatWishStatus.textContent = "愿望已保存，经理评估结果暂未确认。请先刷新进度。";
+  }
+}
+
+function showWishReceipt(record, progress) {
+  chatWishDialog.dataset.requestId = record.requestId;
+  const title = progress?.title || record.receipt?.goalId || "愿望提交";
+  const refreshProgress = async () => {
+    const { result } = await post("goal-progress", { requestId: record.requestId }, false);
+    showWishReceipt(record, result);
+  };
+  const actions = node("div", "record-actions");
+  chatWishContent.replaceChildren(node("h3", "", title));
+  if (record.state !== "RECORDED") {
+    chatWishContent.append(node("p", "help", "提交结果未确认。请核对原请求。"));
+    actions.append(wishButton("核对原请求", async () => {
+      const { result } = await post("goal-receipt", { requestId: record.requestId });
+      record = result;
+      showWishReceipt(record);
+      if (record.state === "RECORDED") await refreshProgress();
+    }));
+    chatWishContent.append(actions);
+    return;
+  }
+  chatWishContent.append(node("p", "help", "愿望编号 " + record.receipt.goalId));
+  actions.append(wishButton("刷新进度", refreshProgress));
+  if (reviewingWishes.has(record.requestId)) {
+    chatWishContent.append(node("p", "help", "愿望已保存。正在等经理评估…"));
+  }
+  if (!progress) {
+    chatWishContent.append(actions);
+    return;
+  }
+  if (progress.deleted) {
+    chatWishContent.append(node("p", "", "愿望已删除"), actions);
+    return;
+  }
+  const question = progress.question;
+  if (question) {
+    chatWishContent.append(node("h4", "", "经理的问题"), markdownContent(question.question));
+    if (question.answer !== null) {
+      chatWishContent.append(node("h4", "", "已回传的答复"), node("p", "", question.answer));
+    } else {
+      const fields = node("div", "form-grid");
+      const answer = wishField(fields, "answer", "补充资料", "", 4000);
+      let lastReply;
+      fields.append(wishButton("确认并回传答复", async () => {
+        const body = answer.value.trim();
+        if (!body) { chatWishStatus.textContent = "请填写答复。"; return; }
+        if (lastReply?.body !== body) lastReply = { body, replyId: crypto.randomUUID() };
+        const { result } = await post("goal-answer", {
+          requestId: record.requestId, revision: progress.revision, questionId: question.questionId, ...lastReply
+        }, false);
+        showWishReceipt(record, result);
+        chatWishStatus.textContent = "答复已回传。";
+      }));
+      chatWishContent.append(fields);
+    }
+  }
+  if (progress.advice && progress.advice.kind !== "NEEDS_CLARIFICATION") {
+    chatWishContent.append(node("h4", "", "经理建议"), markdownContent(progress.advice.advice));
+  }
+  if (!progress.advice || progress.advice.kind === "NEEDS_CLARIFICATION") {
+    if (!question || question.answer !== null) {
+      actions.append(wishButton("请经理评估", () => { void reviewWish(record, progress); }));
+    }
+  }
+  chatWishContent.append(actions);
+}
+
+function renderChatWishes(workId) {
+  chatWishList.replaceChildren();
+  for (const row of rows("decisions").filter(item => item.kind === "SELECTED_GOAL"
+      && item.workId === workId && item.state !== "PREVIEWED")) {
+    chatWishList.append(wishReceiptButton(row));
+  }
+}
+
+function wishReceiptButton(row) {
+  const control = button("", () => {
+    chatWishStatus.textContent = "";
+    showWishReceipt(row);
+    chatWishDialog.showModal();
+  });
+  control.append(node("span", "", "愿望"), document.createTextNode(" · " + (row.title || row.receipt?.goalId || row.requestId)));
+  return control;
+}
+
 function renderChat() {
   const target = byId("chat-messages");
   const workId = formFor("chat").elements.workId.value;
+  renderChatWishes(workId);
   const exportButton = byId("chat-export");
   exportButton.disabled = !workId || exportButton.dataset.busy === "true";
   if (chatDraftWork !== workId) {
@@ -686,6 +885,7 @@ function renderChat() {
       bubble.dataset.i18nSkip = "";
       if (kind === "assistant") bubble.append(markdownContent(text)); else bubble.textContent = text;
       item.append(node("small", "", label + (message.createdAt ? " · " + dateLabel(message.createdAt) : "")), bubble);
+      item.append(button("整理成愿望", () => openWishDraft(workId, text)));
       if (kind === "assistant") {
         item.append(button("查看这条回复的过程", () => showMessageRuns(message.id)));
         const draftId = "requirement-" + message.id;
@@ -798,6 +998,13 @@ function renderRecords() {
   }
 }
 function renderReceipts() {
+  const detached = byId("detached-wish-receipts");
+  detached.replaceChildren();
+  for (const wish of rows("decisions").filter(item => item.kind === "SELECTED_GOAL"
+      && item.state !== "PREVIEWED" && !item.workId && !item.projectionJson)) {
+    detached.append(wishReceiptButton(wish));
+  }
+  detached.parentElement.hidden = !detached.childElementCount;
   const receipts = rows("receipts");
   const overview = byId("overview-receipts");
   overview.replaceChildren();

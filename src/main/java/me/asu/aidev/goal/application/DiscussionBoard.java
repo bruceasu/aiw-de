@@ -18,6 +18,7 @@ public class DiscussionBoard {
     public record Clarification(String questionId,String answerId,String secretaryId,String delegationId) {}
     public record Detail(Topic topic,List<Post> posts,Clarification clarification) {}
     public record SecretaryWork(String threadId,String title,String question,String delegationId) {}
+    public record WishQuestion(String questionId,String question,String answer) {}
     private final AuthorityRepository repo;
     private final AuthorityBoundary boundary;
 
@@ -160,6 +161,42 @@ public class DiscussionBoard {
     private String secretaryActor(AuthorityBoundary.Principal principal) {
         if(principal==null||!principal.enabled())throw new SecurityException("An enabled secretary is required.");
         return repo.actor(principal.owner());
+    }
+
+    public WishQuestion wishQuestion(Draft wish) {
+        String question="manager-"+wish.revision();
+        return repo.jdbc().query("""
+            SELECT q.id,q.body,a.body FROM discussion_thread t
+              JOIN discussion_clarification c ON c.thread_id=t.id
+              JOIN discussion_post q ON q.thread_id=c.thread_id AND q.id=c.question_id
+              LEFT JOIN discussion_post a ON a.thread_id=c.thread_id AND a.id=c.answer_id
+             WHERE t.actor=? AND t.wish_id=? AND t.closed=FALSE AND (q.id=? OR q.id LIKE ?)
+             ORDER BY q.created_ms DESC,q.id DESC LIMIT 1
+            """,(rs,n)->new WishQuestion(rs.getString(1),rs.getString(2),rs.getString(3)),
+            wish.actor(),wish.id(),question,question+"-%").stream().findFirst().orElse(null);
+    }
+
+    @Transactional public void answerSecretaryWish(GoalRepository goals,Draft wish,String worker,String question,UUID request,String body) {
+        goals.lock(wish);
+        String id=wishTopics(wish.actor(),wish.id()).stream().findFirst().orElseThrow(NoSuchElementException::new);
+        String content=text(body,4000);
+        lockOpen(wish.actor(),id);
+        var fromRevision=wishQuestion(wish);
+        if(fromRevision==null||!question.equals(fromRevision.questionId()))
+            throw new IllegalStateException("The clarification changed. Reload the current wish.");
+        var current=clarification(id);
+        if(current!=null&&current.secretaryId()!=null&&!worker.equals(current.secretaryId()))
+            throw new SecurityException("The current clarification is assigned to another secretary.");
+        String post="secretary-wish-"+request;
+        if(current!=null&&question.equals(current.questionId())&&post.equals(current.answerId())) {
+            String saved=repo.jdbc().queryForObject("SELECT body FROM discussion_post WHERE thread_id=? AND id=?",String.class,id,post);
+            if(!content.equals(saved))throw new IllegalArgumentException("The reply request already has a different answer.");
+            return;
+        }
+        requirePending(id,question);
+        if(!repo.jdbc().queryForList("SELECT id FROM discussion_post WHERE thread_id=? AND id=?",String.class,id,post).isEmpty())
+            throw new IllegalStateException("This reply request was already used for another question.");
+        recordAnswer(wish.actor(),id,question,post,"SECRETARY",content);
     }
 
     @Transactional public void managerClarification(GoalRepository goals,Draft wish,String advice,String knownAnswers) {

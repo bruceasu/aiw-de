@@ -65,7 +65,7 @@ public class GoalProposals {
             principal.owner(),input.requestId(),principal.worker(),input.projectionJson(),digest,boundary.instance(),principal.generation(),boot,boundary.boot(),repo.encode(receipt));
         return receipt;
     }
-    @Transactional(readOnly=true) public Object receipt(AuthorityBoundary.Principal principal,String boot,String id) {
+    @Transactional(readOnly=true) public Map<?,?> receipt(AuthorityBoundary.Principal principal,String boot,String id) {
         machine(principal,boot);QuestionContract.uuid(id);
         var row=repo.jdbc().queryForMap("SELECT receipt_json FROM selected_goal_proposal WHERE owner_id=? AND request_id=? AND worker_id=?",principal.owner(),id,principal.worker());
         return repo.decode((String)row.get("receipt_json"),Map.class);

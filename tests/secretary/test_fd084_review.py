@@ -3,6 +3,7 @@ import json
 import threading
 from types import SimpleNamespace
 import unittest
+import uuid
 from unittest.mock import patch
 
 import test_fd084_core as core
@@ -16,6 +17,8 @@ from professional_tasks import ProfessionalTasks
 from runtime import Runtime, PersonalChatError
 from secretary_host import SecretaryHost
 from assistant_tools import ConfirmationRequired
+from platform_setup import PlatformConnection
+from selected_goals import SelectedGoals
 from pet.desktop_client import PersonalClient, PersonalError
 
 
@@ -51,6 +54,35 @@ class ReviewCase(unittest.TestCase):
         self.assertNotIn("private-marker", backup)
         self.assertIn("other-private", backup)
         self.assertEqual({row["id"] for row in self.store.list("runtime")}, {"other", "other-child"})
+
+    def test_wish_cleanup_purges_text_and_keeps_sent_receipt(self):
+        wishes = SelectedGoals(self.store, None, lambda: True)
+        preview = wishes.preview("draft-private-marker", work_id="work")
+        sent = wishes.preview("sent-private-marker", work_id="work")
+        stored = wishes._record(sent["requestId"])
+        wishes._save(stored, "RECORDED", platformInstanceId="plane", receipt={"goalId": "retained-goal"})
+        work = self.store.get("work", "work")
+        self.store.delete_conversation(work["id"], work["revision"], False)
+        self.assertIsNone(self.store.get("decision", "goal:" + preview["requestId"]))
+        self.assertEqual(wishes._record(sent["requestId"])["receipt"]["goalId"], "retained-goal")
+        self.assertNotIn("private-marker", json.dumps(self.store.backup()))
+
+    def test_wish_follow_uses_the_connection_that_returned_identity(self):
+        request = str(uuid.uuid4())
+        def on_identity(path, body=None):
+            calls.append(path)
+            if path == "/identity":
+                platform.backend = new_connection
+                return {"ownerId": "owner", "agentId": "secretary", "platformInstanceId": "plane"}
+            return {"goalId": "original-goal"}
+        calls = []
+        new_connection = SimpleNamespace(request=lambda *_: self.fail("Used the replacement connection"))
+        platform = PlatformConnection(SimpleNamespace(request=on_identity))
+        wishes = SelectedGoals(self.store, platform, lambda: True)
+        self.store.put("decision", "goal:" + request, {"kind": "SELECTED_GOAL", "state": "RECORDED",
+            "platformInstanceId": "plane", "receipt": {"goalId": "original-goal"}}, 0)
+        self.assertEqual(wishes.follow(request, "review", {"revision": 1}), {"goalId": "original-goal"})
+        self.assertEqual(calls, ["/identity", "/goal-proposals/" + request + "/review"])
 
     def test_sdk_final_action_cannot_execute_legacy_tool(self):
         daily = self.daily()

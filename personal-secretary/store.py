@@ -258,6 +258,25 @@ class SQLiteStore:
                 raise ValueError("只能永久删除已移除的工作；请刷新后重新选择。")
             targets = [("message", row[0]) for row in db.execute("SELECT id FROM personal_record WHERE kind='message' AND json_extract(data,'$.workId')=?", (work_id,))]
             targets += [("decision", row[0]) for row in db.execute("SELECT id FROM personal_record WHERE kind='decision' AND json_extract(data,'$.workId')=? AND json_extract(data,'$.kind') IN ('DAILY_PLAN','DAILY_CONFIRMATION','PLATFORM_AUTHORIZATION','PLATFORM_QUESTION')", (work_id,))]
+            wishes = db.execute("""
+                SELECT id,json_extract(data,'$.state') FROM personal_record
+                 WHERE kind='decision' AND json_extract(data,'$.kind')='SELECTED_GOAL'
+                   AND json_extract(data,'$.workId')=?
+                """, (work_id,)).fetchall()
+            for wish_id, state in wishes:
+                if state == "PREVIEWED":
+                    targets.append(("decision", wish_id))
+                    continue
+                # Preserve the original request key and receipt for reconciliation.
+                db.execute("""UPDATE personal_record SET revision=revision+1,
+                    data=json_remove(data,'$.projectionJson','$.title','$.workId')
+                    WHERE kind='decision' AND id=?""", (wish_id,))
+                db.execute("""UPDATE personal_history SET
+                    data=json_remove(data,'$.projectionJson','$.title','$.workId')
+                    WHERE kind='decision' AND id=?""", (wish_id,))
+                db.execute("""INSERT INTO personal_history
+                    SELECT kind,id,revision,data,? FROM personal_record WHERE kind='decision' AND id=?""",
+                    (int(time.time() * 1000), wish_id))
             # Include the whole private runtime graph before removing its roots.
             # These records contain model history, sources and control text.
             targets += [("runtime", row[0]) for row in db.execute("""

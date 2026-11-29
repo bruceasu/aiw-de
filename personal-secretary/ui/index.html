@@ -110,6 +110,7 @@
 </section>
 <section id="view-state" class="view" role="tabpanel" aria-labelledby="tab-state" data-view="state" hidden>
 <div class="panel-heading"><h2>状态与备份</h2><p>核对原请求与已记录的真实状态，保留私人记录和历史。</p></div>
+<section class="card" hidden><h2>已删除对话的愿望回执</h2><div id="detached-wish-receipts" class="record-actions"></div></section>
 <section class="card"><div class="section-heading"><div><h2>待处理请求与回执</h2><p>UNKNOWN 保留原请求供核对，不代表操作成功，也不会自动重放。</p></div></div><div id="receipt-list"></div></section>
 <section class="card"><div class="section-heading"><div><h2>私人备份</h2><p>包含私人记录、待发送请求与回执副本；不包含平台凭证或登录会话。</p></div><a class="btn ghost" href="/api/backup" download="personal-backup.json">下载私人备份</a></div>
 <p class="help">恢复会新增对话和记忆，不覆盖当前资料。工作先放入已删除列表；旧安排、授权和待发送请求只保留历史副本，不会启用。</p>
@@ -132,5 +133,10 @@
 <dialog id="work-detail" class="work-detail" aria-labelledby="work-detail-title">
 <header class="section-heading"><div><h2 id="work-detail-title">工作记录详情</h2><p id="work-detail-note" class="help" role="status">阅读期间内容保持不变。</p></div><div class="record-actions"><button type="button" class="btn ghost" id="update-work-detail">更新详情</button><button type="button" class="btn ghost" id="close-work-detail" autofocus>关闭</button></div></header>
 <div id="work-detail-content"></div>
+</dialog>
+<dialog id="chat-wish" class="work-detail" aria-labelledby="chat-wish-title">
+  <header class="section-heading"><h2 id="chat-wish-title">交给经理的愿望</h2><form method="dialog"><button class="btn ghost">关闭</button></form></header>
+  <div id="chat-wish-content"></div>
+  <p id="chat-wish-status" class="form-feedback" role="status" aria-live="polite"></p>
 </dialog>
 </body></html>

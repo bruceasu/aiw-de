@@ -1199,6 +1199,30 @@
     '查看最近的全部运行': 'View all recent runs'
   });
   Object.assign(workspaceCatalog, {
+    '交给经理的愿望': 'Wish for the manager',
+    '整理成愿望': 'Draft a wish',
+    '希望达到的结果': 'Desired outcome',
+    '必要背景或重现步骤': 'Relevant context or steps to reproduce',
+    '验收条件': 'Acceptance criteria',
+    '请检查这三项内容。只将你确认的文字交给经理。': 'Review these fields. Only the text you confirm is sent to the manager.',
+    '预览要送出的愿望': 'Preview wish',
+    '确认并交给经理': 'Confirm and send to the manager',
+    '请核对上面的内容，再确认提交。': 'Check the text above before confirming.',
+    '愿望已保存。正在等经理评估…': 'Wish saved. Waiting for the manager’s review…',
+    '愿望已保存，经理评估结果暂未确认。请先刷新进度。': 'Wish saved. Refresh to check the manager’s review.',
+    '愿望提交': 'Wish submission',
+    '提交结果未确认。请核对原请求。': 'Submission is unconfirmed. Check the original request.',
+    '核对原请求': 'Check original request',
+    '愿望已删除': 'Wish deleted',
+    '经理的问题': 'Manager’s question',
+    '已回传的答复': 'Submitted answer',
+    '补充资料': 'Additional details',
+    '确认并回传答复': 'Confirm and send answer',
+    '请填写答复。': 'Enter an answer.',
+    '答复已回传。': 'Answer sent.',
+    '请经理评估': 'Ask the manager to review',
+    '愿望': 'Wish',
+    '已删除对话的愿望回执': 'Wish receipts from deleted conversations',
     '打开许愿池中的需求': 'Open the requirement in the wish pool',
     '确认提交后保存到许愿池，不会启动工作。': 'Confirmed submissions are saved in the wish pool and do not start work.'
   });

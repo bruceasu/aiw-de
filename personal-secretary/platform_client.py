@@ -141,6 +141,12 @@ class PlatformClient:
 
     def request(self, path, body=None):
         operation = path.split("?", 1)[0]
+        goal_steps = operation.split("/")
+        goal_action = (len(goal_steps) == 4 and goal_steps[1] == "goal-proposals"
+                       and goal_steps[2] == str(uuid.UUID(goal_steps[2]))
+                       and (goal_steps[3] == "progress" and body is None
+                            or goal_steps[3] in {"review", "answer"} and body is not None)
+                       and path == operation)
         discussion = body is None and operation in {"/discussions", "/discussions/topics"}
         if operation.startswith("/discussions/") and operation != "/discussions/topics":
             identity = operation.removeprefix("/discussions/").removesuffix("/replies")
@@ -150,7 +156,7 @@ class PlatformClient:
         delegation = operation in {"/task-delegations", "/task-delegations/options"}
         if operation.startswith("/task-delegations/") and operation != "/task-delegations/options":
             delegation = operation == "/task-delegations/" + str(uuid.UUID(operation.removeprefix("/task-delegations/")))
-        goal_receipt = operation.startswith("/goal-proposals/") and operation == "/goal-proposals/" + str(uuid.UUID(operation.removeprefix("/goal-proposals/")))
+        goal_receipt = len(goal_steps) == 3 and goal_steps[1] == "goal-proposals" and goal_steps[2] == str(uuid.UUID(goal_steps[2]))
         plan_receipt = operation.startswith("/personal-plans/") and operation == "/personal-plans/" + str(uuid.UUID(operation.removeprefix("/personal-plans/")))
         permission_receipt = operation.startswith("/permission-actions/") and operation != "/permission-actions/prepare" and operation == "/permission-actions/" + str(uuid.UUID(operation.removeprefix("/permission-actions/")))
         professional_receipt = operation.startswith("/professional-tasks/") and not operation.endswith("/continue") and operation not in {"/professional-tasks/options", "/professional-tasks/diagnostics"} and operation == "/professional-tasks/" + str(uuid.UUID(operation.removeprefix("/professional-tasks/")))
@@ -164,7 +170,7 @@ class PlatformClient:
             identity = operation.removeprefix("/professional-tasks/").removesuffix("/continue")
             professional_continue = identity == str(uuid.UUID(identity)) and body == {}
         if operation not in {"/professional-tasks", "/professional-tasks/options", "/professional-tasks/diagnostics", "/sessions", "/connection-state", "/identity", "/grants", "/action-permissions", "/plan-overview", "/permission-questions", "/permission-actions/prepare", "/state", "/management-state", "/actions", "/coordination", "/restrictions", "/questions", "/question-replies", "/goal-proposals", "/personal-plans", "/messages"} and not operation.startswith("/receipts/") and not permission_receipt and not goal_receipt and not plan_receipt and not professional_receipt and not professional_continue and not message_ack and not certificate_rotation:
-            if not delegation and not discussion:
+            if not delegation and not discussion and not goal_action:
                 raise ValueError("Unknown platform operation")
         payload = None if body is None else encode(body).encode()
         if payload is not None and len(payload) > 32768:
@@ -173,7 +179,8 @@ class PlatformClient:
             headers={"Authorization": "Bearer " + self._credential, "X-AIW-Agent": self.worker, "X-AIW-Agent-Boot": self.boot, "Content-Type": "application/json"},
             method="GET" if body is None else "POST")
         try:
-            with self.transport.open(request, timeout=20) as response:
+            timeout = 140 if goal_action and goal_steps[3] == "review" else 20
+            with self.transport.open(request, timeout=timeout) as response:
                 raw = response.read(2 * 1024 * 1024 + 1)
                 if len(raw) > 2 * 1024 * 1024:
                     raise ValueError("Platform response too large")

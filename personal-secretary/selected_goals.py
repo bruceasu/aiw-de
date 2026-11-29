@@ -11,7 +11,7 @@ class SelectedGoals:
     def __init__(self, store, platform, enabled):
         self.store, self.platform, self.enabled = store, platform, enabled
 
-    def preview(self, selected_goal, necessary_context="", acceptance=""):
+    def preview(self, selected_goal, necessary_context="", acceptance="", work_id=None):
         values = {"selectedGoal": selected_goal, "necessaryContext": necessary_context, "acceptance": acceptance}
         if any(not isinstance(v, str) or len(v) > 8000 or "\0" in v for v in values.values()) or not selected_goal.strip():
             raise ValueError("Select a bounded goal and only necessary context")
@@ -21,7 +21,14 @@ class SelectedGoals:
         body = {"requestId": request, "projectionJson": raw, "digest": digest}
         if len(encode(body).encode("utf-8")) > 32768:
             raise ValueError("Selected goal envelope exceeds 32768 bytes")
-        self.store.put("decision", "goal:" + request, {**body, "kind": "SELECTED_GOAL", "state": "PREVIEWED"}, 0)
+        association = {}
+        if work_id is not None:
+            work = self.store.get("work", work_id)
+            if work is None or work.get("state") == "TRASHED" or work.get("conversationHidden"):
+                raise ValueError("Select an available conversation")
+            association["workId"] = work_id
+            association["title"] = selected_goal.strip().splitlines()[0][:80]
+        self.store.put("decision", "goal:" + request, {**body, **association, "kind": "SELECTED_GOAL", "state": "PREVIEWED"}, 0)
         return body
 
     def _record(self, request):
@@ -32,10 +39,11 @@ class SelectedGoals:
             raise ValueError("Preview the exact selected projection first")
         return row
 
-    def _identity(self):
+    def _identity(self, send=None):
         if not self.enabled():
             raise ValueError("Explicit local enablement required")
-        identity = self.platform.request("/identity")
+        send = self.platform.request if send is None else send
+        identity = send("/identity")
         if identity.get("ownerId") != self.store.owner or identity.get("agentId") != self.store.worker:
             raise ValueError("Authenticated private owner/Worker changed")
         self.store.bind_platform(identity["platformInstanceId"])
@@ -54,7 +62,7 @@ class SelectedGoals:
 
     def submit(self, request, projection_json, digest):
         row = self._record(request)
-        if row["projectionJson"] != projection_json or row["digest"] != digest or hashlib.sha256(projection_json.encode("utf-8")).hexdigest() != digest:
+        if row.get("projectionJson") != projection_json or row["digest"] != digest or hashlib.sha256(projection_json.encode("utf-8")).hexdigest() != digest:
             raise ValueError("Confirm the exact visible preview digest")
         if row["state"] == "RECORDED":
             return row
@@ -86,3 +94,16 @@ class SelectedGoals:
             if row["state"] == "RECORDED":
                 return self._save(row, "RECORDED", note="Current lookup failed; retain the original verified receipt")
             return self._save(row, "UNKNOWN", note="Receipt not confirmed; only query this original request")
+
+    def follow(self, request, action, body=None):
+        row = self._record(request)
+        if row["state"] != "RECORDED":
+            raise ValueError("Verify the original receipt before following the wish")
+        send = self.platform.request
+        identity = self._identity(send)
+        if row["platformInstanceId"] != identity["platformInstanceId"]:
+            raise ValueError("Original platform instance changed")
+        result = send("/goal-proposals/" + request + "/" + action, body)
+        if not isinstance(result, dict) or result.get("goalId") != row["receipt"]["goalId"]:
+            raise ValueError("Wish progress does not match the original receipt")
+        return result

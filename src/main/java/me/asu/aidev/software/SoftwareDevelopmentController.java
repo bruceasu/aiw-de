@@ -11,10 +11,21 @@ import org.springframework.web.bind.annotation.*;
 public class SoftwareDevelopmentController {
     public record Read(String ownerId,String planId) {}
     private final AuthorityRepository repo;private final GoalProposals goals;private final SoftwareDelivery delivery;
-    public SoftwareDevelopmentController(AuthorityRepository repo,GoalProposals goals,SoftwareDelivery delivery){this.repo=repo;this.goals=goals;this.delivery=delivery;}
+    private final SecretaryWishes secretaryWishes;
+    public SoftwareDevelopmentController(AuthorityRepository repo,GoalProposals goals,SoftwareDelivery delivery,SecretaryWishes secretaryWishes){this.repo=repo;this.goals=goals;this.delivery=delivery;this.secretaryWishes=secretaryWishes;}
     private <T> T read(String raw,Class<T> type){if(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>32768)throw new IllegalArgumentException("Selected envelope limit");return repo.decode(raw,type);}
     @PostMapping("/api/r1/authority/goal-proposals") @ResponseBody public Object propose(HttpServletRequest request,@RequestBody String raw){return goals.submit((AuthorityBoundary.Principal)request.getAttribute("authorityPrincipal"),request.getHeader("X-AIW-Agent-Boot"),read(raw,GoalProposals.Proposal.class));}
     @GetMapping("/api/r1/authority/goal-proposals/{id}") @ResponseBody public Object receipt(HttpServletRequest request,@PathVariable String id){return goals.receipt((AuthorityBoundary.Principal)request.getAttribute("authorityPrincipal"),request.getHeader("X-AIW-Agent-Boot"),id);}
+    @GetMapping("/api/r1/authority/goal-proposals/{id}/progress") @ResponseBody public Object wishProgress(HttpServletRequest request,@PathVariable String id){
+        return secretaryWishes.progress(principal(request),request.getHeader("X-AIW-Agent-Boot"),id);
+    }
+    @PostMapping("/api/r1/authority/goal-proposals/{id}/review") @ResponseBody public Object wishReview(HttpServletRequest request,@PathVariable String id,@RequestBody String raw){
+        return secretaryWishes.review(principal(request),request.getHeader("X-AIW-Agent-Boot"),id,read(raw,SecretaryWishes.Review.class));
+    }
+    @PostMapping("/api/r1/authority/goal-proposals/{id}/answer") @ResponseBody public Object wishAnswer(HttpServletRequest request,@PathVariable String id,@RequestBody String raw){
+        return secretaryWishes.answer(principal(request),request.getHeader("X-AIW-Agent-Boot"),id,read(raw,SecretaryWishes.Answer.class));
+    }
+    private AuthorityBoundary.Principal principal(HttpServletRequest request){return (AuthorityBoundary.Principal)request.getAttribute("authorityPrincipal");}
     @PostMapping("/api/r1/authority/software-development/read") @ResponseBody public Object progress(@RequestBody String raw){var r=read(raw,Read.class);return delivery.read(r.ownerId(),r.planId());}
     @ExceptionHandler(SecurityException.class) @ResponseBody public ResponseEntity<?> denied(){return ResponseEntity.status(403).body(Map.of("code","SOFTWARE_SCOPE_DENIED"));}
     @ExceptionHandler(org.springframework.dao.EmptyResultDataAccessException.class) @ResponseBody public ResponseEntity<?> missing(){return ResponseEntity.status(404).body(Map.of("code","SOFTWARE_RECORD_NOT_FOUND","replayAllowed",false));}

@@ -23,6 +23,7 @@ public class GoalController {
     private final WebConsoleSecurityService security;
     @org.springframework.beans.factory.annotation.Autowired private ManagerProfileSelection manager;
     @org.springframework.beans.factory.annotation.Autowired private DiscussionBoard board;
+    @org.springframework.beans.factory.annotation.Autowired private GoalManagerAdvice managerAdvice;
     public GoalController(GoalRepository repo, GoalDiscussionService discussion, GoalAttachments attachments, GoalPlans plans, WebConsoleSecurityService security) {
         this.repo = repo; this.discussion = discussion; this.attachments = attachments; this.plans = plans; this.security = security;
     }
@@ -76,8 +77,12 @@ public class GoalController {
             throw new IllegalStateException("The wish changed. Reload it before asking the manager.");
         var answers=board.answers(actor,id);
         var assessment=manager.assessWish(actor,id,draft.title(),draft.content().body(),draft.content().missing(),answers,request.language());
-        if("NEEDS_CLARIFICATION".equals(assessment.kind()))board.managerClarification(repo,draft,assessment.advice(),answers);
+        managerAdvice.record(draft,assessment,answers);
         return assessment;
+    }
+    @GetMapping("/api/r1/goals/{id}/manager-reviews") @ResponseBody public Object reviewHistory(@PathVariable String id,
+            @RequestParam(defaultValue="0") int page,HttpSession session) {
+        return managerAdvice.history(actor(session),id,page);
     }
     @PostMapping("/api/r1/goals/{id}/replies/{request}") @ResponseBody public Object reply(@PathVariable String id, @PathVariable String request, HttpSession session) {
         return discussion.reply(request, id, actor(session));
