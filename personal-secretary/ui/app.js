@@ -93,6 +93,7 @@ const viewInfo = {
   setup: ["设置", "首次连接模型，之后直接使用"],
   confirmations: ["待你确认", "处理恢复待确认、已错过的工作，以及需要你允许的具体操作"],
   overview: ["工作总览", "查看你的工作、安排与待处理请求"],
+  inbox: ["待办收件箱", "查看愿望、私人工作和待确认事项"],
   work: ["工作与安排", "记录私人工作，马上执行或按需定时"],
   chat: ["私人对话", "直接说出需要帮助的事，秘书会判断是否建立工作。"],
   bbs: ["平台讨论", "浏览你的讨论主题，处理委托给秘书的澄清。"],
@@ -146,6 +147,7 @@ function apiError(response, result, route = "") {
 }
 function showSession(authenticated) {
   if (!authenticated && byId("work-detail").open) byId("work-detail").close();
+  if (!authenticated && byId("chat-wish").open) byId("chat-wish").close();
   byId("pairing-view").hidden = authenticated;
   byId("personal-app").hidden = !authenticated;
 }
@@ -162,6 +164,10 @@ function switchView(name, focus = false) {
   [byId("page-title").textContent, byId("page-description").textContent] = viewInfo[name];
   history.replaceState(null, "", "#" + name);
   if (name === "bbs" && csrf) loadBbs();
+  if (name === "inbox" && snapshot) {
+    renderSecretaryInbox();
+    void refreshSecretaryInbox();
+  }
 }
 function revealNavTab(tab) {
   if (!matchMedia("(max-width: 800px)").matches) return;
@@ -603,6 +609,13 @@ function renderMemories() {
       const input = node("textarea"); input.value = memory.text; input.maxLength = 2000; input.dataset.i18nSkip = ""; input.setAttribute("aria-label", "纠正记忆");
       editor.append(input, button("保存纠正", () => change("edit", { text: input.value })), button("取消编辑", () => { editor.hidden = true; }));
       actions.append(button("纠正记忆", () => { editor.hidden = false; input.focus(); }), button("移除记忆", () => assistantOperation("memory/delete", { id: memory.id, revision: memory.revision }, "记忆已移除，可以恢复。")));
+      if (memory.sourceOnly || memory.sourceWorkId) {
+        item.append(node("small", "help", memory.sourceOnly ? "范围：仅来源会话" : "范围：所有会话"));
+        if (memory.sourceOnly) actions.append(button("允许在所有会话使用", async () => {
+          if (await window.aiwConfirm("允许其他会话在相关时使用这条记忆？", { target: memory.text })) await change("scope-all");
+        }));
+        else actions.append(button("仅用于来源会话", () => change("scope-source")));
+      }
       item.append(editor);
     }
     const source = node("details"), content = node("div");
@@ -859,14 +872,185 @@ function renderChatWishes(workId) {
 }
 
 function wishReceiptButton(row) {
-  const control = button("", () => {
-    chatWishStatus.textContent = "";
-    showWishReceipt(row);
-    chatWishDialog.showModal();
-  });
+  const control = button("", () => openWishReceipt(row));
   control.append(node("span", "", "愿望"), document.createTextNode(" · " + (row.title || row.receipt?.goalId || row.requestId)));
   return control;
 }
+
+function openWishReceipt(row, cached) {
+  chatWishStatus.textContent = "";
+  showWishReceipt(row, cached?.progress, cached?.assignment);
+  chatWishDialog.showModal();
+}
+
+const inboxStates = {
+  attention: ["待我处理", "warn"], running: ["跟进中", "info"],
+  unknown: ["待核对", "warn"], done: ["已结束", "ok"]
+};
+const inboxWishStatus = new Map();
+let inboxPage = 0, inboxVisibleWishes = [], inboxKey = "";
+let inboxSyncing = false, inboxSession = "", inboxMessage = "";
+
+function inboxWish(record, cached) {
+  if (record.state !== "RECORDED") return ["unknown", "核对原提交"];
+  if (!cached?.progress || cached.error) return ["unknown", "查看平台状态"];
+  const { progress, assignment } = cached;
+  const execution = assignment?.execution;
+  if (execution?.state === "COMPLETED") return ["done", "查看员工交付"];
+  if (["FAILED", "STOPPED", "PAUSED"].includes(execution?.state)) return ["attention", "查看执行状态"];
+  if (execution?.executionId) return ["running", "查看员工进度"];
+  if (progress.deleted) return ["done", "查看愿望回执"];
+  if (progress.question && progress.question.answer == null) return ["attention", "回答经理的问题"];
+  if (assignment?.project) return ["attention", "确认派工"];
+  if (progress.advice && progress.advice.kind !== "NEEDS_CLARIFICATION") return ["attention", "查看经理建议"];
+  if (reviewingWishes.has(record.requestId)) return ["running", "查看经理评估"];
+  return ["attention", "请经理评估"];
+}
+
+function openInboxConfirmation(id) {
+  switchView("confirmations", true);
+  const entry = [...byId("confirmation-list").children].find(card => card.dataset.inboxConfirmation === id);
+  entry?.scrollIntoView({block:"nearest"});
+  entry?.querySelector("button, a")?.focus();
+}
+
+function renderSecretaryInbox() {
+  if (!snapshot || byId("view-inbox").hidden) return;
+  const session = JSON.stringify([csrf, snapshot.ownerId, snapshot.workerId, snapshot.platformOrigin]);
+  if (session !== inboxSession) {
+    inboxSession = session;
+    inboxWishStatus.clear();
+    inboxMessage = "";
+  }
+  const entries = [];
+  const confirmations = [...byId("confirmation-list").children].filter(card => card.dataset.inboxConfirmation);
+  const workInConfirmation = new Set(confirmations.map(card => card.dataset.inboxWork).filter(Boolean));
+  for (const card of confirmations) {
+    const id = card.dataset.inboxConfirmation;
+    entries.push({ id, title: card.querySelector("h3").textContent, source: card.dataset.inboxSource || "私人确认",
+      state: "attention", next: "查看确认事项", open: () => openInboxConfirmation(id) });
+  }
+  for (const work of rows("work")) {
+    if (workInConfirmation.has(work.id) || ["DRAFT", "OPEN", "CANCELLED"].includes(work.state)) continue;
+    const closed = ["DONE", "SUCCEEDED", "FAILED"].includes(work.state);
+    const action = ["NEEDS_HUMAN", "NEEDS_CONFIRMATION", "WAITING_CONFIRMATION"].includes(work.state);
+    entries.push({ id: work.id, title: work.title || "未命名工作", source: "私人工作",
+      state: action || work.state === "FAILED" ? "attention" : closed ? "done" : "running",
+      next: "查看工作记录", open: () => showWorkDetails(work.id) });
+  }
+  const wishes = rows("decisions").filter(row => row.kind === "SELECTED_GOAL" && row.state !== "PREVIEWED");
+  const active = new Set(wishes.map(row => row.requestId));
+  for (const key of inboxWishStatus.keys()) if (!active.has(key)) inboxWishStatus.delete(key);
+  for (const row of wishes) {
+    const cached = inboxWishStatus.get(row.requestId);
+    const title = row.title || cached?.progress?.title || row.receipt?.goalId || "愿望";
+    const unavailable = cached?.error || !snapshot.platformEnabled;
+    const [state, next] = inboxWish(row, unavailable ? {...cached, error: true} : cached);
+    const observed = unavailable && cached?.progress
+      ? inboxStates[inboxWish(row, {...cached, error: false})[0]][0] : "";
+    entries.push({ id: row.requestId, goalId: row.receipt?.goalId, title, source: "愿望", state, next, observed, unavailable, wish: row,
+      open: () => {
+        const latest = inboxWishStatus.get(row.requestId);
+        openWishReceipt(row, latest?.error || !snapshot?.platformEnabled ? undefined : latest);
+      } });
+  }
+  const filter = byId("secretary-inbox-filter").value;
+  const query = byId("secretary-inbox-search").value.trim().toLowerCase();
+  const priority = ["attention", "unknown", "running", "done"];
+  const filtered = entries.filter(item => (filter === "all" || item.state === filter)
+      && [item.title, item.id, item.goalId].some(value => value?.toLowerCase().includes(query)))
+    .sort((a, b) => priority.indexOf(a.state) - priority.indexOf(b.state) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+  const pages = Math.max(1, Math.ceil(filtered.length / 10));
+  inboxPage = Math.min(inboxPage, pages - 1);
+  const page = filtered.slice(inboxPage * 10, inboxPage * 10 + 10);
+  inboxVisibleWishes = page.map(item => item.wish).filter(row => row?.state === "RECORDED");
+  byId("secretary-inbox-prev").disabled = inboxPage === 0;
+  byId("secretary-inbox-next").disabled = inboxPage === pages - 1;
+  byId("secretary-inbox-page").textContent = `${inboxPage + 1} / ${pages}`;
+  const notice = byId("secretary-inbox-notice");
+  const message = inboxMessage || (!snapshot.platformEnabled && wishes.length ? "平台未启用，愿望状态需要重新核对。" : "");
+  notice.hidden = !message;
+  if (notice.textContent !== message) notice.textContent = message;
+  const key = JSON.stringify([session, window.aiwI18n?.locale, page.map(item => [item.id, item.title, item.source, item.state, item.next, item.observed, item.unavailable, item.wish?.revision])]);
+  if (inboxKey === key) return;
+  inboxKey = key;
+  const content = byId("secretary-inbox-rows");
+  content.replaceChildren();
+  if (!page.length) {
+    const cell = node("td", "help", "没有符合条件的记录"); cell.colSpan = 4;
+    const line = node("tr"); line.append(cell); content.append(line);
+    return;
+  }
+  for (const item of page) {
+    const line = node("tr"), name = node("th"), state = node("td"), next = node("td");
+    name.scope = "row";
+    const title = button(item.title, item.open);
+    title.dataset.i18nSkip = "";
+    name.append(title);
+    if (item.goalId) name.append(rawNode("small", "inbox-record-id", item.goalId));
+    const [label, tone] = inboxStates[item.state];
+    state.append(node("span", "pill " + tone, label));
+    if (item.observed) {
+      const previous = node("small", "inbox-record-id");
+      previous.append(node("span", "", "上次状态"), document.createTextNode(" · "), node("span", "", item.observed));
+      state.append(previous);
+    } else if (item.unavailable && item.wish?.state === "RECORDED") state.append(node("small", "inbox-record-id", "平台状态暂不可用"));
+    next.textContent = item.next;
+    line.append(name, node("td", "", item.source), state, next);
+    content.append(line);
+  }
+}
+
+async function refreshSecretaryInbox(all = false) {
+  if (inboxSyncing || !snapshot?.platformEnabled || document.hidden || byId("view-inbox").hidden) return;
+  const session = inboxSession;
+  const token = csrf;
+  const control = byId("secretary-inbox-refresh");
+  const checked = row => inboxWishStatus.get(row.requestId)?.checked || 0;
+  const current = inboxVisibleWishes.filter(row => all || Date.now() - checked(row) >= 30_000)
+    .sort((a, b) => checked(a) - checked(b));
+  if (!current.length) return;
+  inboxSyncing = true; control.disabled = true;
+  try {
+    for (const row of all ? current : current.slice(0, 1)) {
+      if (document.hidden || byId("view-inbox").hidden || session !== inboxSession || token !== csrf) break;
+      if (!inboxVisibleWishes.some(visible => visible.requestId === row.requestId)) continue;
+      const previous = inboxWishStatus.get(row.requestId);
+      const payload = {requestId: row.requestId};
+      let progress, assignment;
+      try {
+        ({result: progress} = await post("goal-progress", payload, false));
+        if (document.hidden || byId("view-inbox").hidden || session !== inboxSession || token !== csrf) break;
+        if (!progress.deleted) ({result: assignment} = await post("goal-assignment", payload, false));
+      } catch (_) {
+        if (session === inboxSession && token === csrf) inboxWishStatus.set(row.requestId, {...previous, error: true, checked: Date.now()});
+        break;
+      }
+      if (session !== inboxSession || token !== csrf) break;
+      const updated = {progress, assignment, checked: Date.now()};
+      inboxWishStatus.set(row.requestId, updated);
+      if (previous?.progress && inboxWish(row, {...previous, error: false})[1] !== inboxWish(row, updated)[1]) {
+        const next = inboxWish(row, updated)[1];
+        const label = window.aiwI18n?.t(next) || next;
+        inboxMessage = (row.title || progress.title) + " · " + label;
+      }
+    }
+  } finally {
+    inboxSyncing = false; control.disabled = false;
+    renderSecretaryInbox();
+  }
+}
+
+for (const [id, event] of [["secretary-inbox-filter", "change"], ["secretary-inbox-search", "input"]]) {
+  byId(id).addEventListener(event, () => { inboxPage = 0; renderSecretaryInbox(); });
+}
+for (const [id, delta] of [["secretary-inbox-prev", -1], ["secretary-inbox-next", 1]]) {
+  byId(id).addEventListener("click", () => { inboxPage += delta; renderSecretaryInbox(); void refreshSecretaryInbox(); });
+}
+byId("secretary-inbox-refresh").addEventListener("click", async () => {
+  try { await refresh(); await refreshSecretaryInbox(true); }
+  catch (error) { feedback(errorMessage(error), "warn"); }
+});
 
 function renderChat() {
   const target = byId("chat-messages");
@@ -1118,7 +1302,7 @@ function render() {
         && ["RECOVERY_CONFIRMATION", "LEGACY_SCHEDULE_CONFIRMATION", "MISSED_TIME", "INTERRUPTED"].includes(work.report?.code)).length,
     done: rows("work").filter(work => work.state === "DONE").length,
   });
-  renderWorks(); renderChat(); renderPolicies(); renderRecords(); renderReceipts(); updateCancelRecords();
+  renderWorks(); renderChat(); renderPolicies(); renderRecords(); renderReceipts(); updateCancelRecords(); renderSecretaryInbox();
 }
 async function refresh() {
   const version = ++stateRequestVersion;
@@ -1613,6 +1797,9 @@ function renderAssistant() {
   if (!count) empty(target, "没有需要确认的操作", "正常在线排队无需反复确认；跨停机恢复或错过时间的工作会在这里提示。");
   for (const question of platformQuestions) {
     const item = node("article", "record-item"); item.append(node("h3", "", "工作需要你补充信息"), rawNode("p", "", question.message));
+    item.dataset.inboxConfirmation = question.id;
+    item.dataset.inboxWork = question.workId;
+    item.dataset.inboxSource = "平台问题";
     if (connection?.connected) {
       const link = node("a", "btn primary", "查看并回答工作问题");
       const url = new URL("/ui/questions", connection.platform); url.searchParams.set("planId", question.planId);
@@ -1626,6 +1813,9 @@ function renderAssistant() {
   for (const request of authorizations) {
     const work = (snapshot.work || []).find(item => item.id === request.workId);
     const item = node("article", "record-item");
+    item.dataset.inboxConfirmation = request.id;
+    item.dataset.inboxWork = request.workId;
+    item.dataset.inboxSource = "平台授权";
     item.append(node("h3", "", request.state === "INTERRUPTED" ? "原任务需要核对" : "秘书申请确认或授权"), rawNode("p", "", work?.title || ""), node("p", "", request.message));
     if (request.state === "WAITING") item.append(node("p", "help", "原任务和上下文已保留，完成授权后会自动继续，不会重复提交已受理的任务。"));
     const controls = node("div", "record-actions");
@@ -1648,6 +1838,8 @@ function renderAssistant() {
   }
   for (const work of recovery) {
     const item = node("article", "record-item");
+    item.dataset.inboxConfirmation = work.id;
+    item.dataset.inboxWork = work.id;
     item.append(rawNode("h3", "", work.title), node("p", "", work.report.message));
     const controls = node("div", "record-actions");
     controls.append(button(work.report.code === "INTERRUPTED" ? "已核对结果，重新执行" : "现在执行",
@@ -1660,6 +1852,8 @@ function renderAssistant() {
   }
   for (const decision of pending) {
     const item = node("article", "record-item");
+    item.dataset.inboxConfirmation = decision.id;
+    item.dataset.inboxWork = decision.workId;
     item.append(node("h3", "", decision.message));
     const action = decision.action;
     const names = { read_file: "读取文件", create_file: "创建文件", write_file: "写入文件", prepare_edit: "准备文件修订副本", apply_edit: "修改文件", restore_file: "恢复文件副本", delete_file: "不可恢复删除" };
@@ -2231,7 +2425,7 @@ let pollingState = false;
 setInterval(async () => {
   if (!csrf || document.hidden || pollingState) return;
   pollingState = true;
-  try { await refresh(); }
+  try { await refresh(); void refreshSecretaryInbox(); }
   catch (error) { feedback(errorMessage(error), "warn", byId("personal-app").hidden); }
   finally { pollingState = false; }
 }, 5000);

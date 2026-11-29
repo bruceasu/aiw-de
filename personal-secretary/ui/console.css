@@ -193,6 +193,9 @@ pre { margin: 12px 0 0; padding: 16px; max-height: 340px; overflow: auto; border
 .card > .raw-details:first-child { margin-top: 0; }
 .raw-details > summary { width: fit-content; padding: 4px 0; }
 .table-wrap { overflow-x: auto; }
+.inbox-record-id { display: block; margin-top: 4px; color: var(--muted); overflow-wrap: anywhere; }
+#view-inbox table { min-width: 580px; }
+#view-inbox td, #view-inbox th { text-align: left; }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
 caption { text-align: left; color: var(--muted); padding-bottom: 12px; }
 th { padding: 0 12px 12px; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); white-space: nowrap; }

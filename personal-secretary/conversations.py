@@ -107,6 +107,11 @@ class Conversations:
                 return self.store.put("memory", identity, {**value(memory), "trashed": False}, revision)
             if action == "edit" and not memory.get("trashed") and isinstance(text, str) and 0 < len(text.strip()) <= 2000:
                 return self.store.put("memory", identity, {**value(memory), "text": text.strip(), "correctedAt": int(time.time() * 1000)}, revision)
+            if action in {"scope-source", "scope-all"} and not memory.get("trashed"):
+                if action == "scope-source" and not memory.get("sourceWorkId"):
+                    raise ValueError("这条记忆没有可用的来源会话。")
+                return self.store.put("memory", identity,
+                    {**value(memory), "sourceOnly": action == "scope-source"}, revision)
             raise ValueError("请选择恢复记忆，或输入不超过 2000 字的记忆内容。")
 
     def memory_source(self, identity):
@@ -202,7 +207,8 @@ class Conversations:
                 words.update(part[index:index + 2] for index in range(max(1, len(part) - 1)))
             return words
         query = tokens(request + " " + work.get("title", ""))
-        ranked = [(len(query & tokens(row.get("text", ""))), row) for row in self.store.list("memory") if not row.get("trashed")]
+        ranked = [(len(query & tokens(row.get("text", ""))), row) for row in self.store.list("memory")
+                  if not row.get("trashed") and (not row.get("sourceOnly") or row.get("sourceWorkId") == work["id"])]
         ranked.sort(key=lambda pair: (-pair[0], pair[1]["id"]))
         memories = [{"id": row["id"], "text": row["text"]} for score, row in ranked if score > 0][:4]
         return {"summary": work.get("chatSummary", ""), "relevantMemories": memories}

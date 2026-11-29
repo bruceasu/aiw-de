@@ -480,6 +480,8 @@ class SQLiteStore:
             if not isinstance(row.get("text"), str) or not 0 < len(row["text"].strip()) <= 2000:
                 raise ValueError("备份中的记忆文本无效或超过 2000 字。")
             memory = {"text": row["text"], "trashed": bool(row.get("trashed")), "backupSource": digest, "originalId": old}
+            if row.get("sourceOnly") is True:
+                memory["sourceOnly"] = True
             if isinstance(row.get("sourceTitle"), str):
                 memory["sourceTitle"] = row["sourceTitle"]
             if isinstance(row.get("sourceWorkId"), str) and row["sourceWorkId"] in indexed.get("work", {}):

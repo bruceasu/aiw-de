@@ -9,6 +9,7 @@
 <aside class="sidebar"><div class="brand"><span class="brand-mark">AIW</span><div><strong>我的秘书</strong><small>个人工作空间</small></div></div>
 <div class="nav-scroll-region"><nav class="sidebar-nav" role="tablist" aria-label="私人工作空间分区" aria-orientation="vertical">
 <button type="button" id="tab-overview" role="tab" aria-controls="view-overview" aria-selected="true" data-view-target="overview"><span class="nav-icon" aria-hidden="true">▦</span>工作总览</button>
+<button type="button" id="tab-inbox" role="tab" aria-controls="view-inbox" aria-selected="false" tabindex="-1" data-view-target="inbox"><span class="nav-icon" aria-hidden="true">▣</span>待办收件箱</button>
 <button type="button" id="tab-work" role="tab" aria-controls="view-work" aria-selected="false" tabindex="-1" data-view-target="work"><span class="nav-icon" aria-hidden="true">□</span>工作与安排</button>
 <button type="button" id="tab-chat" role="tab" aria-controls="view-chat" aria-selected="false" tabindex="-1" data-view-target="chat"><span class="nav-icon" aria-hidden="true">◌</span>私人对话</button>
 <button type="button" id="tab-bbs" role="tab" aria-controls="view-bbs" aria-selected="false" tabindex="-1" data-view-target="bbs"><span class="nav-icon" aria-hidden="true">▤</span>平台讨论</button>
@@ -28,6 +29,26 @@
 <div class="metrics"><article><span>私人工作</span><strong data-count="work">—</strong><small>本地工作记录</small></article><article><span>私人对话</span><strong data-count="messages">—</strong><small>已保存的对话轮次</small></article><article><span>代理策略</span><strong data-count="policies">—</strong><small>已保存的策略记录</small></article><article><span>待处理请求</span><strong data-count="receipts">—</strong><small>尚未终结的请求</small></article></div>
 <div class="dashboard-grid"><section class="card"><div class="section-heading"><div><h2>工作一览</h2><p>选择工作后继续安排或对话。</p></div><button class="text-button" type="button" data-go-view="work">查看全部 →</button></div><div id="overview-work" class="record-list"></div></section><section class="card"><div class="section-heading"><div><h2>请求回执</h2><p>只展示已记录的实际状态。</p></div><button class="text-button" type="button" data-go-view="state">查看详情 →</button></div><div id="overview-receipts"></div></section></div>
 <div class="info-note"><span class="pill neutral">本地控制</span><p>服务重启后动作申请保持暂停。平台身份、能力与本地执行需分别明确启用。</p><span id="last-updated" class="help">尚未读取状态</span></div>
+</section>
+<section id="view-inbox" class="view" role="tabpanel" aria-labelledby="tab-inbox" data-view="inbox" hidden>
+  <section class="card">
+    <div class="inline-controls">
+      <label class="field">状态<select id="secretary-inbox-filter"><option value="all">全部状态</option><option value="attention">待我处理</option><option value="running">跟进中</option><option value="unknown">待核对</option><option value="done">已结束</option></select></label>
+      <label class="field">搜索记录<input type="search" id="secretary-inbox-search" placeholder="名称或编号" maxlength="160"></label>
+      <button type="button" class="btn ghost" id="secretary-inbox-refresh">刷新本页</button>
+    </div>
+    <p id="secretary-inbox-notice" class="help" role="status" hidden></p>
+    <div class="table-wrap"><table>
+      <caption class="sr-only">待办收件箱</caption>
+      <thead><tr><th scope="col">记录</th><th scope="col">来源</th><th scope="col">状态</th><th scope="col">下一步</th></tr></thead>
+      <tbody id="secretary-inbox-rows"></tbody>
+    </table></div>
+    <div class="inline-controls">
+      <button type="button" class="btn ghost" id="secretary-inbox-prev">上一页</button>
+      <span id="secretary-inbox-page" class="help"></span>
+      <button type="button" class="btn ghost" id="secretary-inbox-next">下一页</button>
+    </div>
+  </section>
 </section>
 <section id="view-work" class="view" role="tabpanel" aria-labelledby="tab-work" data-view="work" hidden>
 <div class="panel-heading"><h2>工作与安排</h2><p>告诉秘书做什么，以及结果放在哪里。可以马上执行，也可按需设定时间。日常计划和执行会自动处理；失败或需要你确认时，会说明原因和下一步。</p></div>

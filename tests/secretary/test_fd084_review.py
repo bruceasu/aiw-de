@@ -84,6 +84,26 @@ class ReviewCase(unittest.TestCase):
         self.assertEqual(wishes.follow(request, "review", {"revision": 1}), {"goalId": "original-goal"})
         self.assertEqual(calls, ["/identity", "/goal-proposals/" + request + "/review"])
 
+    def test_source_only_memory_is_filtered_and_remains_scoped_after_restore(self):
+        self.daily()
+        conversations = Conversations(self.runtime)
+        source = self.store.get("work", "work")
+        outside = {"id": "outside", "title": "Project"}
+        memory = self.store.put("memory", "pilot-memory", {"text": "Use the project voucher policy", "sourceWorkId": source["id"]}, 0)
+        self.assertTrue(conversations.context(outside, "voucher")["relevantMemories"])
+        restricted = conversations.change_memory(memory["id"], memory["revision"], "scope-source")
+        self.assertFalse(conversations.context(outside, "voucher")["relevantMemories"])
+        self.assertTrue(conversations.context(source, "voucher")["relevantMemories"])
+        self.store.restore_backup(self.store.backup())
+        restored = next(row for row in self.store.list("memory") if row.get("originalId") == memory["id"])
+        self.assertTrue(restored["sourceOnly"])
+        self.assertNotEqual(restored["sourceWorkId"], source["id"])
+        self.assertFalse(conversations.context(outside, "voucher")["relevantMemories"])
+        with self.assertRaises(ValueError):
+            conversations.change_memory(memory["id"], memory["revision"], "scope-all")
+        conversations.change_memory(restricted["id"], restricted["revision"], "scope-all")
+        self.assertTrue(conversations.context(outside, "voucher")["relevantMemories"])
+
     def test_sdk_final_action_cannot_execute_legacy_tool(self):
         daily = self.daily()
         path = self.work / "unregistered.md"

@@ -254,14 +254,15 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
                 if stop.is_set():
                     self.respond(503, {"error": "Personal service is stopping"})
                     return
-                if self.path == "/api/goal-review":
-                    # Model evaluation can take over two minutes. Keep private chat and local state available.
+                if self.path in {"/api/goal-review", "/api/goal-progress", "/api/goal-assignment"}:
+                    # Plane calls may be slow. Keep the local service lock free for chat and state.
                     session = self.session()
                     if session is None or not hmac.compare_digest(self.headers.get("X-CSRF-Token", ""), session["csrf"]):
                         self.respond(403, {"error": "Current personal session and CSRF token required"})
                         return
-                    result = runtime.selected_goals.follow(data["requestId"], "review",
-                        {"revision": data["revision"], "language": data.get("language", "zh")})
+                    action = self.path.removeprefix("/api/goal-")
+                    body = {"revision": data["revision"], "language": data.get("language", "zh")} if action == "review" else None
+                    result = runtime.selected_goals.follow(data["requestId"], action, body)
                     self.respond(200, result)
                     return
                 if self.path == "/api/model/catalog":
@@ -472,14 +473,10 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
                         result = runtime.selected_goals.submit(data["requestId"], data["projectionJson"], data["digest"])
                     elif self.path == "/api/goal-receipt":
                         result = runtime.selected_goals.query(data["requestId"])
-                    elif self.path == "/api/goal-progress":
-                        result = runtime.selected_goals.follow(data["requestId"], "progress")
                     elif self.path == "/api/goal-answer":
                         result = runtime.selected_goals.follow(data["requestId"], "answer",
                             {"revision": data["revision"], "questionId": data["questionId"],
                              "requestId": data["replyId"], "body": data["body"]})
-                    elif self.path == "/api/goal-assignment":
-                        result = runtime.selected_goals.follow(data["requestId"], "assignment")
                     elif self.path == "/api/goal-assign":
                         result = runtime.selected_goals.follow(data["requestId"], "assign",
                             {key: data[key] for key in ("revision", "adviceId", "projectId", "confirmed")})
