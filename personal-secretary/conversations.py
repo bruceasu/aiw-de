@@ -9,6 +9,7 @@ import json
 import re
 import threading
 import time
+import unicodedata
 
 from secretary_runs import export_value
 
@@ -48,7 +49,8 @@ class Conversations:
         return [{"id": row["id"], "title": row["title"], "revision": row["revision"],
                  "messageCount": counts.get(row["id"], 0), "summary": row.get("chatSummary", ""),
                  "summaryState": row.get("chatSummaryState", ""), "summaryError": row.get("chatSummaryError", ""),
-                 "summaryCovered": row.get("chatSummaryCovered", 0), "conversationOnly": row.get("conversationOnly", False)}
+                 "summaryCovered": row.get("chatSummaryCovered", 0), "conversationOnly": row.get("conversationOnly", False),
+                 "memoryProject": row.get("memoryProject", "")}
                 for row in self.store.list("work") if not row.get("conversationHidden")
                 and row.get("state") not in {"CANCELLED", "TRASHED"}
                 and (row.get("conversationOnly") or counts.get(row["id"], 0))]
@@ -92,7 +94,7 @@ class Conversations:
                 raise ValueError("来源对话正在处理，请等完成后再删除记忆。")
             return self.store.put("memory", identity, {**value(memory), "trashed": True}, revision)
 
-    def change_memory(self, identity, revision, action, text=None, confirmed=False):
+    def change_memory(self, identity, revision, action, text=None, confirmed=False, project_key=None):
         with self.runtime.daily.lock:
             memory = self.store.get("memory", identity)
             if not memory or type(revision) is not int or memory["revision"] != revision:
@@ -107,12 +109,39 @@ class Conversations:
                 return self.store.put("memory", identity, {**value(memory), "trashed": False}, revision)
             if action == "edit" and not memory.get("trashed") and isinstance(text, str) and 0 < len(text.strip()) <= 2000:
                 return self.store.put("memory", identity, {**value(memory), "text": text.strip(), "correctedAt": int(time.time() * 1000)}, revision)
-            if action in {"scope-source", "scope-all"} and not memory.get("trashed"):
+            if action in {"scope-source", "scope-project", "scope-all"} and not memory.get("trashed"):
                 if action == "scope-source" and not memory.get("sourceWorkId"):
                     raise ValueError("这条记忆没有可用的来源会话。")
-                return self.store.put("memory", identity,
-                    {**value(memory), "sourceOnly": action == "scope-source"}, revision)
+                changes = {**value(memory), "sourceOnly": action == "scope-source"}
+                changes.pop("memoryProject", None)
+                changes.pop("memoryProjectKey", None)
+                if action == "scope-project":
+                    work = self.store.get("work", memory.get("sourceWorkId", ""))
+                    if not work or not work.get("memoryProjectKey"):
+                        raise ValueError("请先为来源会话设置项目。")
+                    if work["memoryProjectKey"] != project_key:
+                        raise ValueError("来源项目已变化。请刷新并确认当前范围。")
+                    changes.update(memoryProject=work["memoryProject"], memoryProjectKey=work["memoryProjectKey"])
+                return self.store.put("memory", identity, changes, revision)
             raise ValueError("请选择恢复记忆，或输入不超过 2000 字的记忆内容。")
+
+    def set_project(self, identity, revision, name):
+        if not isinstance(name, str):
+            raise ValueError("请输入项目名称，或留空清除项目。")
+        label = unicodedata.normalize("NFC", name.strip())
+        if len(label)>100 or any(not character.isprintable() for character in label):
+            raise ValueError("项目名称最多 100 个可显示字符。")
+        with self.runtime.daily.lock:
+            work = self.store.get("work", identity)
+            if (not work or type(revision) is not int or work["revision"] != revision
+                    or work.get("state") in {"CANCELLED", "TRASHED"} or work.get("conversationHidden")):
+                raise ValueError("请刷新并选择当前会话。")
+            if identity in self.runtime.daily.busy:
+                raise ValueError("请等会话处理完毕后再更改项目。")
+            if label == work.get("memoryProject", ""):
+                return work
+            key = hashlib.sha256(("project:"+label).encode("utf-8")).hexdigest() if label else None
+            return self.store.put("work", identity, {**value(work), "memoryProject": label, "memoryProjectKey": key}, revision)
 
     def memory_source(self, identity):
         memory = self.store.get("memory", identity)
@@ -208,7 +237,9 @@ class Conversations:
             return words
         query = tokens(request + " " + work.get("title", ""))
         ranked = [(len(query & tokens(row.get("text", ""))), row) for row in self.store.list("memory")
-                  if not row.get("trashed") and (not row.get("sourceOnly") or row.get("sourceWorkId") == work["id"])]
+                  if not row.get("trashed")
+                  and (not row.get("sourceOnly") or row.get("sourceWorkId") == work["id"])
+                  and (not row.get("memoryProjectKey") or row["memoryProjectKey"] == work.get("memoryProjectKey"))]
         ranked.sort(key=lambda pair: (-pair[0], pair[1]["id"]))
         memories = [{"id": row["id"], "text": row["text"]} for score, row in ranked if score > 0][:4]
         return {"summary": work.get("chatSummary", ""), "relevantMemories": memories}

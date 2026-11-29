@@ -26,6 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from platform_client import PlatformClient, PlatformError, LocalPlatform
+from wish_watch import WishWatch
 from private_config import read_private, write_private, PrivateProcessLock
 from runtime import Runtime, PersonalChatError
 from store import SQLiteStore, encode
@@ -408,7 +409,7 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
                             result = runtime.store.change_deleted_draft(data.get("id"), data.get("revision"), data.get("action"), data.get("confirmed"))
                         except ValueError as error:
                             raise PersonalChatError("DRAFT_CHANGED", str(error)) from None
-                    elif self.path in {"/api/conversation/page", "/api/conversation/export", "/api/conversation/summary", "/api/conversation/delete", "/api/memory/delete", "/api/memory/change", "/api/memory/source"}:
+                    elif self.path in {"/api/conversation/page", "/api/conversation/export", "/api/conversation/summary", "/api/conversation/delete", "/api/conversation/project", "/api/memory/delete", "/api/memory/change", "/api/memory/source"}:
                         try:
                             if self.path == "/api/conversation/export":
                                 if not self.local_request():
@@ -418,10 +419,13 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
                                 result = runtime.conversations.page(data.get("id"), data.get("before"))
                             elif self.path.endswith("/summary"):
                                 result = runtime.conversations.request_summary(data["id"], data["revision"])
+                            elif self.path == "/api/conversation/project":
+                                result = runtime.conversations.set_project(data["id"], data["revision"], data.get("name"))
                             elif self.path == "/api/memory/delete":
                                 result = runtime.conversations.delete_memory(data["id"], data["revision"])
                             elif self.path == "/api/memory/change":
-                                result = runtime.conversations.change_memory(data.get("id"), data.get("revision"), data.get("action"), data.get("text"), data.get("confirmed"))
+                                result = runtime.conversations.change_memory(data.get("id"), data.get("revision"), data.get("action"),
+                                    data.get("text"), data.get("confirmed"), data.get("projectKey"))
                             elif self.path == "/api/memory/source":
                                 result = runtime.conversations.memory_source(data["id"])
                             else:
@@ -483,6 +487,11 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
                         result = runtime.selected_goals.follow(data["requestId"], "answer",
                             {"revision": data["revision"], "questionId": data["questionId"],
                              "requestId": data["replyId"], "body": data["body"]})
+                    elif self.path == "/api/wish-notice/read":
+                        try:
+                            result = wish_watch.mark_read(data["requestId"], data["revision"])
+                        except ValueError as error:
+                            raise PersonalChatError("WISH_NOTICE_CHANGED", str(error)) from None
                     elif self.path == "/api/goal-assign":
                         result = runtime.selected_goals.follow(data["requestId"], "assign",
                             {key: data[key] for key in ("revision", "adviceId", "projectId", "confirmed")})
@@ -531,6 +540,14 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
                     except Exception:
                         print("Background processing failed and work reports could not be saved. Local processing is paused; inspect private storage and platform receipts.", flush=True)
 
+    wish_watch = WishWatch(runtime.selected_goals, runtime.store, stop)
+    def watch_wishes():
+        while not stop.wait(10):
+            try:
+                wish_watch.poll()
+            except Exception:
+                print("Wish reminders could not be updated; original platform records are unchanged.", flush=True)
+
     class IPv6Server(ThreadingHTTPServer):
         address_family = socket.AF_INET6
     server = (IPv6Server if ":" in host else ThreadingHTTPServer)((host, port), Handler)
@@ -542,7 +559,9 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
     else:
         print(f"One-time pairing code (5 minutes): {pairing}", flush=True)
     thread = threading.Thread(target=tick, daemon=True)
+    watcher = threading.Thread(target=watch_wishes, daemon=True)
     thread.start()
+    watcher.start()
     try:
         if open_browser and desktop_session_available():
             def launch_browser():
@@ -564,7 +583,8 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
         try:
             runtime.cancel()
             thread.join(timeout=25)
-            if not thread.is_alive() and lock.acquire(timeout=1):
+            watcher.join(timeout=20)
+            if not thread.is_alive() and not watcher.is_alive() and lock.acquire(timeout=1):
                 try:
                     if not runtime.daily.busy:
                         runtime.store.close()

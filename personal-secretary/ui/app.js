@@ -583,13 +583,34 @@ function renderChatContext(workId) {
     : conversation?.summaryError || (conversation?.summary ? "摘要已保存，可供后续对话参考。" : "还没有会话摘要。长对话会自动整理，也可手动更新。");
   byId("chat-summarize").disabled = !conversation || conversation.summaryState === "RUNNING";
   byId("chat-delete").disabled = !conversation;
+  chatMemoryProject.hidden = !conversation;
+  const projectKey = JSON.stringify([workId, conversation?.memoryProject]);
+  if (chatMemoryProject.dataset.key !== projectKey) {
+    chatMemoryProject.dataset.key = projectKey;
+    chatProjectName.value = conversation?.memoryProject || "";
+  }
   const panel = byId("chat-memory-panel");
   if (panel.open) renderMemories();
 }
+const chatMemoryProject = node("div", "record-actions");
+const chatProjectLabel = node("label", "field", "会话项目");
+const chatProjectName = node("input");
+chatProjectName.maxLength = 100;
+chatProjectLabel.append(chatProjectName);
+chatMemoryProject.append(chatProjectLabel, button("保存会话项目", async () => {
+  const id = formFor("chat").elements.workId.value;
+  const conversation = (snapshot?.conversations || []).find(item => item.id === id);
+  if (conversation) await assistantOperation("conversation/project",
+    {id, revision: conversation.revision, name: chatProjectName.value}, "项目已更新。");
+}));
+chatMemoryProject.hidden = true;
+byId("chat-context-panel").querySelector("summary").after(chatMemoryProject);
 let memoryRenderKey = "";
 function renderMemories() {
   const memories = rows("memories");
-  const key = JSON.stringify({ memories, locale: window.aiwI18n?.locale });
+  const sourceProjects = new Map((snapshot?.work || []).filter(work => work.memoryProjectKey)
+    .map(work => [work.id, {name: work.memoryProject, key: work.memoryProjectKey}]));
+  const key = JSON.stringify({ memories, sourceProjects: [...sourceProjects], locale: window.aiwI18n?.locale });
   if (key === memoryRenderKey) return;
   memoryRenderKey = key;
   const target = byId("chat-memories"); target.replaceChildren();
@@ -609,12 +630,19 @@ function renderMemories() {
       const input = node("textarea"); input.value = memory.text; input.maxLength = 2000; input.dataset.i18nSkip = ""; input.setAttribute("aria-label", "纠正记忆");
       editor.append(input, button("保存纠正", () => change("edit", { text: input.value })), button("取消编辑", () => { editor.hidden = true; }));
       actions.append(button("纠正记忆", () => { editor.hidden = false; input.focus(); }), button("移除记忆", () => assistantOperation("memory/delete", { id: memory.id, revision: memory.revision }, "记忆已移除，可以恢复。")));
-      if (memory.sourceOnly || memory.sourceWorkId) {
-        item.append(node("small", "help", memory.sourceOnly ? "范围：仅来源会话" : "范围：所有会话"));
-        if (memory.sourceOnly) actions.append(button("允许在所有会话使用", async () => {
+      if (memory.sourceOnly || memory.memoryProject || memory.sourceWorkId) {
+        const scope = node("small", "help", memory.sourceOnly ? "范围：仅来源会话" : memory.memoryProject ? "范围：指定项目" : "范围：所有会话");
+        item.append(scope);
+        if (memory.memoryProject) item.append(rawNode("p", "help", memory.memoryProject));
+        if (memory.sourceOnly || memory.memoryProject) actions.append(button("允许在所有会话使用", async () => {
           if (await window.aiwConfirm("允许其他会话在相关时使用这条记忆？", { target: memory.text })) await change("scope-all");
         }));
-        else actions.append(button("仅用于来源会话", () => change("scope-source")));
+        if (!memory.sourceOnly && memory.sourceWorkId) actions.append(button("仅用于来源会话", () => change("scope-source")));
+        const project = sourceProjects.get(memory.sourceWorkId);
+        if (project && project.key !== memory.memoryProjectKey) actions.append(button("仅用于来源项目", async () => {
+          if (await window.aiwConfirm("将这条记忆限制在以下项目？", {target: project.name}))
+            await change("scope-project", {projectKey: project.key});
+        }));
       }
       item.append(editor);
     }
@@ -859,6 +887,7 @@ function showWishReceipt(record, progress, assignment) {
       const url = new URL("/ui/configurations", snapshot.platformOrigin);
       url.searchParams.set("view", "command-approval");
       url.searchParams.set("planId", execution.executionId);
+      if (execution.commandApprovalId) url.searchParams.set("approvalId", execution.commandApprovalId);
       const approval = node("a", "btn primary", "打开命令审批");
       approval.href = url.href;
       approval.target = "_blank";
@@ -936,6 +965,48 @@ const inboxStates = {
 const inboxWishStatus = new Map();
 let inboxPage = 0, inboxVisibleWishes = [], inboxKey = "";
 let inboxSyncing = false, inboxSession = "", inboxMessage = "";
+const wishNoticeLabels = {
+  COMMAND_APPROVAL: "命令等待审批", DELIVERED: "员工已交付", BLOCKED: "员工任务需要核对",
+  CLARIFICATION: "经理需要补充资料", READY_TO_ASSIGN: "愿望可确认派工"
+};
+let wishNoticeKey = "";
+
+function renderWishNotices() {
+  const wishes = new Map(rows("decisions").filter(row => row.kind === "SELECTED_GOAL").map(row => [row.requestId, row]));
+  const notices = rows("decisions").filter(row => row.kind === "WISH_NOTICE" && row.unread && wishes.has(row.requestId))
+    .sort((a, b) => b.createdAt - a.createdAt);
+  const key = JSON.stringify([snapshot?.ownerId, window.aiwI18n?.locale, notices.map(row => [row.id, row.revision])]);
+  if (key === wishNoticeKey) return;
+  wishNoticeKey = key;
+  const counter = byId("wish-unread-count");
+  counter.hidden = !notices.length;
+  counter.textContent = notices.length > 99 ? "99+" : String(notices.length);
+  byId("wish-notices").hidden = !notices.length;
+  const list = byId("wish-notice-list");
+  list.replaceChildren();
+  for (const notice of notices.slice(0, 10)) {
+    const record = wishes.get(notice.requestId);
+    const item = node("article", "record-item");
+    item.append(rawNode("strong", "", record.title || record.receipt?.goalId || record.requestId),
+      node("p", "", wishNoticeLabels[notice.event] || "查看愿望状态"),
+      button("查看原愿望", async () => {
+        openWishReceipt(record);
+        const visible = () => chatWishDialog.open && chatWishDialog.dataset.requestId === notice.requestId;
+        const payload = {requestId: notice.requestId};
+        try {
+          const {result: progress} = await post("goal-progress", payload, false);
+          if (!visible()) return;
+          const assignment = progress.deleted ? null : (await post("goal-assignment", payload, false)).result;
+          if (!visible()) return;
+          showWishReceipt(record, progress, assignment);
+          await post("wish-notice/read", {...payload, revision: notice.revision});
+        } catch (_) {
+          if (visible()) chatWishStatus.textContent = "提醒保留为未读，请刷新后查看原愿望。";
+        }
+      }));
+    list.append(item);
+  }
+}
 
 function inboxWish(record, cached) {
   if (record.state !== "RECORDED") return ["unknown", "核对原提交"];
@@ -1349,7 +1420,7 @@ function render() {
         && ["RECOVERY_CONFIRMATION", "LEGACY_SCHEDULE_CONFIRMATION", "MISSED_TIME", "INTERRUPTED"].includes(work.report?.code)).length,
     done: rows("work").filter(work => work.state === "DONE").length,
   });
-  renderWorks(); renderChat(); renderPolicies(); renderRecords(); renderReceipts(); updateCancelRecords(); renderSecretaryInbox();
+  renderWorks(); renderChat(); renderPolicies(); renderRecords(); renderReceipts(); updateCancelRecords(); renderWishNotices(); renderSecretaryInbox();
 }
 async function refresh() {
   const version = ++stateRequestVersion;

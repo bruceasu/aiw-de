@@ -9,7 +9,7 @@
 <aside class="sidebar"><div class="brand"><span class="brand-mark">AIW</span><div><strong>我的秘书</strong><small>个人工作空间</small></div></div>
 <div class="nav-scroll-region"><nav class="sidebar-nav" role="tablist" aria-label="私人工作空间分区" aria-orientation="vertical">
 <button type="button" id="tab-overview" role="tab" aria-controls="view-overview" aria-selected="true" data-view-target="overview"><span class="nav-icon" aria-hidden="true">▦</span>工作总览</button>
-<button type="button" id="tab-inbox" role="tab" aria-controls="view-inbox" aria-selected="false" tabindex="-1" data-view-target="inbox"><span class="nav-icon" aria-hidden="true">▣</span>待办收件箱</button>
+<button type="button" id="tab-inbox" role="tab" aria-controls="view-inbox" aria-selected="false" tabindex="-1" data-view-target="inbox"><span class="nav-icon" aria-hidden="true">▣</span>待办收件箱<span id="wish-unread-count" class="pill warn" aria-live="polite" hidden></span></button>
 <button type="button" id="tab-work" role="tab" aria-controls="view-work" aria-selected="false" tabindex="-1" data-view-target="work"><span class="nav-icon" aria-hidden="true">□</span>工作与安排</button>
 <button type="button" id="tab-chat" role="tab" aria-controls="view-chat" aria-selected="false" tabindex="-1" data-view-target="chat"><span class="nav-icon" aria-hidden="true">◌</span>私人对话</button>
 <button type="button" id="tab-bbs" role="tab" aria-controls="view-bbs" aria-selected="false" tabindex="-1" data-view-target="bbs"><span class="nav-icon" aria-hidden="true">▤</span>平台讨论</button>
@@ -31,6 +31,7 @@
 <div class="info-note"><span class="pill neutral">本地控制</span><p>服务重启后动作申请保持暂停。平台身份、能力与本地执行需分别明确启用。</p><span id="last-updated" class="help">尚未读取状态</span></div>
 </section>
 <section id="view-inbox" class="view" role="tabpanel" aria-labelledby="tab-inbox" data-view="inbox" hidden>
+  <section class="card" id="wish-notices" hidden><h2>未读提醒</h2><div id="wish-notice-list" class="record-list"></div></section>
   <section class="card">
     <div class="inline-controls">
       <label class="field">状态<select id="secretary-inbox-filter"><option value="all">全部状态</option><option value="attention">待我处理</option><option value="running">跟进中</option><option value="unknown">待核对</option><option value="done">已结束</option></select></label>

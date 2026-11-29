@@ -639,6 +639,20 @@
   "本机无认证模型可留空": "Leave empty for local models without authentication"
 };
   Object.assign(workspaceCatalog, {
+    '会话项目': 'Conversation project',
+    '保存会话项目': 'Save conversation project',
+    '项目已更新。': 'Project updated.',
+    '范围：指定项目': 'Scope: a single project',
+    '仅用于来源项目': 'Use only in the source project',
+    '未读提醒': 'Unread updates',
+    '命令等待审批': 'Command awaiting approval',
+    '员工已交付': 'Employee delivery is ready',
+    '员工任务需要核对': 'Employee task needs review',
+    '经理需要补充资料': 'Manager needs more information',
+    '愿望可确认派工': 'Wish is ready for assignment',
+    '查看原愿望': 'Open the original wish',
+    '将这条记忆限制在以下项目？': 'Restrict this memory to the following project?',
+    '提醒保留为未读，请刷新后查看原愿望。': 'The reminder remains unread. Refresh and open the original wish again.',
   "告诉秘书做什么，以及结果放在哪里。可以马上执行，也可按需设定时间。日常计划和执行会自动处理；失败或需要你确认时，会说明原因和下一步。": "Tell the secretary what to do and where to save the result. Run now or schedule it. Failures and permission requests include a reason and next steps.",
   "策略文字不会创建平台权限；每条策略都关联你已明确确认的固定授权。": "Policy text grants no platform permissions. Each policy links to an explicitly confirmed grant.",
   "从记录中选择编辑，版本会自动带入。": "Select a record to edit; its version is filled automatically.",

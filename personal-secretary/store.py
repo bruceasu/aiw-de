@@ -257,7 +257,7 @@ class SQLiteStore:
             if delete_work and work.get("state") != "TRASHED":
                 raise ValueError("只能永久删除已移除的工作；请刷新后重新选择。")
             targets = [("message", row[0]) for row in db.execute("SELECT id FROM personal_record WHERE kind='message' AND json_extract(data,'$.workId')=?", (work_id,))]
-            targets += [("decision", row[0]) for row in db.execute("SELECT id FROM personal_record WHERE kind='decision' AND json_extract(data,'$.workId')=? AND json_extract(data,'$.kind') IN ('DAILY_PLAN','DAILY_CONFIRMATION','PLATFORM_AUTHORIZATION','PLATFORM_QUESTION')", (work_id,))]
+            targets += [("decision", row[0]) for row in db.execute("SELECT id FROM personal_record WHERE kind='decision' AND json_extract(data,'$.workId')=? AND json_extract(data,'$.kind') IN ('DAILY_PLAN','DAILY_CONFIRMATION','PLATFORM_AUTHORIZATION','PLATFORM_QUESTION','WISH_NOTICE')", (work_id,))]
             wishes = db.execute("""
                 SELECT id,json_extract(data,'$.state') FROM personal_record
                  WHERE kind='decision' AND json_extract(data,'$.kind')='SELECTED_GOAL'
@@ -459,6 +459,14 @@ class SQLiteStore:
         digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
         def identity(kind, old):
             return hashlib.sha256((digest + "\n" + kind + "\n" + old).encode("utf-8")).hexdigest()
+        def project(row):
+            key, label = row.get("memoryProjectKey"), row.get("memoryProject")
+            if key is None and not label:
+                return {}
+            if (not isinstance(key, str) or len(key) != 64 or any(c not in "0123456789abcdef" for c in key)
+                    or not isinstance(label, str) or not 0 < len(label) <= 100 or not label.isprintable()):
+                raise ValueError("备份中的项目记忆范围无效。")
+            return {"memoryProject": label, "memoryProjectKey": identity("project", key)}
         restored, now = [], int(time.time() * 1000)
         for old, row in indexed.get("work", {}).items():
             if not isinstance(row.get("title"), str) or not isinstance(row.get("body", ""), str):
@@ -466,7 +474,7 @@ class SQLiteStore:
             restored.append(("work", identity("work", old), {
                 "title": row["title"], "body": row.get("body", ""), "state": "TRASHED",
                 "conversationOnly": bool(row.get("conversationOnly")), "backupSource": digest,
-                "originalId": old, "createdAt": now}))
+                "originalId": old, "createdAt": now, **project(row)}))
         for old, row in indexed.get("message", {}).items():
             if not all(isinstance(row.get(key, ""), str) for key in ("text", "reply")):
                 raise ValueError("备份中的对话文本无效。")
@@ -479,7 +487,7 @@ class SQLiteStore:
         for old, row in indexed.get("memory", {}).items():
             if not isinstance(row.get("text"), str) or not 0 < len(row["text"].strip()) <= 2000:
                 raise ValueError("备份中的记忆文本无效或超过 2000 字。")
-            memory = {"text": row["text"], "trashed": bool(row.get("trashed")), "backupSource": digest, "originalId": old}
+            memory = {"text": row["text"], "trashed": bool(row.get("trashed")), "backupSource": digest, "originalId": old, **project(row)}
             if row.get("sourceOnly") is True:
                 memory["sourceOnly"] = True
             if isinstance(row.get("sourceTitle"), str):

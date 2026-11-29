@@ -528,11 +528,15 @@ public class WorkflowRuns {
         if(ids.isEmpty())return Map.of();
         var status=new LinkedHashMap<>(delegation(agent,request,key,true));
         if("RUNNING".equals(status.get("state"))) {
-            boolean waiting=db.jdbc().queryForList("""
-                SELECT binding_json FROM execution_tool_approval WHERE plan_id=? AND owner_id=? AND state='PENDING' AND expires_ms>?
-                """,String.class,ids.getFirst(),agent.owner(),System.currentTimeMillis()).stream()
-                .anyMatch(binding->"EXECUTE_COMMAND".equals(db.decode(binding,Map.class).get("action")));
-            if(waiting)status.put("commandApprovalPending",true);
+            var waiting=db.jdbc().queryForList("""
+                SELECT id,binding_json FROM execution_tool_approval WHERE plan_id=? AND owner_id=? AND state='PENDING' AND expires_ms>?
+                ORDER BY created_ms,id
+                """,ids.getFirst(),agent.owner(),System.currentTimeMillis()).stream()
+                .filter(row->"EXECUTE_COMMAND".equals(db.decode((String)row.get("binding_json"),Map.class).get("action"))).findFirst();
+            waiting.ifPresent(row->{
+                status.put("commandApprovalPending",true);
+                status.put("commandApprovalId",row.get("id"));
+            });
         }
         if("COMPLETED".equals(status.get("state"))&&status.get("taskId") instanceof String id) {
             var delivery=db.jdbc().query("""
