@@ -60,15 +60,24 @@ public class AuthorityPageController {
         return "ui/questions";
     }
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.config.ExecutionConfigurations configurations;
-    @GetMapping("/ui/configurations") public String configurations(Model model,@org.springframework.web.bind.annotation.RequestParam(defaultValue="") String view) {
+    @GetMapping("/ui/configurations") public String configurations(Model model,@RequestParam(defaultValue="") String view,
+            @RequestParam(defaultValue="") String planId) {
         String template=switch(view) {
             case "workbench" -> "ui/worker-workbench";
+            case "command-approval" -> "ui/command-approval";
             case "observations" -> "ui/execution-observations";
             case "roles" -> "ui/roles";
             default -> null;
         };
         if(template==null)return "redirect:/ui/tasks";
         String actor=Objects.requireNonNull(boundary.human(),"Authenticated human required");
+        if(view.equals("command-approval")) {
+            model.addAttribute("toolApprovalPlans",repo.jdbc().queryForList("""
+                SELECT p.plan_id FROM execution_policy p JOIN authority_owner o ON o.id=p.owner_id
+                 WHERE o.actor=? AND p.plan_id=?
+                """,String.class,actor,planId));
+            return template;
+        }
         var owners=repo.jdbc().queryForList("SELECT id FROM authority_owner WHERE actor=?",String.class,actor);
         model.addAttribute("ownerId",owners.size()==1?owners.getFirst():"");
         if(view.equals("workbench"))model.addAttribute("toolApprovalPlans",repo.jdbc().queryForList(

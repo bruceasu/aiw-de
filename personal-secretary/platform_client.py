@@ -145,7 +145,7 @@ class PlatformClient:
         goal_action = (len(goal_steps) == 4 and goal_steps[1] == "goal-proposals"
                        and goal_steps[2] == str(uuid.UUID(goal_steps[2]))
                        and (goal_steps[3] in {"progress", "assignment"} and body is None
-                            or goal_steps[3] in {"review", "answer", "assign"} and body is not None)
+                            or goal_steps[3] in {"review", "answer", "assign", "attachment-chunks"} and body is not None)
                        and path == operation)
         discussion = body is None and operation in {"/discussions", "/discussions/topics"}
         if operation.startswith("/discussions/") and operation != "/discussions/topics":

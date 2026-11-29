@@ -1199,6 +1199,12 @@
     '查看最近的全部运行': 'View all recent runs'
   });
   Object.assign(workspaceCatalog, {
+    '附件（最多五个，合计 2 MiB）': 'Attachments (up to five, 2 MiB total)',
+    '只提交你确认的文字和附件。附件保存在平台愿望中。': 'Only the text and files you confirm are submitted. Files are stored with the wish.',
+    '请选择非空附件，最多五个，合计不超过 2 MiB。': 'Choose up to five nonempty files, with a total size of 2 MiB or less.',
+    '附件无法读取，请重新选择。': 'The file could not be read. Select it again.',
+    '已提交附件': 'Submitted attachments',
+    '打开命令审批': 'Open command approval',
     '待办收件箱': 'Inbox',
     '查看愿望、私人工作和待确认事项': 'Review wishes, private work, and pending decisions',
     '全部状态': 'All statuses',

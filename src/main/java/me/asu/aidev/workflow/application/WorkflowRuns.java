@@ -527,6 +527,13 @@ public class WorkflowRuns {
         var ids=db.jdbc().queryForList("SELECT id FROM workflow_execution WHERE actor=? AND request_id=?",String.class,db.actor(agent.owner()),key);
         if(ids.isEmpty())return Map.of();
         var status=new LinkedHashMap<>(delegation(agent,request,key,true));
+        if("RUNNING".equals(status.get("state"))) {
+            boolean waiting=db.jdbc().queryForList("""
+                SELECT binding_json FROM execution_tool_approval WHERE plan_id=? AND owner_id=? AND state='PENDING' AND expires_ms>?
+                """,String.class,ids.getFirst(),agent.owner(),System.currentTimeMillis()).stream()
+                .anyMatch(binding->"EXECUTE_COMMAND".equals(db.decode(binding,Map.class).get("action")));
+            if(waiting)status.put("commandApprovalPending",true);
+        }
         if("COMPLETED".equals(status.get("state"))&&status.get("taskId") instanceof String id) {
             var delivery=db.jdbc().query("""
                 SELECT d.delivery_json FROM execution_delivery d JOIN execution_attempt a ON a.id=d.attempt_id AND a.task_id=d.task_id

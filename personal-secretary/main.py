@@ -226,7 +226,8 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
                 return
             try:
                 length = int(self.headers.get("Content-Length", "-1"))
-                limit = 16 * 1024 * 1024 if self.path == "/api/backup/restore" else 32768
+                limit = {"/api/backup/restore": 16 * 1024 * 1024,
+                         "/api/goal-submit": 3 * 1024 * 1024}.get(self.path, 32768)
                 if length < 0 or length > limit or self.headers.get("Transfer-Encoding"):
                     self.respond(413, {"error": "Bounded JSON body required"})
                     return
@@ -254,15 +255,21 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
                 if stop.is_set():
                     self.respond(503, {"error": "Personal service is stopping"})
                     return
-                if self.path in {"/api/goal-review", "/api/goal-progress", "/api/goal-assignment"}:
+                if self.path in {"/api/goal-review", "/api/goal-progress", "/api/goal-assignment", "/api/goal-submit"}:
                     # Plane calls may be slow. Keep the local service lock free for chat and state.
                     session = self.session()
                     if session is None or not hmac.compare_digest(self.headers.get("X-CSRF-Token", ""), session["csrf"]):
                         self.respond(403, {"error": "Current personal session and CSRF token required"})
                         return
                     action = self.path.removeprefix("/api/goal-")
-                    body = {"revision": data["revision"], "language": data.get("language", "zh")} if action == "review" else None
-                    result = runtime.selected_goals.follow(data["requestId"], action, body)
+                    if action == "submit":
+                        try:
+                            result = runtime.selected_goals.submit(data["requestId"], data["projectionJson"], data["digest"], data.get("files"))
+                        except (ValueError, KeyError) as error:
+                            raise PersonalChatError("WISH_SELECTION_INVALID", str(error)) from None
+                    else:
+                        body = {"revision": data["revision"], "language": data.get("language", "zh")} if action == "review" else None
+                        result = runtime.selected_goals.follow(data["requestId"], action, body)
                     self.respond(200, result)
                     return
                 if self.path == "/api/model/catalog":
@@ -468,9 +475,8 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
                     elif self.path == "/api/questions":
                         result = runtime.questions(data["planId"])
                     elif self.path == "/api/goal-preview":
-                        result = runtime.selected_goals.preview(data["selectedGoal"], data.get("necessaryContext", ""), data.get("acceptance", ""), data.get("workId"))
-                    elif self.path == "/api/goal-submit":
-                        result = runtime.selected_goals.submit(data["requestId"], data["projectionJson"], data["digest"])
+                        result = runtime.selected_goals.preview(data["selectedGoal"], data.get("necessaryContext", ""),
+                            data.get("acceptance", ""), data.get("workId"), data.get("attachments"))
                     elif self.path == "/api/goal-receipt":
                         result = runtime.selected_goals.query(data["requestId"])
                     elif self.path == "/api/goal-answer":

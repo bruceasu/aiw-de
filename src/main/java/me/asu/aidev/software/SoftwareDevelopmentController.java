@@ -14,7 +14,14 @@ public class SoftwareDevelopmentController {
     private final SecretaryWishes secretaryWishes;
     public SoftwareDevelopmentController(AuthorityRepository repo,GoalProposals goals,SoftwareDelivery delivery,SecretaryWishes secretaryWishes){this.repo=repo;this.goals=goals;this.delivery=delivery;this.secretaryWishes=secretaryWishes;}
     private <T> T read(String raw,Class<T> type){if(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>32768)throw new IllegalArgumentException("Selected envelope limit");return repo.decode(raw,type);}
-    @PostMapping("/api/r1/authority/goal-proposals") @ResponseBody public Object propose(HttpServletRequest request,@RequestBody String raw){return goals.submit((AuthorityBoundary.Principal)request.getAttribute("authorityPrincipal"),request.getHeader("X-AIW-Agent-Boot"),read(raw,GoalProposals.Proposal.class));}
+    @PostMapping("/api/r1/authority/goal-proposals") @ResponseBody public Object propose(HttpServletRequest request,@RequestBody String raw) {
+        var input=read(raw,GoalProposals.Proposal.class);
+        if(input==null)throw new IllegalArgumentException("Wish proposal required.");
+        return goals.submit(principal(request),request.getHeader("X-AIW-Agent-Boot"),input);
+    }
+    @PostMapping("/api/r1/authority/goal-proposals/{id}/attachment-chunks") @ResponseBody public Object wishAttachmentChunk(HttpServletRequest request,@PathVariable String id,@RequestBody String raw) {
+        return goals.chunk(principal(request),request.getHeader("X-AIW-Agent-Boot"),id,read(raw,GoalProposals.Chunk.class));
+    }
     @GetMapping("/api/r1/authority/goal-proposals/{id}") @ResponseBody public Object receipt(HttpServletRequest request,@PathVariable String id){return goals.receipt((AuthorityBoundary.Principal)request.getAttribute("authorityPrincipal"),request.getHeader("X-AIW-Agent-Boot"),id);}
     @GetMapping("/api/r1/authority/goal-proposals/{id}/progress") @ResponseBody public Object wishProgress(HttpServletRequest request,@PathVariable String id){
         return secretaryWishes.progress(principal(request),request.getHeader("X-AIW-Agent-Boot"),id);

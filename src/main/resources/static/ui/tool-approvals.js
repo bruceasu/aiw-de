@@ -1,6 +1,8 @@
 'use strict';
 (() => {
   const $=id=>document.getElementById(id),csrf=document.querySelector('meta[name="csrf-token"]').content;
+  if(!$('ta-plan'))return;
+  const commandOnly=document.body.hasAttribute('data-command-approval');
   const canApprove=document.querySelector('meta[name="tool-can-approve"]')?.content==='true';
   const states={PENDING:'待审批',APPROVED:'已批准，尚未执行',REJECTED:'已拒绝',EXPIRED:'已过期',INVALIDATED:'已失效',CONSUMED:'授权已使用，执行结果请查操作记录'};
   const actions={REPLACE_FILE:'整体替换文件',DELETE_FILE:'删除单个文件',EXECUTE_COMMAND:'执行固定命令'};
@@ -82,7 +84,7 @@
     try {
       const result=await request('read',{planId:plan});
       if(!Array.isArray(result))throw new Error('审批记录格式无法确认，请刷新核对。');
-      rows=result;loadedPlan=plan;
+      rows=commandOnly?result.filter(row=>row.binding?.action==='EXECUTE_COMMAND'):result;loadedPlan=plan;
       if(pending) {
         const row=rows.find(r=>r.id===pending.body.approvalId);
         pending.checked=Boolean(valid(row)&&row.revision===pending.body.expectedRevision&&row.bindingDigest===pending.body.bindingDigest);

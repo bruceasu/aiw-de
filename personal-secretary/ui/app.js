@@ -682,6 +682,15 @@ function wishField(form, name, label, value, limit) {
   return input;
 }
 
+function wishAttachmentData(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener("load", () => resolve(reader.result.split(",", 2)[1]), {once: true});
+    reader.addEventListener("error", () => reject(new Error("附件无法读取，请重新选择。")), {once: true});
+    reader.readAsDataURL(file);
+  });
+}
+
 function openWishDraft(workId, source) {
   delete chatWishDialog.dataset.requestId;
   const form = node("form", "form-grid");
@@ -689,18 +698,38 @@ function openWishDraft(workId, source) {
   const context = wishField(form, "necessaryContext", "必要背景或重现步骤", "", 8000);
   const acceptance = wishField(form, "acceptance", "验收条件", "", 8000);
   goal.required = true;
-  const hint = node("p", "help full", "请检查这三项内容。只将你确认的文字交给经理。");
+  const hint = node("p", "help full", "只提交你确认的文字和附件。附件保存在平台愿望中。");
+  const attachmentField = node("label", "field full", "附件（最多五个，合计 2 MiB）");
+  const attachmentInput = node("input");
+  attachmentInput.type = "file";
+  attachmentInput.multiple = true;
+  attachmentField.append(attachmentInput);
+  const manifest = node("ul", "full");
+  manifest.hidden = true;
+  form.append(attachmentField, manifest);
   const actions = node("div", "record-actions full");
   const preview = wishButton("预览要送出的愿望", async () => {
     if (!form.reportValidity() || !goal.value.trim()) return;
+    const selected = [...attachmentInput.files];
+    if (selected.length > 5 || selected.some(file => !file.size) || selected.reduce((total, file) => total + file.size, 0) > 2 * 1024 * 1024)
+      throw new Error("请选择非空附件，最多五个，合计不超过 2 MiB。");
+    const attachments = await Promise.all(selected.map(async file => ({
+      filename: file.name, size: file.size,
+      sha256: [...new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()))]
+        .map(value => value.toString(16).padStart(2, "0")).join("")
+    })));
     const { result } = await post("goal-preview", {
-      workId, selectedGoal: goal.value, necessaryContext: context.value, acceptance: acceptance.value
+      workId, selectedGoal: goal.value, necessaryContext: context.value, acceptance: acceptance.value, attachments
     }, false);
     for (const input of [goal, context, acceptance]) input.readOnly = true;
+    attachmentInput.disabled = true;
+    manifest.replaceChildren(...attachments.map(file => rawNode("li", "inbox-record-id", `${file.filename} · ${file.size} B · SHA-256 ${file.sha256}`)));
+    manifest.hidden = !attachments.length;
     actions.replaceChildren(wishButton("确认并交给经理", async () => {
+      const files = await Promise.all(selected.map(wishAttachmentData));
       let submission;
       try {
-        ({ result: submission } = await post("goal-submit", result));
+        ({ result: submission } = await post("goal-submit", {...result, files}));
       } catch (error) {
         const refreshed = await refresh().catch(() => false);
         const saved = rows("decisions").find(row => row.kind === "SELECTED_GOAL" && row.requestId === result.requestId);
@@ -716,6 +745,8 @@ function openWishDraft(workId, source) {
       if (!progress.deleted && !progress.advice && !progress.question) void reviewWish(submission, progress);
     }), button("返回编辑", () => {
       for (const input of [goal, context, acceptance]) input.readOnly = false;
+      attachmentInput.disabled = false;
+      manifest.hidden = true;
       actions.replaceChildren(preview);
       goal.focus();
     }));
@@ -778,6 +809,11 @@ function showWishReceipt(record, progress, assignment) {
     return;
   }
   chatWishContent.append(node("p", "help", "愿望编号 " + record.receipt.goalId));
+  if (record.receipt.attachments?.length) {
+    const attachments = node("ul");
+    for (const file of record.receipt.attachments) attachments.append(rawNode("li", "", file.filename));
+    chatWishContent.append(node("h4", "", "已提交附件"), attachments);
+  }
   actions.append(wishButton("刷新进度", refreshProgress));
   if (reviewingWishes.has(record.requestId)) {
     chatWishContent.append(node("p", "help", "愿望已保存。正在等经理评估…"));
@@ -819,6 +855,16 @@ function showWishReceipt(record, progress, assignment) {
     const execution = assignment.execution;
     chatWishContent.append(node("h4", "", "员工任务"), badge(execution.state),
       rawNode("p", "help", execution.executionId));
+    if (execution.commandApprovalPending && snapshot?.platformOrigin) {
+      const url = new URL("/ui/configurations", snapshot.platformOrigin);
+      url.searchParams.set("view", "command-approval");
+      url.searchParams.set("planId", execution.executionId);
+      const approval = node("a", "btn primary", "打开命令审批");
+      approval.href = url.href;
+      approval.target = "_blank";
+      approval.rel = "noopener";
+      actions.append(approval);
+    }
     if (execution.report) chatWishContent.append(markdownContent(execution.report));
     if (execution.files?.length) {
       const files = node("ul");
@@ -896,6 +942,7 @@ function inboxWish(record, cached) {
   if (!cached?.progress || cached.error) return ["unknown", "查看平台状态"];
   const { progress, assignment } = cached;
   const execution = assignment?.execution;
+  if (execution?.commandApprovalPending) return ["attention", "打开命令审批"];
   if (execution?.state === "COMPLETED") return ["done", "查看员工交付"];
   if (["FAILED", "STOPPED", "PAUSED"].includes(execution?.state)) return ["attention", "查看执行状态"];
   if (execution?.executionId) return ["running", "查看员工进度"];

@@ -21,7 +21,7 @@ public class AuthorityHttpConfiguration implements WebMvcConfigurer {
     }
     private boolean agentMachine(String method,String path) {
         if(method.equals("GET")&&path.matches("/goal-proposals/[0-9a-f-]{36}/(progress|assignment)"))return true;
-        if(method.equals("POST")&&path.matches("/goal-proposals/[0-9a-f-]{36}/(review|answer|assign)"))return true;
+        if(method.equals("POST")&&path.matches("/goal-proposals/[0-9a-f-]{36}/(review|answer|assign|attachment-chunks)"))return true;
         if(method.equals("GET")&&(Set.of("/discussions","/discussions/topics").contains(path)
                 ||path.matches("/discussions/[0-9a-f-]{36}")))return true;
         if(method.equals("POST")&&path.matches("/discussions/[0-9a-f-]{36}/replies"))return true;
