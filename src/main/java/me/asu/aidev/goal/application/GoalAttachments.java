@@ -15,6 +15,36 @@ public class GoalAttachments {
     private final GoalRepository repo;
     public GoalAttachments(GoalRepository repo) { this.repo = repo; }
     public record Conversion(String status, String text, String detail) {}
+    /** Called inside the transaction saving the draft or message. Attachment IDs are stable within a wish. */
+    public List<String> storeImages(Draft draft,List<GoalImages.Image> images) {
+        var selected=GoalImages.checked(images);
+        if(selected.isEmpty())return List.of();
+        var existing=repo.attachments(draft.id(),draft.actor());
+        var byHash=new HashMap<String,String>();
+        for(var file:existing)if("IMAGE_READY".equals(file.status()))byHash.putIfAbsent(file.sha256(),file.id());
+        int count=existing.size();
+        var ids=new ArrayList<String>();
+        for(var image:selected) {
+            String id=byHash.get(image.sha256());
+            if(id==null) {
+                if(++count>20)throw new IllegalStateException("At most 20 attachments per goal");
+                id=UUID.randomUUID().toString();
+                String filename="image-"+image.sha256().substring(0,12)+"."+image.mime().substring(6);
+                repo.jdbc().update("INSERT INTO goal_attachment VALUES (?,?,?,?,?,?,?,?)",id,draft.id(),
+                        filename,image.base64(),image.sha256(),"IMAGE_READY","","");
+                byHash.put(image.sha256(),id);
+            }
+            ids.add(id);
+        }
+        return List.copyOf(ids);
+    }
+    public List<GoalImages.Image> images(Draft draft,List<String> ids) {
+        if(ids==null||ids.isEmpty())return List.of();
+        if(ids.size()>4)throw new IllegalArgumentException("每次最多发送 4 张图片。");
+        var result=GoalImages.selected(this,draft,ids);
+        if(result.size()!=ids.size())throw new IllegalArgumentException("请选择此愿望中的图片。");
+        return GoalImages.checked(result);
+    }
     public static String hash(byte[] bytes) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); }
         catch (Exception e) { throw new IllegalStateException(e); }

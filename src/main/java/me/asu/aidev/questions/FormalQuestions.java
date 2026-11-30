@@ -18,6 +18,7 @@ import static me.asu.aidev.execution.guard.GuardContract.*;
 /** Durable question facts and a single transactional consumer; transports have no progression authority. */
 @Service
 public class FormalQuestions {
+    @org.springframework.beans.factory.annotation.Autowired private QuestionImages questionImages;
     @org.springframework.beans.factory.annotation.Autowired private ObjectProvider<NativeQuestions> nativeQuestions;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.run.NativePlanOwners nativeOwners;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.worker.port.WorkerRepository workers;
@@ -31,12 +32,17 @@ public class FormalQuestions {
             ExecutionLedger ledger,WorkTaskRepository tasks,WorkflowPlanService plans,WebConsoleSecurityService security,ObjectProvider<SourceResolver> resolvers) {
         this.repo=repo;this.boundary=boundary;this.guard=guard;this.yields=yields;this.ledger=ledger;this.tasks=tasks;this.plans=plans;this.security=security;this.resolvers=resolvers;
     }
-    public Question get(String id) {
+    public Question get(String id) {return get(id,true);}
+    private Question get(String id,boolean includeImageBytes) {
         var r=repo.jdbc().queryForMap("SELECT * FROM formal_question WHERE id=?",id);
         var q=repo.decode(String.valueOf(r.get("payload_json")),Question.class);
+        var answer=r.get("answer_json")==null?null:repo.decode(String.valueOf(r.get("answer_json")),Answer.class);
+        if(!includeImageBytes&&answer!=null&&!answer.images().isEmpty())answer=new Answer(answer.rawAnswer(),answer.actor(),answer.channel(),
+                answer.messageId(),answer.revision(),answer.delegated(),answer.overrideReason(),answer.images().stream()
+                .map(i->new me.asu.aidev.goal.application.GoalImages.Image(i.id(),i.mime(),i.sha256(),null)).toList());
         return new Question(q.protocol(),q.questionId(),q.ownerId(),q.source(),q.sourceAttemptId(),q.sourceQuestionKey(),q.kind(),q.question(),q.context(),q.options(),q.answerRequirements(),
                 ((Number)r.get("request_version")).longValue(),State.valueOf(String.valueOf(r.get("state"))),((Number)r.get("answer_revision")).longValue(),
-                r.get("answer_json")==null?null:repo.decode(String.valueOf(r.get("answer_json")),Answer.class),q.checkpoint(),q.authorization(),
+                answer,q.checkpoint(),q.authorization(),
                 (String)r.get("successor_task_id"),(String)r.get("blocked_reason"));
     }
     public String owner(String plan) {
@@ -62,8 +68,18 @@ public class FormalQuestions {
     public void readHuman(String owner) {
         guard.owner(owner);if(security.currentDelegationAuthority(boundary.human(),"A19_ANSWER").isEmpty()&&security.currentDelegationAuthority(boundary.human(),"A18_BUDGET").isEmpty()) throw new SecurityException("Current owner operation or approval role required to read work questions");
     }
-    @Transactional public List<Question> humanList(String plan) { boundary.lock();readHuman(owner(plan));return list(plan); }
-    public List<Question> list(String plan) { return repo.jdbc().queryForList("SELECT id FROM formal_question WHERE plan_id=? ORDER BY created_ms,id",String.class,plan).stream().map(this::get).toList(); }
+    @Transactional public Object humanList(String plan,String questionId) {
+        boundary.lock();String owner=owner(plan);readHuman(owner);
+        return questionId==null?list(plan,false):answerImages(owner,plan,questionId);
+    }
+    public Object answerImages(String owner,String plan,String questionId) {
+        var rows=repo.jdbc().queryForList("SELECT answer_json FROM formal_question WHERE plan_id=? AND owner_id=? AND id=? AND answer_json IS NOT NULL",
+                String.class,plan,owner,questionId);
+        return Map.of("images",repo.decode(rows.stream().findFirst().orElseThrow(),Answer.class).images());
+    }
+    public List<Question> list(String plan) {return list(plan,true);}
+    public List<Question> list(String plan,boolean includeImageBytes) {return repo.jdbc().queryForList("SELECT id FROM formal_question WHERE plan_id=? ORDER BY created_ms,id",String.class,plan)
+            .stream().map(id->get(id,includeImageBytes)).toList();}
     private SourceResolver resolver(Source source) {
         var found=resolvers.orderedStream().filter(r->r.kind()==source.kind()).toList();
         if(found.size()!=1) throw new IllegalStateException("Question source resolver unavailable or ambiguous");return found.getFirst();
@@ -180,16 +196,20 @@ public class FormalQuestions {
         String digest=AuthorityRepository.hash(repo.encode(input));var prior=repo.jdbc().queryForList("SELECT * FROM formal_question_inbox WHERE owner_id=? AND channel=? AND message_id=?",owner,channel,input.messageId());
         if(!prior.isEmpty()) {if(!digest.equals(prior.getFirst().get("request_digest"))) throw new IllegalStateException("ANSWER_MESSAGE_CONFLICT");return repo.decode(String.valueOf(prior.getFirst().get("receipt_json")),Question.class);}
         if(q.state()==State.SUPERSEDED) throw new IllegalStateException("Question superseded");
-        if(q.state()==State.APPLIED&&q.answer()!=null&&q.answer().rawAnswer().equals(input.rawAnswer())){receipt(owner,channel,input,digest,q);return q;}
+        if(q.kind()==Kind.AUTHORIZATION&&!input.images().isEmpty())throw new IllegalArgumentException("Budget decisions require an exact approval choice.");
+        boolean same=q.answer()!=null&&q.answer().rawAnswer().equals(input.rawAnswer())&&q.answer().images().equals(input.images());
+        if(q.state()==State.APPLIED&&same){receipt(owner,channel,input,digest,q);return q;}
         if(q.kind()==Kind.PROFESSIONAL) {
             String expected=repo.jdbc().queryForObject("SELECT source_digest FROM formal_question WHERE id=?",String.class,q.questionId());
             if(!expected.equals(validate(q.source(),owner,false))) throw new IllegalStateException("Question source changed");
+            if(!input.images().isEmpty()&&q.source().taskId()!=null)
+                questionImages.withAnswer(tasks.find(new TaskId(q.source().taskId())).orElseThrow(),input.images());
         }
         if(q.answer()!=null) {
-            if(q.answer().rawAnswer().equals(input.rawAnswer())) {receipt(owner,channel,input,digest,q);return q;}
+            if(same) {receipt(owner,channel,input,digest,q);return q;}
             if(q.state()==State.APPLIED||delegated||!q.answer().delegated()||input.overrideReason()==null||!Objects.equals(input.expectedAnswerRevision(),q.answerRevision())) throw new IllegalStateException("ANSWER_REVISION_CONFLICT");
         }
-        var a=new Answer(input.rawAnswer(),actor,channel,input.messageId(),q.answerRevision()+1,delegated,input.overrideReason());
+        var a=new Answer(input.rawAnswer(),actor,channel,input.messageId(),q.answerRevision()+1,delegated,input.overrideReason(),input.images());
         if(repo.jdbc().update("UPDATE formal_question SET state='ANSWERED',answer_revision=?,answer_json=?,updated_ms=? WHERE id=? AND state IN ('OPEN','ANSWERED') AND answer_revision=?",a.revision(),repo.encode(a),System.currentTimeMillis(),q.questionId(),q.answerRevision())!=1) throw new IllegalStateException("ANSWER_CHANGED");
         repo.jdbc().update("INSERT INTO formal_question_answer VALUES(?,?,?)",q.questionId(),a.revision(),repo.encode(a));
         if(q.kind()==Kind.AUTHORIZATION) {
@@ -222,10 +242,13 @@ public class FormalQuestions {
         while(tasks.find(new TaskId(root+"-resume-"+n)).isPresent()) n++;
         String next=root+"-resume-"+n;var now=Instant.now();
         var capabilities=new HashSet<>(old.requiredCapabilities());capabilities.add(q.checkpoint().storageCapability());
+        var images=questionImages==null?q.answer().images():questionImages.withAnswer(old,q.answer().images());
+        if(!images.isEmpty())capabilities.add(me.asu.aidev.goal.application.GoalImages.CAPABILITY);
         var task=new WorkTask(new TaskId(next),old.type(),TaskState.READY,old.subjectType(),old.subjectId(),Set.copyOf(capabilities),old.skillRef(),
                 old.instruction()+"\nFormal question: "+q.question()+"\nOriginal answer: "+q.answer().rawAnswer(),old.repositoryRef(),q.checkpoint().resultRevision(),old.priority(),0,now,now);
         var refs=List.of(checkpointRef(q),new FrozenRef("question",q.questionId(),Long.toString(q.answerRevision()),AuthorityRepository.hash(repo.encode(q.answer()))));
         String result=yields.continueTask(old.id().value(),old.version(),task,q.questionId(),refs).value();
+        if(!images.isEmpty())questionImages.freeze(result,images);
         repo.jdbc().update("UPDATE formal_question_slot SET successor_task_id=? WHERE source_task_id=? AND successor_task_id IS NULL",result,old.id().value());return result;
     }
     /** Graph resolver uses the same continuation, within the formal-question APPLIED transaction. */
@@ -260,9 +283,9 @@ public class FormalQuestions {
             var bound=repo.jdbc().queryForMap("SELECT source_version FROM plan_run_owner WHERE plan_id=?",plan);
             var policy=Map.of("kind","NATIVE","revision",bound.get("source_version"),"state",plans.get(plan).state());
             var active=repo.jdbc().queryForList("SELECT t.id,t.state,a.stop_requested_at_epoch_ms,a.stop_acknowledged_at_epoch_ms FROM work_task t LEFT JOIN execution_attempt a ON a.task_id=t.id AND a.attempt_no=t.attempt_no WHERE t.subject_type='flexible-plan' AND t.subject_id=? ORDER BY t.id",plan);
-            return Map.of("policy",policy,"budgets",List.of(),"tasks",active,"questions",list(plan),"stopSemantics","Native turn boundary; exact run receipts and Plan controls remain separate");
+            return Map.of("policy",policy,"budgets",List.of(),"tasks",active,"questions",list(plan,false),"stopSemantics","Native turn boundary; exact run receipts and Plan controls remain separate");
         }
         var active=repo.jdbc().queryForList("SELECT t.id,t.state,a.stop_requested_at_epoch_ms,a.stop_acknowledged_at_epoch_ms FROM work_task t JOIN execution_context c ON c.task_id=t.id LEFT JOIN execution_attempt a ON a.task_id=t.id AND a.attempt_no=t.attempt_no WHERE c.plan_id=? ORDER BY t.id",plan);
-        return Map.of("policy",guard.policyRow(plan),"budgets",ledger.snapshot(plan),"tasks",active,"questions",list(plan),"stopSemantics","WAITING_STOP_CONFIRMATION until actual acknowledgment; UNKNOWN effects require human reconciliation");
+        return Map.of("policy",guard.policyRow(plan),"budgets",ledger.snapshot(plan),"tasks",active,"questions",list(plan,false),"stopSemantics","WAITING_STOP_CONFIRMATION until actual acknowledgment; UNKNOWN effects require human reconciliation");
     }
 }

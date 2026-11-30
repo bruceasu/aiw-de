@@ -64,9 +64,10 @@ public class GoalTaskPolicy implements WorkerTaskClaimPolicy {
     }
     public Frozen images(Frozen frozen,List<GoalImages.Image> images) {
         if(images.isEmpty())return frozen;
-        if(!Set.of("openai","deepseek").contains(frozen.backend()))throw new IllegalArgumentException("图片讨论需要 API Key SDK Worker；当前 Codex 通道未接入图片。");
         if(frozen.oauth())
             throw new IllegalArgumentException("当前 ChatGPT OAuth 讨论通道未接入图片，请选择 API Key SDK 连接。");
+        if("codex".equals(frozen.backend()))
+            return new Frozen(frozen.backend(),frozen.version(),frozen.profiles(),frozen.apiProtocol(),images,false,frozen.member());
         var selected=frozen.profiles().stream().filter(p->p.profile().runtime().equals("openai-agents")
             && !(p.profile().provider().equals("deepseek")&&p.profile().model().equals("deepseek-v4-pro"))).toList();
         if(selected.isEmpty())throw new IllegalArgumentException("请先明确配置可接收图片的 SDK 模型；DeepSeek V4 Pro 文档未声明图片处理能力。");

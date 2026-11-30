@@ -2,6 +2,8 @@ package me.asu.aidev.workflow.application;
 
 import java.time.Instant;
 import java.util.*;
+import me.asu.aidev.goal.application.GoalImages;
+import me.asu.aidev.goal.application.GoalImages.Image;
 import me.asu.aidev.authority.AuthorityBoundary;
 import me.asu.aidev.authority.AuthorityRepository;
 import me.asu.aidev.execution.domain.CompletionReport;
@@ -26,6 +28,7 @@ import me.asu.aidev.execution.tools.SharedToolAccess;
 /** Workflow routing reuses the existing task executor; it does not call models itself. */
 @Service
 public class WorkflowRuns {
+    private static final String LIVE_IMAGES="workflow-input-images-v1";
     private static final String AGENT_PROJECT_REQUEST="agent-project:";
     public static final String REQUIRED_CHECKS = "required-command-checks-v1";
     @org.springframework.beans.factory.annotation.Autowired
@@ -133,7 +136,14 @@ public class WorkflowRuns {
     }
     public record Spec(String title,String goal,String entry,List<Node> nodes,List<Material> sources,List<GuardContract.Command> commands,boolean autonomousShell,
                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-                       boolean simpleTask) {
+                       boolean simpleTask,
+                       @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+                       List<Image> images,
+                       @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+                       Map<String,List<Image>> nodeImages) {
+        public Spec(String title,String goal,String entry,List<Node> nodes,List<Material> sources,List<GuardContract.Command> commands,boolean autonomousShell,boolean simpleTask){
+            this(title,goal,entry,nodes,sources,commands,autonomousShell,simpleTask,List.of(),Map.of());
+        }
         public Spec(String title,String goal,String entry,List<Node> nodes,List<Material> sources,List<GuardContract.Command> commands,boolean autonomousShell){
             this(title,goal,entry,nodes,sources,commands,autonomousShell,false);
         }
@@ -144,6 +154,17 @@ public class WorkflowRuns {
             sources=checkedSources(sources);
             if(nodes==null || nodes.isEmpty() || nodes.size()>32) throw new IllegalArgumentException("A workflow needs 1 to 32 nodes");
             nodes=List.copyOf(nodes);var keys=new HashSet<String>();
+            images=GoalImages.checked(images);
+            var scoped=new LinkedHashMap<String,List<Image>>();
+            if(nodeImages!=null)for(var item:nodeImages.entrySet()) {
+                var selected=GoalImages.checked(item.getValue());
+                if(selected.isEmpty())continue;
+                if(nodes.stream().noneMatch(n->n.key().equals(item.getKey())))
+                    throw new IllegalArgumentException("Image step is not in this workflow.");
+                GoalImages.merge(images,selected);
+                scoped.put(item.getKey(),selected);
+            }
+            nodeImages=Map.copyOf(scoped);
             commands=commands==null?List.of():List.copyOf(commands);
             var commandIds=commands.stream().map(GuardContract.Command::id).collect(java.util.stream.Collectors.toSet());
             if(commands.size()>16||commandIds.size()!=commands.size())throw new IllegalArgumentException("Select up to sixteen unique command profiles");
@@ -174,7 +195,11 @@ public class WorkflowRuns {
             throw new IllegalArgumentException("Select up to eight text sources totaling 512 KiB");
         return sources;
     }
-    public record Event(long time,String node,String type,String content) {}
+    public record Event(long time,String node,String type,String content,
+                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+                        List<String> imageHashes) {
+        public Event(long time,String node,String type,String content) { this(time,node,type,content,List.of()); }
+    }
     public record Proposal(String id,String node,String helperRun,String requestDigest,long baseVersion) {}
     public record NodeChange(Node before,Node candidate) {}
     public record GraphCandidate(String entry,List<Node> nodes) { public GraphCandidate { nodes=List.copyOf(nodes); } }
@@ -196,6 +221,7 @@ public class WorkflowRuns {
     public static class Supplement {
         public String id,text,mode,state,taskId,attemptId,batchId;
         public long receivedAt,appliedAt;
+        public List<Image> images=List.of();
         public Supplement() {}
     }
     public static class Run {
@@ -206,6 +232,7 @@ public class WorkflowRuns {
         public Map<String,Integer> visits=new LinkedHashMap<>();
         public List<Event> events=new ArrayList<>();
         public List<Supplement> inputs=new ArrayList<>();
+        public List<Image> answerImages=List.of();
         public String sealedTaskId,sealedAttemptId;
         public String completedTaskId;
         public List<String> lessonIds=List.of();
@@ -229,6 +256,9 @@ public class WorkflowRuns {
     @org.springframework.beans.factory.annotation.Autowired private SkillFiles skillFiles;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.config.FactoryTaskProfiles runtimeProfiles;
     @org.springframework.beans.factory.annotation.Autowired private SharedToolAccess sharedToolAccess;
+    @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.worker.port.WorkerRepository workers;
+    @org.springframework.beans.factory.annotation.Autowired private ObjectProvider<me.asu.aidev.questions.QuestionImages> questionImages;
+    @org.springframework.beans.factory.annotation.Autowired private ObjectProvider<me.asu.aidev.execution.config.ExecutionWorkbench> workbench;
     @org.springframework.beans.factory.annotation.Autowired private ObjectProvider<me.asu.aidev.authority.BusinessActionPermissions> actionPermissions;
     @org.springframework.beans.factory.annotation.Value("${aidev.agent-factory.worker-root:workers/process-python}") private String workerRoot="workers/process-python";
     private final AuthorityRepository db;
@@ -252,6 +282,14 @@ public class WorkflowRuns {
             throw new IllegalArgumentException("Required text is empty or too long (maximum "+max+")");
         return value.strip();
     }
+    private static String withImageDescription(String value,List<Image> images,int max) {
+        return !images.isEmpty()&&(value==null||value.isBlank())?"See attached images.":text(value,max);
+    }
+    private static Spec withNodes(Spec spec,List<Node> nodes) {
+        var scoped=new LinkedHashMap<>(spec.nodeImages());
+        scoped.keySet().retainAll(nodes.stream().map(Node::key).toList());
+        return new Spec(spec.title(),spec.goal(),spec.entry(),nodes,spec.sources(),spec.commands(),spec.autonomousShell(),spec.simpleTask(),spec.images(),scoped);
+    }
     private String actor() {
         String actor=boundary.human();
         if(actor==null || boundary.delegated()) throw new SecurityException("Current human session required");
@@ -263,11 +301,11 @@ public class WorkflowRuns {
         if(spec.simpleTask())throw new IllegalArgumentException("A reusable workflow must have a business flow");
         if(spec.nodes().stream().anyMatch(n->!n.requiredCheckIds().isEmpty()))
             throw new IllegalArgumentException("Required command checks are available for tasks created from the Tasks page");
-        spec=new Spec(spec.title(),spec.goal(),spec.entry(),spec.nodes().stream().map(n->{
+        spec=withNodes(spec,spec.nodes().stream().map(n->{
             if(n.assignment()!=null||n.kind()!=Kind.TASK&&n.kind()!=Kind.DECISION)return n;
             return new Node(n.key(),n.title(),n.kind(),n.instruction(),n.next(),n.branches(),n.memberId(),
                     n.memberId()==null?Assignment.GENERAL:Assignment.MEMBER,n.requiredSkills(),n.workspaceTools(),n.requiredCheckIds(),n.acceptance(),n.rule(),n.runtimeProfile(),n.runtimeProfileCandidates(),n.sharedTools());
-        }).toList(),spec.sources(),spec.commands(),spec.autonomousShell());
+        }).toList());
         for(var node:spec.nodes()){team.requirements(actor,node.requiredSkills());if(node.memberId()!=null)team.get(actor,node.memberId());}
         validateProfileReferences(spec);
         if(id==null) {
@@ -416,12 +454,21 @@ public class WorkflowRuns {
         return db.decode((String)rows.getFirst().get("run_json"),Run.class);
     }
     @Transactional public Run start(String request,String definitionId,long expectedVersion,String input,String location) {
+        return start(request,definitionId,expectedVersion,input,location,List.of());
+    }
+    @Transactional public Run start(String request,String definitionId,long expectedVersion,String input,String location,List<Image> images) {
         requireOrdinaryRequest(request);
-        String digest=AuthorityRepository.hash(db.encode(Arrays.asList("workflow",definitionId,expectedVersion,input,location)));
+        images=GoalImages.checked(images);
+        var parts=new ArrayList<Object>(Arrays.asList("workflow",definitionId,expectedVersion,input,location));
+        if(!images.isEmpty())parts.add(images);
+        String digest=AuthorityRepository.hash(db.encode(parts));
         var previous=replay(request,digest);if(previous!=null)return previous;
         var definition=definition(definitionId);
         if(definition.version()!=expectedVersion) throw new IllegalStateException("Workflow changed; reload before starting");
-        return start(request,digest,definitionId,expectedVersion,definition.spec(),input,location);
+        var spec=definition.spec();
+        if(!images.isEmpty())spec=new Spec(spec.title(),spec.goal(),spec.entry(),spec.nodes(),spec.sources(),spec.commands(),spec.autonomousShell(),
+                spec.simpleTask(),GoalImages.merge(spec.images(),images),spec.nodeImages());
+        return start(request,digest,definitionId,expectedVersion,spec,input,location);
     }
     @Transactional public Run simple(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<Material> sources) {
         return simple(request,instruction,location,memberId,assignment,requiredSkills,sources,false);
@@ -443,7 +490,11 @@ public class WorkflowRuns {
                 acceptance,requiredChecks,runtimeProfile,List.of());
     }
     @Transactional public Run simple(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<Material> sources,boolean workspaceTools,List<GuardContract.Command> commands,boolean autonomousShell,String acceptance,List<String> requiredChecks,String runtimeProfile,List<SharedToolAccess.Ref> sharedTools) {
+        return simpleWithImages(request,instruction,location,memberId,assignment,requiredSkills,sources,workspaceTools,commands,autonomousShell,acceptance,requiredChecks,runtimeProfile,sharedTools,List.of());
+    }
+    @Transactional public Run simpleWithImages(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<Material> sources,boolean workspaceTools,List<GuardContract.Command> commands,boolean autonomousShell,String acceptance,List<String> requiredChecks,String runtimeProfile,List<SharedToolAccess.Ref> sharedTools,List<Image> images) {
         requireOrdinaryRequest(request);
+        images=GoalImages.checked(images);
         if(assignment==null)assignment=memberId==null?Assignment.GENERAL:Assignment.MEMBER;
         requiredSkills=requiredSkills==null?List.of():List.copyOf(requiredSkills);
         sources=sources==null?List.of():List.copyOf(sources);
@@ -456,11 +507,12 @@ public class WorkflowRuns {
         if(acceptance!=null||!requiredChecks.isEmpty())requestInputs.add(Arrays.asList(acceptance,requiredChecks));
         if(runtimeProfile!=null)requestInputs.add(runtimeProfile);
         if(sharedTools!=null&&!sharedTools.isEmpty())requestInputs.add(sharedTools);
+        if(!images.isEmpty())requestInputs.add(images);
         String digest=AuthorityRepository.hash(db.encode(requestInputs));
         var previous=replay(request,digest);if(previous!=null)return previous;
-        instruction=text(instruction,8000);
+        instruction=withImageDescription(instruction,images,8000);
         var spec=new Spec(instruction.substring(0,Math.min(80,instruction.length())),instruction,"task",List.of(
-                new Node("task","Task",Kind.TASK,instruction,null,Map.of(),memberId,assignment,requiredSkills,workspaceTools,requiredChecks,acceptance,null,runtimeProfile,List.of(),sharedTools)),sources,commands,autonomousShell,true);
+                new Node("task","Task",Kind.TASK,instruction,null,Map.of(),memberId,assignment,requiredSkills,workspaceTools,requiredChecks,acceptance,null,runtimeProfile,List.of(),sharedTools)),sources,commands,autonomousShell,true,images,Map.of());
         return start(request,digest,null,0,spec,"",location);
     }
     private String delegationKey(AuthorityBoundary.Principal agent,String request) {
@@ -473,16 +525,35 @@ public class WorkflowRuns {
     private String delegationKey(AuthorityBoundary.Principal agent,String request,String purpose) {
         if(!agent.equals(boundary.optionalPrincipal()))throw new SecurityException("Current authenticated Agent required");
         me.asu.aidev.authority.ActionPermissionContract.uuid(request);
-        return UUID.nameUUIDFromBytes((purpose+":"+agent.worker()+":"+request).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        return delegationKey(agent.worker(),request,purpose);
+    }
+    private static String delegationKey(String worker,String request,String purpose) {
+        return UUID.nameUUIDFromBytes((purpose+":"+worker+":"+request).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+    }
+
+    public String secretaryExecutionForWish(String actor,String wish) {
+        var keys=db.jdbc().query("""
+            SELECT p.worker_id,p.request_id FROM selected_goal_proposal p JOIN authority_owner o ON o.id=p.owner_id
+             WHERE p.goal_id=? AND o.actor=?
+            """,(rs,n)->AGENT_PROJECT_REQUEST+delegationKey(rs.getString(1),rs.getString(2),"agent-project"),wish,actor);
+        if(keys.isEmpty())return null;
+        return db.jdbc().queryForList("SELECT id FROM workflow_execution WHERE actor=? AND request_id=?",
+                String.class,actor,keys.getFirst()).stream().findFirst().orElse(null);
     }
     /** Authenticated machine port. A text task cannot expand workspace or command permissions. */
     @Transactional public Run delegate(AuthorityBoundary.Principal agent,String request,String instruction,String member,List<String> skills) {
+        return delegate(agent,request,instruction,member,skills,List.of());
+    }
+    @Transactional public Run delegate(AuthorityBoundary.Principal agent,String request,String instruction,String member,List<String> skills,List<Image> images) {
         String key=delegationKey(agent,request),actor=db.actor(agent.owner());
-        instruction=text(instruction,8000);skills=skills==null?List.of():List.copyOf(skills);
-        String digest=AuthorityRepository.hash(db.encode(Arrays.asList("delegated-task",instruction,member,skills)));
+        images=GoalImages.checked(images);
+        instruction=withImageDescription(instruction,images,8000);skills=skills==null?List.of():List.copyOf(skills);
+        var parts=new ArrayList<Object>(Arrays.asList("delegated-task",instruction,member,skills));
+        if(!images.isEmpty())parts.add(images);
+        String digest=AuthorityRepository.hash(db.encode(parts));
         var previous=replay(actor,key,digest);if(previous!=null)return previous;
         var spec=new Spec(instruction.substring(0,Math.min(80,instruction.length())),instruction,"task",List.of(
-            new Node("task","Task",Kind.TASK,instruction,null,Map.of(),member,member==null?Assignment.AUTO:Assignment.MEMBER,skills,false)),List.of(),List.of(),false,true);
+            new Node("task","Task",Kind.TASK,instruction,null,Map.of(),member,member==null?Assignment.AUTO:Assignment.MEMBER,skills,false)),List.of(),List.of(),false,true,images,Map.of());
         return start(key,digest,null,0,spec,"",null,agent);
     }
     @Transactional public Map<String,Object> delegation(AuthorityBoundary.Principal agent,String request) {
@@ -510,22 +581,38 @@ public class WorkflowRuns {
     }
     @Transactional public void delegateWish(AuthorityBoundary.Principal agent,String request,String instruction,
             me.asu.aidev.software.SecretaryWishWorkspace.ApprovedProject project) {
+        delegateWish(agent,request,instruction,project,List.of());
+    }
+    @Transactional public void delegateWish(AuthorityBoundary.Principal agent,String request,String instruction,
+            me.asu.aidev.software.SecretaryWishWorkspace.ApprovedProject project,List<Image> images) {
+        images=GoalImages.checked(images);
         String key=AGENT_PROJECT_REQUEST+delegationKey(agent,request,"agent-project");
         if(!agent.owner().equals(project.owner()))throw new SecurityException("Project authorization belongs to another owner.");
         boolean requiresSource=instruction.length()>8000;
         String task=requiresSource?"Read the frozen Confirmed wish reference. Complete its requested changes in this project and report the result.":text(instruction,8000);
         List<Material> materials=requiresSource?List.of(new Material("knowledge","Confirmed wish",instruction,null)):List.of();
-        String digest=AuthorityRepository.hash(db.encode(List.of("agent-project",project.project().id(),instruction)));
+        var parts=new ArrayList<Object>(List.of("agent-project",project.project().id(),instruction));
+        if(!images.isEmpty())parts.add(images);
+        String digest=AuthorityRepository.hash(db.encode(parts));
         if(replay(db.actor(agent.owner()),key,digest)!=null)return;
         var checks=project.commands().stream().map(GuardContract.Command::id).toList();
         var spec=new Spec(project.project().name(),task,"task",List.of(new Node("task","Task",Kind.TASK,task,
-            null,Map.of(),null,Assignment.AUTO,List.of(),true,checks,null)),materials,project.commands(),false,true);
+            null,Map.of(),null,Assignment.AUTO,List.of(),true,checks,null)),materials,project.commands(),false,true,images,Map.of());
         start(key,digest,null,0,spec,"",project.location(),agent,null,0,null,project);
     }
     @Transactional public Map<String,Object> wishDelegation(AuthorityBoundary.Principal agent,String request) {
         String key=AGENT_PROJECT_REQUEST+delegationKey(agent,request,"agent-project");
         var ids=db.jdbc().queryForList("SELECT id FROM workflow_execution WHERE actor=? AND request_id=?",String.class,db.actor(agent.owner()),key);
-        if(ids.isEmpty())return Map.of();
+        if(ids.isEmpty()) {
+            var runs=db.jdbc().queryForList("""
+                SELECT e.id,e.request_id FROM selected_goal_proposal p JOIN goal_manager_turn t ON t.goal_id=p.goal_id
+                  JOIN workflow_execution e ON e.id=t.execution_id JOIN authority_owner o ON o.id=p.owner_id AND o.actor=e.actor
+                 WHERE p.owner_id=? AND p.worker_id=? AND p.request_id=? ORDER BY t.source_revision DESC LIMIT 1
+                """,agent.owner(),agent.worker(),request);
+            if(runs.isEmpty())return Map.of();
+            key=(String)runs.getFirst().get("request_id");
+            ids=List.of((String)runs.getFirst().get("id"));
+        }
         var status=new LinkedHashMap<>(delegation(agent,request,key,true));
         if("RUNNING".equals(status.get("state"))) {
             var waiting=db.jdbc().queryForList("""
@@ -740,6 +827,23 @@ public class WorkflowRuns {
                     return sources(run.spec,team.forTask(task.id().value()),run.lessonIds);
                 }).orElse(List.of());
     }
+    public List<Image> images(WorkTask task) {
+        if(!task.requiredCapabilities().contains(GoalImages.CAPABILITY))return List.of();
+        return db.jdbc().queryForList("SELECT images_json FROM workflow_task_images WHERE task_id=?",String.class,task.id().value())
+                .stream().findFirst().map(json->List.of(db.decode(json,Image[].class))).orElse(List.of());
+    }
+    private static List<Image> contextImages(Run run) {
+        var selected=GoalImages.merge(run.spec.images(),run.answerImages);
+        for(var input:run.inputs)selected=GoalImages.merge(selected,input.images);
+        return selected;
+    }
+    private void checkContextImages(Run run,List<Image> added) {
+        if(added.isEmpty())return;
+        var updated=GoalImages.merge(contextImages(run),added);
+        var current=currentTask(run);
+        if(current!=null&&questionImages!=null)updated=GoalImages.merge(updated,questionImages.getObject().forTask(current));
+        for(var scoped:run.spec.nodeImages().values())GoalImages.merge(updated,scoped);
+    }
     private List<Material> sources(Spec spec,me.asu.aidev.worker.application.TeamMembers.Profile member,List<String> lessons) {
         var result=new ArrayList<>(spec.sources());result.addAll(team.materials(member,lessons));return checkedSources(result);
     }
@@ -838,18 +942,24 @@ public class WorkflowRuns {
         return List.copyOf(keys);
     }
     @Transactional public Run propose(String id,long version,String request,String key,String change) {
-        return proposeNodes(id,version,request,List.of(key),change,false);
+        return proposeNodes(id,version,request,List.of(key),change,false,List.of());
     }
     @Transactional public Run propose(String id,long version,String request,List<String> keys,String change) {
         if(keys!=null&&keys.size()==1)return propose(id,version,request,keys.getFirst(),change);
-        return proposeNodes(id,version,request,keys,change,true);
+        return proposeNodes(id,version,request,keys,change,true,List.of());
     }
-    private Run proposeNodes(String id,long version,String request,List<String> keys,String change,boolean batch) {
-        var run=load(id,true);request=text(request,64);change=text(change,2000);
+    @Transactional public Run propose(String id,long version,String request,List<String> keys,String change,List<Image> images) {
+        return proposeNodes(id,version,request,keys,change,keys==null||keys.size()!=1,images);
+    }
+    private Run proposeNodes(String id,long version,String request,List<String> keys,String change,boolean batch,List<Image> images) {
+        images=GoalImages.checked(images);
+        var run=load(id,true);request=text(request,64);change=withImageDescription(change,images,2000);
         keys=keys==null?List.of():List.copyOf(keys);
         if(keys.size()==1)keys=List.of(text(keys.getFirst(),32));
         else keys=keys.stream().map(key->text(key,32)).toList();
-        String digest=AuthorityRepository.hash(db.encode(List.of(!batch&&keys.size()==1?keys.getFirst():keys,change)));
+        var fields=new ArrayList<Object>(List.of(!batch&&keys.size()==1?keys.getFirst():keys,change));
+        if(!images.isEmpty())fields.add(images);
+        String digest=AuthorityRepository.hash(db.encode(fields));
         if(run.proposal!=null&&run.proposal.id().equals(request)) {
             if(!run.proposal.requestDigest().equals(digest))throw new IllegalStateException("Request identifier has different content");
             return run;
@@ -878,13 +988,19 @@ public class WorkflowRuns {
                     +"key, title, instruction, next, branches. Preserve the existing node kind: TASK uses next and empty branches; DECISION uses next=null and at least two branches; "
                     +"ASK uses either next and empty branches or next=null and options. Do not add nodes, tools, members, Skills, permissions or sources. "
                     +"Match the original node language. Do not claim the suggestion is approved. Requested change:\n"+change;
-        var helper=simple("amend-"+UUID.randomUUID(),instruction,null,null,Assignment.GENERAL,List.of(),List.of(new Material("knowledge","Workflow change basis",basis,null)));
+        var helper=amendmentHelper(instruction,basis,images);
         run.proposal=new Proposal(request,keys.getFirst(),helper.id,digest,run.version+1);
         event(run,"AMENDMENT_REQUESTED",helper.id);persist(run);return run;
     }
     @Transactional public Run proposeStructure(String id,long version,String request,String change) {
-        var run=load(id,true);request=text(request,64);change=text(change,2000);
-        String digest=AuthorityRepository.hash(db.encode(List.of("STRUCTURE",change)));
+        return proposeStructure(id,version,request,change,List.of());
+    }
+    @Transactional public Run proposeStructure(String id,long version,String request,String change,List<Image> images) {
+        images=GoalImages.checked(images);
+        var run=load(id,true);request=text(request,64);change=withImageDescription(change,images,2000);
+        var fields=new ArrayList<Object>(List.of("STRUCTURE",change));
+        if(!images.isEmpty())fields.add(images);
+        String digest=AuthorityRepository.hash(db.encode(fields));
         if(run.proposal!=null&&run.proposal.id().equals(request)) {
             if(!run.proposal.requestDigest().equals(digest))throw new IllegalStateException("Request identifier has different content");
             return run;
@@ -912,13 +1028,17 @@ public class WorkflowRuns {
                 +"The basis lists already-reserved Plan task-slot keys and the number of available task slots. Never reuse a reserved key for a new node. Each added TASK or DECISION consumes one available slot; added ASK and END nodes consume none. "
                 +"Keep at least one existing END node, use only valid unique keys, keep all routes within the returned list, keep the graph at 32 nodes or fewer, and connect every added node to the entry. "
                 +"Return nodes in the intended reading order for the diagram; next and branches define actual execution order. Match the workflow language. Requested change:\n"+change;
-        var helper=simple("amend-"+UUID.randomUUID(),instruction,null,null,Assignment.GENERAL,List.of(),List.of(new Material("knowledge","Workflow change basis",basis,null)));
+        var helper=amendmentHelper(instruction,basis,images);
         run.proposal=new Proposal(request,run.current,helper.id,digest,run.version+1);
         event(run,"AMENDMENT_REQUESTED",helper.id);persist(run);return run;
     }
+    private Run amendmentHelper(String instruction,String basis,List<Image> images) {
+        return simpleWithImages("amend-"+UUID.randomUUID(),instruction,null,null,Assignment.GENERAL,List.of(),
+                List.of(new Material("knowledge","Workflow change basis",basis,null)),false,List.of(),false,null,List.of(),null,List.of(),images);
+    }
     private Spec amended(Run run,List<Node> candidates) {
         var byKey=new HashMap<String,Node>();candidates.forEach(node->byKey.put(node.key(),node));
-        return new Spec(run.spec.title(),run.spec.goal(),run.spec.entry(),run.spec.nodes().stream().map(n->byKey.getOrDefault(n.key(),n)).toList(),run.spec.sources(),run.spec.commands(),run.spec.autonomousShell());
+        return withNodes(run.spec,run.spec.nodes().stream().map(n->byKey.getOrDefault(n.key(),n)).toList());
     }
     private ProposalView proposalView(Run run) {
         var p=run.proposal;if(p==null)return null;
@@ -1030,7 +1150,7 @@ public class WorkflowRuns {
             throw new IllegalArgumentException("Only unstarted nodes can be removed");
         if(run.spec.nodes().stream().noneMatch(node->node.kind()==Kind.END&&keys.contains(node.key())))
             throw new IllegalArgumentException("Keep at least one existing END node");
-        var candidate=new Spec(run.spec.title(),run.spec.goal(),run.spec.entry(),candidates,run.spec.sources(),run.spec.commands(),run.spec.autonomousShell());
+        var candidate=withNodes(run.spec,candidates);
         if(candidate.equals(run.spec))throw new IllegalArgumentException("The proposed graph has no changes");
         for(var node:candidates) {
             var before=original.get(node.key());
@@ -1093,7 +1213,7 @@ public class WorkflowRuns {
                 if(!run.planSourceDigest.equals(pinnedDigest))throw new SecurityException("The Plan source pin changed; reload before applying the workflow structure");
                 plans.getObject().appendWorkflowSteps(run.id,expectedPlanVersion.longValue(),newSlots,actor);
             }
-            run.spec=new Spec(run.spec.title(),run.spec.goal(),run.spec.entry(),view.candidateGraph().nodes(),run.spec.sources(),run.spec.commands(),run.spec.autonomousShell());
+            run.spec=withNodes(run.spec,view.candidateGraph().nodes());
             var added=view.changes().stream().filter(change->change.before()==null).map(change->change.candidate().key()).toList();
             var removed=view.changes().stream().filter(change->change.candidate()==null).map(change->change.before().key()).toList();
             var routes=view.changes().stream().filter(change->change.before()!=null&&change.candidate()!=null).map(change->Map.of(
@@ -1258,12 +1378,15 @@ public class WorkflowRuns {
             event(run,"GENERAL_ASSIGNED","No team members are configured. The task will use a general Worker.");
         }
         var executionCapabilities=new HashSet<String>();
+        var selectedImages=GoalImages.merge(contextImages(run),run.spec.nodeImages().getOrDefault(node.key(),List.of()));
+        if(!selectedImages.isEmpty())executionCapabilities.add(GoalImages.CAPABILITY);
         if(member!=null)executionCapabilities.addAll(member.settings().requiredCapabilities());
         if(selectedSkills.stream().anyMatch(SkillFiles::platformReference))executionCapabilities.add(SkillFiles.CATALOGUE_CAPABILITY);
         if(!references.isEmpty())executionCapabilities.add("task-materials-v1");
         if(selectedRuntime!=null)executionCapabilities.add(locations.executionStoreCapability());
         plans.getObject().createWorkflowExecution(plan,index,round,instruction,executionCapabilities,
                 run.completedTaskId==null?Set.of():Set.of(new TaskId(run.completedTaskId)));
+        if(!selectedImages.isEmpty())db.jdbc().update("INSERT INTO workflow_task_images(task_id,images_json) VALUES(?,?)",taskId.value(),db.encode(selectedImages));
         if(runtimeProfiles!=null)runtimeProfiles.bind(taskId.value(),selectedRuntime);
         if(!node.sharedTools().isEmpty())sharedToolAccess.bind(taskId.value(),node.sharedTools());
         if(member!=null)team.bind(run.id,node.key(),taskId.value(),member,node.requiredSkills());
@@ -1537,16 +1660,24 @@ public class WorkflowRuns {
         },task.id().value()).stream().findFirst().orElse(null);
     }
     @Transactional public Run control(String id,long version,String action,String answer) {
+        return control(id,version,action,answer,List.of());
+    }
+    @Transactional public Run control(String id,long version,String action,String answer,List<Image> images) {
         var run=load(id,true);
+        images=GoalImages.checked(images);
+        if(!images.isEmpty()&&!"answer".equals(action))throw new IllegalArgumentException("Only a workflow answer can contain images.");
         if(run.version!=version)throw new IllegalStateException("Execution changed; reload");
         if(finishedSimpleTask(run)&&archives!=null&&archives.getObject().archived(id))
             throw new IllegalStateException("Archived tasks cannot be changed");
         switch(action) {
             case "answer" -> {
                 if(!run.state.equals("WAITING_USER"))throw new IllegalStateException("No workflow question is waiting");
-                var node=node(run);answer=text(answer,8000);
+                var node=node(run);answer=withImageDescription(answer,images,8000);
                 if(!node.branches().isEmpty() && !node.branches().containsKey(answer))throw new IllegalArgumentException("Choose one of the declared options");
-                append(run,"User answer to "+node.title()+": "+answer);event(run,"ANSWER",answer);
+                checkContextImages(run,images);
+                run.answerImages=GoalImages.merge(run.answerImages,images);
+                append(run,"User answer to "+node.title()+": "+answer);
+                run.events.add(new Event(System.currentTimeMillis(),run.current,"ANSWER",answer,images.stream().map(Image::sha256).toList()));
                 run.current=node.branches().isEmpty()?node.next():node.branches().get(answer);run.state="RUNNING";continueRun(run);
             }
             case "pause" -> {
@@ -1617,28 +1748,57 @@ public class WorkflowRuns {
             throw new IllegalStateException("Underlying execution changed");
     }
     @Transactional public Run supplement(String id,String request,String content,String mode) {
-        boundary.lock();var run=load(id,true);request=text(request,80);content=text(content,4000);
+        return supplement(id,request,content,mode,List.of());
+    }
+    @Transactional public Run supplement(String id,String request,String content,String mode,List<Image> images) {
+        images=GoalImages.checked(images);
+        boundary.lock();var run=load(id,true);request=text(request,80);content=withImageDescription(content,images,4000);
         if(mode==null||!Set.of("CONTEXT","NEXT_TURN").contains(mode))throw new IllegalArgumentException("Unknown input mode");
         for(var prior:run.inputs)if(prior.id.equals(request)) {
-            if(!prior.text.equals(content)||!prior.mode.equals(mode))throw new IllegalStateException("Input request has different content");
+            if(!prior.text.equals(content)||!prior.mode.equals(mode)||!prior.images.equals(images))throw new IllegalStateException("Input request has different content");
             return run;
         }
         if(!Set.of("RUNNING","PAUSED","WAITING_USER","WAITING_MEMBER").contains(run.state))throw new IllegalStateException("This execution is not accepting new input");
         var task=currentTask(run);
+        checkContextImages(run,images);
+        if(task!=null&&!images.isEmpty()) {
+            tasks.lock(task.id());
+            task=tasks.find(task.id()).orElseThrow();
+        }
+        boolean replaceWaiting=task!=null&&!images.isEmpty()&&Set.of(TaskState.READY,TaskState.BLOCKED).contains(task.state());
+        String guardedAttempt=null;
         if(task!=null && Set.of(TaskState.RUNNING,TaskState.YIELDING,TaskState.CLAIMED).contains(task.state())) {
             var lease=tasks.findLease(task.id());
+            boolean guardedImages=!images.isEmpty()&&!run.state.equals("PAUSED")&&task.requiredCapabilities().contains(GuardContract.CAPABILITY);
+            if(!images.isEmpty()&&!guardedImages&&!run.state.equals("PAUSED")&&lease.flatMap(l->workers.find(l.workerId())).stream()
+                    .noneMatch(worker->worker.capabilities().contains(LIVE_IMAGES)))
+                throw new IllegalStateException("Pause this execution before adding pictures for the next employee.");
             String attempt=lease.flatMap(l->attempts.findAttemptId(l.token())).map(a->a.value()).orElse(null);
+            if(guardedImages)guardedAttempt=Objects.requireNonNull(attempt,"Current employee attempt required.");
             if(task.id().value().equals(run.sealedTaskId)&&Objects.equals(attempt,run.sealedAttemptId))
                 throw new IllegalStateException("The current step is finalizing; wait for the next step");
             var caps=db.jdbc().queryForList("SELECT capabilities_json FROM execution_run_session WHERE attempt_id=?",String.class,attempt);
-            if(!caps.isEmpty()&&!"REQUEST".equals(db.decode(caps.getFirst(),Map.class).get("supplementBoundary")))
+            if(!guardedImages&&!(run.state.equals("PAUSED")&&!images.isEmpty())&&!caps.isEmpty()&&!"REQUEST".equals(db.decode(caps.getFirst(),Map.class).get("supplementBoundary")))
                 throw new IllegalStateException("This runtime does not support live input; pause and retry with new context");
         }
         if(run.inputs.size()>=64)throw new IllegalStateException("This execution already has 64 supplemental inputs");
         int pending=run.inputs.stream().filter(i->Set.of("QUEUED","RESERVED").contains(i.state)).mapToInt(i->i.text.length()+40).sum();
         if(run.context.length()+pending+content.length()+40>64000)throw new IllegalStateException("Workflow context is full");
         var input=new Supplement();input.id=request;input.text=content;input.mode=mode;input.state="QUEUED";input.receivedAt=System.currentTimeMillis();
+        input.images=images;
+        if(guardedAttempt!=null) {
+            workbench.getObject().command(new me.asu.aidev.execution.config.WorkbenchContract.HumanCommand(
+                    request,"SEND",task.id().value(),guardedAttempt,task.instructionRevision(),"STEER",content,null,null,null,null,images));
+            input.taskId=task.id().value();input.attemptId=guardedAttempt;input.state="WORKBENCH";
+            append(run,"User supplement: "+content);
+        }
         run.inputs.add(input);event(run,"INPUT_RECEIVED",content);
+        if(replaceWaiting) {
+            if(!tasks.cancelInactive(task.id(),task.state(),Instant.now()))
+                throw new IllegalStateException("The employee task changed. Reload before sending pictures.");
+            run.taskId=null;
+            if(run.state.equals("RUNNING"))continueRun(run);
+        }
         if(task==null) {append(run,"User supplement: "+content);input.state="CONTEXT";event(run,"INPUT_CONTEXT",request);}
         persist(run);return run;
     }
@@ -1657,6 +1817,8 @@ public class WorkflowRuns {
                 if(taskId.equals(run.sealedTaskId)&&attempt.equals(run.sealedAttemptId))throw new IllegalStateException("The input window is sealed");
                 if(reserved.isEmpty()) {
                     for(var input:run.inputs)if(input.state.equals("QUEUED")&&reserved.size()<8) {
+                        if(!input.images.isEmpty()&&tasks.findLease(task.id()).flatMap(l->workers.find(l.workerId())).stream()
+                                .noneMatch(w->w.capabilities().contains(LIVE_IMAGES)))break;
                         input.state="RESERVED";input.attemptId=attempt;input.taskId=taskId;input.batchId=batch;reserved.add(input);
                     }
                     if(!reserved.isEmpty()){event(run,"INPUT_RESERVED",batch);persist(run);}
@@ -1677,7 +1839,9 @@ public class WorkflowRuns {
                 return Map.of("protocol","aiw.workflow.inputs.v1","state",state);
             }
             case "DRAIN" -> {
-                boolean pending=run.state.equals("RUNNING")&&run.inputs.stream().anyMatch(i->i.state.equals("QUEUED"));
+                var first=run.inputs.stream().filter(i->i.state.equals("QUEUED")).findFirst();
+                boolean pending=run.state.equals("RUNNING")&&first.isPresent()&&(first.get().images.isEmpty()||
+                        tasks.findLease(task.id()).flatMap(l->workers.find(l.workerId())).stream().anyMatch(w->w.capabilities().contains(LIVE_IMAGES)));
                 if(!pending){run.sealedTaskId=taskId;run.sealedAttemptId=attempt;persist(run);}
                 return Map.of("protocol","aiw.workflow.inputs.v1","hasPending",pending);
             }

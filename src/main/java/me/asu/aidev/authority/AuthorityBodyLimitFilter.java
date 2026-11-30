@@ -15,7 +15,9 @@ public class AuthorityBodyLimitFilter extends OncePerRequestFilter {
                 || path.matches("/api/r1/worker-protocol/v1/workers/[^/]+/configuration");
         if((!path.startsWith("/api/r1/authority/") && !machine) || !request.getMethod().equals("POST")) { chain.doFilter(request,response);return; }
         boolean repairResult=path.matches("/api/r1/worker-protocol/v1/tasks/[^/]+/price-repair/result");
-        int limit=repairResult?2_800_000:run?65536:machine?131072:32768;
+        boolean imageReply=path.matches("/api/r1/authority/(questions/reply|question-replies|permission-actions/prepare|discussions/[^/]+/replies|goal-proposals/[^/]+/answer|task-delegations)");
+        boolean workbenchImages=path.equals("/api/r1/authority/execution-configurations/candidates")&&"workbench".equals(request.getParameter("kind"));
+        int limit=imageReply||workbenchImages?800_000:repairResult?2_800_000:run?65536:machine?131072:32768;
         byte[] bytes=request.getInputStream().readNBytes(limit+1);
         if(bytes.length>limit) { response.sendError(413,"Platform action exceeds its body limit");return; }
         var wrapped=new HttpServletRequestWrapper(request) {

@@ -41,7 +41,15 @@ public class SecretaryWishWorkspace {
     }
     public ApprovedProject forOwner(Principal principal) {
         if(actor.isBlank()||location.isBlank()||!actor.equals(repo.actor(principal.owner())))return null;
-        String owner=principal.owner();
+        return resolve(principal.owner());
+    }
+
+    public ApprovedProject forOperator(String operator) {
+        if(actor.isBlank()||location.isBlank()||!actor.equals(operator))return null;
+        return resolve("console:"+operator);
+    }
+
+    private ApprovedProject resolve(String owner) {
         try {
             var directory=Path.of(location);
             if(!directory.isAbsolute())throw new IllegalStateException("Configured project directory must be absolute.");

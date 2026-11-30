@@ -2,6 +2,8 @@
   'use strict';
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
   const words = {
+    'See attached images.':['请查看所附图片。'],
+    'WORKBENCH':['已送往员工工作台，可在工作台查看回执'],
     'Acceptance criteria (optional)':['验收条件（可选）'], 'Required checks':['必需检查'],
     'Required checks need a compatible Python OpenAI Worker.':['必需检查需要兼容的 Python OpenAI Worker。'],
     'Only select commands that verify the result. Select fewer commands if each requires separate approval.':['只选择核验产物的命令。若每条都需要单独审批，可合并为一次检查。'],
@@ -320,6 +322,41 @@
     catch(_){throw Error(t('Commands must be a JSON array.'));}
   }
   const taskForm=$('[data-wf-task-form]');
+  const taskImages=window.aiwImageInput(taskForm.elements.instruction);
+  taskImages.bindPaste(taskForm.elements.acceptance);
+  const goalImages=window.aiwImageInput($('[data-wf-goal]'));
+  const startImages=window.aiwImageInput($('[data-wf-input]'));
+  const supplementField=$('[data-wf-supplement-form]').elements.text;
+  const amendmentField=$('[data-wf-amendment-form]').elements.change;
+  const answerField=$('[data-wf-answer-form]').elements.answer;
+  const supplementImages=window.aiwImageInput(supplementField);
+  const amendmentImages=window.aiwImageInput(amendmentField);
+  const answerImages=window.aiwImageInput(answerField,{after:$('[data-wf-answer-options]')});
+  for(const [field,picker] of [[taskForm.elements.instruction,taskImages],[supplementField,supplementImages],[amendmentField,amendmentImages],[answerField,answerImages]])
+    field.addEventListener('aiw:image-change',()=>{field.required=!picker.has();});
+  const stepImageEditors=new Map();
+  async function collectDefinitionImages() {
+    const images=await goalImages.images();
+    if(images.length) {
+      editing.spec.images=images;
+      if(!editing.spec.goal.trim())editing.spec.goal=t('See attached images.');
+    } else delete editing.spec.images;
+    const scoped={...editing.spec.nodeImages};
+    for(const key of Object.keys(scoped)) {
+      if(!editing.spec.nodes.some(node=>node.key===key&&['TASK','DECISION','ASK'].includes(node.kind)))delete scoped[key];
+    }
+    for(const [key,editor] of stepImageEditors) {
+      const node=editing.spec.nodes.find(n=>n.key===key);
+      const selected=await editor.picker.images();
+      if(!node||!['TASK','DECISION','ASK'].includes(node.kind)||!selected.length)delete scoped[key];
+      else {
+        scoped[key]=selected;
+        if(!node.instruction.trim())node.instruction=t('See attached images.');
+      }
+    }
+    if(Object.keys(scoped).length)editing.spec.nodeImages=scoped;
+    else delete editing.spec.nodeImages;
+  }
   function renderTaskFileOptions() {
     const fileTask=taskForm.elements.workspaceTools.checked;
     taskForm.elements.autonomousShell.disabled=!fileTask;
@@ -445,6 +482,9 @@
     {key:'end',title:t('Done'),kind:'END',instruction:'',next:null,branches:{}}]};}
   function showEditor(definition) {
     selectedRun=null;editing=structuredClone(definition || {id:null,version:0,spec:singleSpec()});
+    for(const editor of stepImageEditors.values())editor.picker.clear();
+    stepImageEditors.clear();
+    goalImages.restore(editing.spec.images||[]);startImages.clear();
     selectedNodeKey=editing.spec.nodes[0]?.key||null;
     editing.spec.sources ||= [];
     $('[data-wf-commands]').value=JSON.stringify(editing.spec.commands||[],null,2);
@@ -636,8 +676,18 @@
           field('Match',target(node.branches.match,v=>{node.branches.match=v;redraw();})),
           field('Otherwise',target(node.branches.otherwise,v=>{node.branches.otherwise=v;redraw();})));
       } else if(node.kind!=='END') {
-        const instruction=element('textarea');instruction.value=node.instruction;instruction.rows=3;instruction.maxLength=8000;instruction.oninput=()=>node.instruction=instruction.value;
-        section.append(field('Instruction',instruction));
+        let editor=stepImageEditors.get(node.key);
+        if(!editor) {
+          const host=element('div'),instruction=element('textarea');
+          instruction.rows=3;instruction.maxLength=8000;
+          host.append(field('Instruction',instruction));
+          const picker=window.aiwImageInput(instruction);
+          picker.restore(editing.spec.nodeImages?.[node.key]||[]);
+          editor={host,instruction,picker};stepImageEditors.set(node.key,editor);
+        }
+        editor.instruction.value=node.instruction;
+        editor.instruction.oninput=()=>node.instruction=editor.instruction.value;
+        section.append(editor.host);
         if(['TASK','DECISION'].includes(node.kind)){
           const profile=element('select');
           profileOptions(profile,node.runtimeProfile||'');
@@ -1082,6 +1132,7 @@
     $('[data-wf-run-state]').dataset.status=state;
     $('[data-wf-run-current]').textContent=t('Execution ID')+' · '+run.id;
     $('[data-wf-task-instruction]').textContent=run.spec.goal;
+    if(run.spec.images?.length)$('[data-wf-task-instruction]').append(window.aiwImageList(run.spec.images));
     for(const [field,value] of [['location',run.location],['acceptance',acceptance]]){
       $('[data-wf-task-'+field+']').textContent=value||'';
       $('[data-wf-task-'+field+'-label]').hidden=!value;
@@ -1118,6 +1169,11 @@
     if(onDesktop?.has(editor))onDesktop.close(editor);
     if(onDesktop?.has($('[data-wf-task]')))onDesktop.close($('[data-wf-task]'));
     if(id!==taskExecution)preparingGoal=null;
+    if(selectedRun!==id) {
+      supplementImages.clear();answerImages.clear();amendmentImages.clear();
+      supplementField.value=answerField.value=amendmentField.value='';
+      inputRequest=newRequest();amendmentRequest=newRequest();
+    }
     selectedRun=id;selectedRunStep=null;signature='';panel('run');
     await refreshRun();
     if(!onDesktop||selectedRun!==id||section.hidden)return;
@@ -1131,16 +1187,24 @@
       else if(pageMode==='workflows'&&route.has('execution'))location.assign('/ui/workflows');
     });
   }
+  function appendAnswerImages(host,run,event) {
+    if(!event.imageHashes?.length)return;
+    const images=(run.answerImages||[]).filter(image=>event.imageHashes.includes(image.sha256));
+    if(images.length)host.append(window.aiwImageList(images));
+  }
   function renderRunStep(run,key) {
     const host=$('[data-wf-run-node]'),node=run.spec.nodes.find(item=>item.key===key);
     if(!node)return;
     host.replaceChildren(element('h4',node.title),element('p',t(workflowKinds[node.kind]),'help'));
+    const images=[...(run.spec.images||[]),...(run.spec.nodeImages?.[key]||[])];
+    if(images.length)host.append(window.aiwImageList(images));
     const events=run.events.filter(event=>event.node===key);
     if(!events.length)host.append(element('p',t('No recorded activity for this step.'),'help'));
     for(const event of events) {
       const item=element('details',undefined,'wf-event');
       item.open=['RESULT','RULE_RESULT','QUESTION','FAILED'].includes(event.type);
       item.append(element('summary',new Date(event.time).toLocaleTimeString()+' · '+t(event.type)),element('pre',event.content));
+      appendAnswerImages(item,run,event);
       host.append(item);
     }
   }
@@ -1352,9 +1416,11 @@
     for(const input of run.inputs||[]) {
       const receipt=element('details',undefined,'wf-event');
       receipt.append(element('summary',new Date(input.receivedAt).toLocaleTimeString()+' · '+t(input.state)),element('pre',input.text));
+      if(input.images?.length)receipt.append(window.aiwImageList(input.images));
       inputReceipts.append(receipt);
     }
     const answer=$('[data-wf-answer]');answer.hidden=run.state!=='WAITING_USER';$('[data-wf-question]').textContent=node?.instruction||'';
+    if(!answer.hidden&&run.spec.nodeImages?.[node.key]?.length)$('[data-wf-question]').append(window.aiwImageList(run.spec.nodeImages[node.key]));
     const options=$('[data-wf-answer-options]');options.replaceChildren();
     if(!answer.hidden)Object.keys(node.branches).forEach(choice=>options.append(button(choice,()=>act(()=>control('answer',choice)))));
     $('[data-wf-answer-form]').hidden=!!Object.keys(node?.branches||{}).length;
@@ -1366,6 +1432,7 @@
     for(const event of run.events) {
       const section=element('details',undefined,'wf-event');section.open=pageMode!=='tasks'&&['RESULT','DRAFT_RESULT','FAILED','QUESTION','INTERRUPTED'].includes(event.type);
       section.append(element('summary',new Date(event.time).toLocaleTimeString()+' · '+(run.spec.nodes.find(n=>n.key===event.node)?.title||'')+' · '+t(event.type)),element('pre',['INTERRUPTED','WAITING_MEMBER','GENERAL_ASSIGNED'].includes(event.type)?t(event.content):event.content));timeline.append(section);
+      appendAnswerImages(section,run,event);
     }
     if(data.report&&!run.events.some(e=>e.type==='RESULT'&&e.content===data.report)){const section=element('details',undefined,'wf-event');section.append(element('summary',t('RESULT')),element('pre',data.report));timeline.append(section);}
     if(pageMode==='tasks')renderTaskSummary(data,state);
@@ -1385,7 +1452,10 @@
     if(action==='stop'&&!window.confirm(t('Stop this execution? Existing results will be retained.')))return;
     if(action==='retry'&&!window.confirm(t('Retry this step? Existing results will be retained; this starts another execution.')))return;
     if(action==='accept-result'&&!window.confirm(t('Use the recorded successful result and continue the workflow?')))return;
-    await api('/executions/'+encodeURIComponent(selectedRun)+'/control',{version:currentView.run.version,action,answer});signature='';await refreshRun();await library();
+    const images=action==='answer'?await answerImages.images():[];
+    await api('/executions/'+encodeURIComponent(selectedRun)+'/control',{version:currentView.run.version,action,answer,images});
+    if(action==='answer'){answerImages.clear();answerField.value='';}
+    signature='';await refreshRun();await library();
   }
   const recoveryDialog=$('[data-wf-recovery]'),effectForm=$('[data-wf-effect-form]'),stopForm=$('[data-wf-stop-form]');
   let recoveryCandidate=null;
@@ -1459,7 +1529,8 @@
       const form=new FormData(taskForm);
       const workspaceTools=form.has('workspaceTools');
       status(t('Creating task…'));
-      const run=await api('/tasks',{requestId:taskRequest,instruction:form.get('instruction'),acceptance:form.get('acceptance'),requiredCheckIds:form.getAll('requiredCheckIds'),location:form.get('location')||null,workspaceTools,autonomousShell:form.has('autonomousShell'),commands:workspaceTools?commands(taskForm.elements.commands):[],...assignment($('[data-wf-member]').value),runtimeProfile:form.get('runtimeProfile')||null,requiredSkills:taskSkills,sources:taskSources,sharedTools:taskSharedTools});
+      const run=await api('/tasks',{requestId:taskRequest,instruction:form.get('instruction'),images:await taskImages.images(),acceptance:form.get('acceptance'),requiredCheckIds:form.getAll('requiredCheckIds'),location:form.get('location')||null,workspaceTools,autonomousShell:form.has('autonomousShell'),commands:workspaceTools?commands(taskForm.elements.commands):[],...assignment($('[data-wf-member]').value),runtimeProfile:form.get('runtimeProfile')||null,requiredSkills:taskSkills,sources:taskSources,sharedTools:taskSharedTools});
+      taskImages.clear();
       taskRequest=newRequest();
       taskForm.elements.autonomousShell.checked=false;
       taskForm.elements.workspaceTools.checked=taskForm.elements.workspaceTools.defaultChecked;
@@ -1481,12 +1552,15 @@
   });
   $('[data-wf-save]').onclick=()=>act(async()=>{
     if(editing.spec.nodes.some(node=>node.runtimeProfileCandidates?.length===0))throw new Error(t('Select at least one candidate runtime profile.'));
-    editing.spec.title=$('[data-wf-title]').value;editing.spec.goal=$('[data-wf-goal]').value;editing.spec.commands=commands($('[data-wf-commands]'));editing.spec.autonomousShell=$('[data-wf-shell]').checked;editing=await api('/definitions',editing);savedSpec=JSON.stringify(editing.spec);startRequest=newRequest();await library();status(t('Workflow saved'));
+    editing.spec.title=$('[data-wf-title]').value;editing.spec.goal=$('[data-wf-goal]').value;editing.spec.commands=commands($('[data-wf-commands]'));editing.spec.autonomousShell=$('[data-wf-shell]').checked;
+    await collectDefinitionImages();editing=await api('/definitions',editing);savedSpec=JSON.stringify(editing.spec);startRequest=newRequest();renderNodes();await library();status(t('Workflow saved'));
   });
   $('[data-wf-start]').onclick=()=>act(async()=>{
     editing.spec.title=$('[data-wf-title]').value;editing.spec.goal=$('[data-wf-goal]').value;editing.spec.commands=commands($('[data-wf-commands]'));editing.spec.autonomousShell=$('[data-wf-shell]').checked;
+    await collectDefinitionImages();
     if(!editing.id||savedSpec!==JSON.stringify(editing.spec))throw new Error(t('Save changes before starting'));
-    const run=await api('/start',{requestId:startRequest,definitionId:editing.id,version:editing.version,input:$('[data-wf-input]').value,location:$('[data-wf-location]').value||null});
+    const run=await api('/start',{requestId:startRequest,definitionId:editing.id,version:editing.version,input:$('[data-wf-input]').value,images:await startImages.images(),location:$('[data-wf-location]').value||null});
+    startImages.clear();
     startRequest=newRequest();await library();await openRun(run.id);
   });
   $$('[data-wf-control]').forEach(b=>b.onclick=()=>act(()=>control(b.dataset.wfControl)));
@@ -1530,25 +1604,28 @@
   $('[data-wf-answer-form]').onsubmit=e=>{e.preventDefault();act(()=>control('answer',new FormData(e.target).get('answer')));};
   $('[data-wf-supplement-form]').onsubmit=e=>{e.preventDefault();act(async()=>{
     const form=new FormData(e.target);
-    await api('/executions/'+encodeURIComponent(selectedRun)+'/inputs',{requestId:inputRequest,text:form.get('text'),mode:form.get('mode')});
+    await api('/executions/'+encodeURIComponent(selectedRun)+'/inputs',{requestId:inputRequest,text:form.get('text'),mode:form.get('mode'),images:await supplementImages.images()});
+    supplementImages.clear();
     inputRequest=newRequest();e.target.reset();signature='';await refreshRun();status(t('Input received'));
   });};
   $('[data-wf-amendment-form]').onsubmit=e=>{e.preventDefault();act(async()=>{
     const form=new FormData(e.target);
-    const mode=form.get('proposalMode'),nodes=form.getAll('nodes'),request={version:currentView.run.version,requestId:amendmentRequest,mode,change:form.get('change')};
+    const mode=form.get('proposalMode'),nodes=form.getAll('nodes'),request={version:currentView.run.version,requestId:amendmentRequest,mode,change:form.get('change'),images:await amendmentImages.images()};
     if(mode==='CONTENT'){request.node=nodes[0];request.nodes=nodes;}
     await api('/executions/'+encodeURIComponent(selectedRun)+'/amendments',request);
+    amendmentImages.clear();
     signature='';await refreshRun();await library();
   });};
   $('[data-wf-amendment-mode]').onchange=()=>{amendmentRequest=newRequest();syncAmendmentMode();};
-  $('[data-wf-schedule-task]').onclick=()=>act(()=>{
-    const form=new FormData($('[data-wf-task-form]')),instruction=String(form.get('instruction')||'').trim();
+  $('[data-wf-schedule-task]').onclick=()=>act(async()=>{
+    const images=await taskImages.images();
+    const form=new FormData($('[data-wf-task-form]')),instruction=String(form.get('instruction')||'').trim()||(images.length?t('See attached images.'):'');
     if(!instruction)throw new Error('Schedule work must have an instruction');
     if(form.has('workspaceTools'))throw new Error('Schedules currently support text workflows only');
     if(String(form.get('location')||'').trim())throw new Error('Schedules use temporary locations; attach selected text sources');
     const acceptance=String(form.get('acceptance')||'').trim();
     arrange({title:instruction.slice(0,80),goal:instruction,entry:'task',simpleTask:true,nodes:[
-      {key:'task',title:'Task',kind:'TASK',instruction,acceptance:acceptance||null,next:null,branches:{},...assignment($('[data-wf-member]').value),runtimeProfile:form.get('runtimeProfile')||null,requiredSkills:taskSkills}],sources:taskSources,commands:[]});
+      {key:'task',title:'Task',kind:'TASK',instruction,acceptance:acceptance||null,next:null,branches:{},...assignment($('[data-wf-member]').value),runtimeProfile:form.get('runtimeProfile')||null,requiredSkills:taskSkills}],sources:taskSources,commands:[],images});
   });
   $('[data-wf-schedule-form]').onsubmit=e=>{e.preventDefault();act(async()=>{
     const form=new FormData(e.target);

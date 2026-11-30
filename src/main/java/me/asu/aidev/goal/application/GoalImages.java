@@ -9,6 +9,30 @@ public final class GoalImages {
     public static final int MAX_BYTES=512*1024;
     public record Image(String id,String mime,String sha256,String base64) {}
     private GoalImages() {}
+    public static List<Image> checked(List<Image> images) {
+        if(images==null||images.isEmpty())return List.of();
+        if(images.size()>4)throw new IllegalArgumentException("每次最多发送 4 张图片。");
+        int total=0;
+        var ids=new HashSet<String>();
+        for(var image:images) {
+            if(image==null||image.id()==null||!image.id().matches("[A-Za-z0-9_-]{1,128}")||!ids.add(image.id())
+                    ||image.base64()==null||image.base64().length()>4*((MAX_BYTES+2)/3))
+                throw new IllegalArgumentException("图片标识无效、重复或内容过大。");
+            byte[] bytes=Base64.getDecoder().decode(image.base64());
+            total+=bytes.length;
+            if(total>MAX_BYTES)throw new IllegalArgumentException("图片合计不能超过 512 KiB。");
+            String mime=mime(bytes);
+            if(mime==null||!mime.equals(image.mime())||!GoalAttachments.hash(bytes).equals(image.sha256()))
+                throw new IllegalArgumentException("图片格式或内容与提交的信息不符。");
+        }
+        return List.copyOf(images);
+    }
+    public static List<Image> merge(List<Image> first,List<Image> second) {
+        var unique=new LinkedHashMap<String,Image>();
+        for(var group:List.of(checked(first),checked(second)))
+            for(var image:group)unique.putIfAbsent(image.sha256(),image);
+        return checked(List.copyOf(unique.values()));
+    }
     public static String mime(byte[] bytes) {
         if(bytes.length>=24&&bytes[0]==(byte)137&&bytes[1]==80&&bytes[2]==78&&bytes[3]==71&&bytes[4]==13&&bytes[5]==10&&bytes[6]==26&&bytes[7]==10)return "image/png";
         if(bytes.length>=4&&bytes[0]==(byte)255&&bytes[1]==(byte)216&&bytes[2]==(byte)255)return "image/jpeg";

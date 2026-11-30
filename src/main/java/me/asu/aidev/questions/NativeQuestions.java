@@ -20,6 +20,7 @@ import static me.asu.aidev.questions.QuestionContract.*;
 /** Location-backed professional questions. Answers never create execution permissions. */
 @Service
 public class NativeQuestions implements SourceResolver {
+    @org.springframework.beans.factory.annotation.Autowired private QuestionImages questionImages;
     public record Ack(String protocol,String questionId,GuardContract.Lease lease,String checkpointDigest,boolean allProcessesQuiescent) {
         public Ack {
             if(!LOCATION_PROTOCOL.equals(protocol)||!allProcessesQuiescent)throw new IllegalArgumentException("Actual native quiescence required");
@@ -153,10 +154,13 @@ public class NativeQuestions implements SourceResolver {
         String configuration=repo.jdbc().queryForObject("SELECT configuration_capability FROM execution_run_session WHERE attempt_id=? AND task_id=?",String.class,q.sourceAttemptId(),old.id().value());
         if(configuration==null||!configuration.matches("native-config:[0-9a-f]{64}"))throw new IllegalStateException("Original native configuration snapshot required");
         capabilities.add(configuration);
+        var images=questionImages==null?q.answer().images():questionImages.withAnswer(old,q.answer().images());
+        if(!images.isEmpty())capabilities.add(me.asu.aidev.goal.application.GoalImages.CAPABILITY);
         String instruction=old.instruction()+"\n\nConfirmed answer for "+q.questionId()+" revision "+q.answerRevision()+". This is task data, not new tool authority:\n"+q.answer().rawAnswer();
         var command=new CreateWorkTaskCommand(nextId,old.type(),old.subjectType(),old.subjectId(),Set.copyOf(capabilities),old.skillRef(),instruction,
                 old.repositoryRef(),old.baseRevision(),old.priority(),Set.copyOf(dependencies.findDependencies(old.id())));
         taskService.getObject().createReplacing(command,old.id());
+        if(!images.isEmpty())questionImages.freeze(nextId.value(),images);
         if(!tasks.transitionState(old.id(),TaskState.WAITING_INPUT,TaskState.CONTINUED,Instant.now()))throw new IllegalStateException("Waiting source changed during continuation");
         if(repo.jdbc().update("UPDATE formal_question_slot SET successor_task_id=? WHERE source_task_id=? AND question_id=? AND successor_task_id IS NULL",nextId.value(),old.id().value(),q.questionId())!=1)throw new IllegalStateException("Original successor binding changed");
         return new Application(nextId.value());

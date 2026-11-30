@@ -431,7 +431,8 @@ class CodexAppServerRuntime:
             turn_policy = {"type": expected_type, "networkAccess": False}
             if sandbox == "workspace-write":
                 turn_policy.update(writableRoots=[request.workspace], excludeSlashTmp=True, excludeTmpdirEnvVar=True)
-            turn_params = {"threadId": thread_id, "input": [{"type": "text", "text": request.instruction}],
+            from model_images import codex_input, observed
+            turn_params = {"threadId": thread_id, "input": codex_input(getattr(request, "model_images", ()), request.instruction),
                 "serviceTierForTurn": "default", "cwd": request.workspace,
                 "approvalPolicy": "never", "sandboxPolicy": turn_policy}
             if request.reasoning_effort:
@@ -439,7 +440,7 @@ class CodexAppServerRuntime:
             from run_contract import observe_context
             observe_context(request, "codex-app-server", {
                 "instructions": params.get("baseInstructions"),
-                "messages": turn_params["input"],
+                "messages": observed(turn_params["input"]),
                 "tools": params.get("dynamicTools", []),
             }, request_scope="BACKEND_TURN")
             started_turn = session.rpc("turn/start", turn_params)

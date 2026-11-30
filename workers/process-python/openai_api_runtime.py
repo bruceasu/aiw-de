@@ -414,7 +414,7 @@ class _GuardedModel(Model):
                 raise YieldRequested("WORKER_YIELD_WAITING")
             if self.inputs is None:
                 from operator_inputs import OperatorInputs
-                self.inputs = OperatorInputs(self._request.broker)
+                self.inputs = OperatorInputs(self._request.broker, images_supported=self._request.credential_provider is None)
             input = self.inputs.project(_json_value(input))
             self.history.protected = self.inputs.protected_messages()
         else:
@@ -457,7 +457,7 @@ class _GuardedModel(Model):
         failure = None
         try:
             operation = self._begin(include_inputs=False, purpose="history-summary")
-            usage_ticket = self._usage_begin("history-summary")
+            usage_ticket = self._usage_begin("history-summary", input)
             settings = _model_preferences(self._request, self._config)
             settings.update(max_tokens=2048, tool_choice="none", parallel_tool_calls=False)
             response = await self._model.get_response(instructions, input,
@@ -559,7 +559,7 @@ class _GuardedModel(Model):
         raw = getattr(self._model, "last_usage", None)
         return raw if raw is not None else _field(response, "usage")
 
-    def _usage_begin(self, purpose="task"):
+    def _usage_begin(self, purpose="task", model_input=None):
         outbox = getattr(self._request, "usage_outbox", None)
         task = getattr(self._request, "usage_task", None)
         if task is None:
@@ -567,11 +567,18 @@ class _GuardedModel(Model):
         if outbox is None:
             self._request.attempt.evidence.record("model-usage-outbox", status="unknown", code="USAGE_OUTBOX_UNAVAILABLE")
             return None
+        has_images = bool(self._request.model_images)
+        if isinstance(model_input, list):
+            has_images = any(
+                isinstance(part, dict) and part.get("type") == "input_image"
+                for item in model_input if isinstance(item, dict) and isinstance(item.get("content"), list)
+                for part in item["content"]
+            )
         try:
             return outbox.begin(task, self._config.provider, self._request.model or self._config.model,
                 self._config.protocol, purpose, "CHATGPT" if self._request.credential_provider is not None else "API_KEY",
                 "unknown" if self._config.provider == "openai" else self._request.service_tier or "default",
-                pricing_scope(self._config.provider, self._config.base_url, self._request.model_images))
+                pricing_scope(self._config.provider, self._config.base_url, has_images))
         except (OSError, ValueError, RuntimeError):
             self._request.attempt.evidence.record("model-usage-outbox", status="unknown", code="USAGE_OUTBOX_WRITE_FAILED")
             return None
@@ -655,7 +662,7 @@ class _GuardedModel(Model):
             input = await self._prepare(system_instructions, input, tools, previous_response_id, conversation_id, tracing)
             self._count()
             operation = self._begin()
-            usage_ticket = self._usage_begin()
+            usage_ticket = self._usage_begin(model_input=input)
             response = await self._model.get_response(system_instructions, input, model_settings, tools, output_schema,
                                                       handoffs, tracing, previous_response_id=previous_response_id,
                                                       conversation_id=conversation_id, prompt=prompt)
@@ -691,7 +698,7 @@ class _GuardedModel(Model):
                 prepared = await self._prepare(instructions, input, declared_tools, previous_response_id, conversation_id, tracing)
                 self._count()
                 operation = self._begin()
-                usage_ticket = self._usage_begin()
+                usage_ticket = self._usage_begin(model_input=prepared)
                 async for event in self._model.stream_response(
                     instructions, prepared, settings, declared_tools, output_schema, handoffs, tracing,
                     previous_response_id=previous_response_id, conversation_id=conversation_id, prompt=prompt,

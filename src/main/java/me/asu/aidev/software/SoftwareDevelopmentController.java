@@ -13,7 +13,7 @@ public class SoftwareDevelopmentController {
     private final AuthorityRepository repo;private final GoalProposals goals;private final SoftwareDelivery delivery;
     private final SecretaryWishes secretaryWishes;
     public SoftwareDevelopmentController(AuthorityRepository repo,GoalProposals goals,SoftwareDelivery delivery,SecretaryWishes secretaryWishes){this.repo=repo;this.goals=goals;this.delivery=delivery;this.secretaryWishes=secretaryWishes;}
-    private <T> T read(String raw,Class<T> type){if(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>32768)throw new IllegalArgumentException("Selected envelope limit");return repo.decode(raw,type);}
+    private <T> T read(String raw,Class<T> type){if(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>(type==SecretaryWishes.Answer.class?800000:32768))throw new IllegalArgumentException("Selected envelope limit");return repo.decode(raw,type);}
     @PostMapping("/api/r1/authority/goal-proposals") @ResponseBody public Object propose(HttpServletRequest request,@RequestBody String raw) {
         var input=read(raw,GoalProposals.Proposal.class);
         if(input==null)throw new IllegalArgumentException("Wish proposal required.");

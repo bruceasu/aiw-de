@@ -12,12 +12,16 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Base64;
+import me.asu.aidev.goal.application.GoalAttachments;
+import me.asu.aidev.goal.application.GoalImages;
 
 /** Minimal Telegram Bot API client. Keeps Telegram-specific HTTP outside approval authority. */
 final class TelegramBotApiClient {
     private final HttpClient http;
     private final ObjectMapper json;
     private final String endpointPrefix;
+    private final String filePrefix;
 
     TelegramBotApiClient(String apiBase, String token) {
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
@@ -25,6 +29,7 @@ final class TelegramBotApiClient {
         String base = apiBase == null || apiBase.isBlank() ? "https://api.telegram.org" : apiBase.strip();
         while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
         this.endpointPrefix = base + "/bot" + token;
+        this.filePrefix = base + "/file/bot" + token + "/";
     }
 
     JsonNode getUpdates(long offset, int timeoutSeconds) throws IOException, InterruptedException {
@@ -37,6 +42,23 @@ final class TelegramBotApiClient {
                 .timeout(Duration.ofSeconds(Math.max(10, timeoutSeconds + 10L)))
                 .GET().build();
         return send(request, "getUpdates");
+    }
+
+    GoalImages.Image readImage(String fileId) throws IOException,InterruptedException {
+        var file=postForm("getFile",Map.of("file_id",fileId)).path("result");
+        String path=file.path("file_path").asText("");
+        if(!path.matches("(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\\.[a-zA-Z0-9]+")||file.path("file_size").asLong(0)>GoalImages.MAX_BYTES)
+            throw new IOException("Invalid Telegram image reference or size.");
+        var request=HttpRequest.newBuilder(URI.create(filePrefix+path)).timeout(Duration.ofSeconds(15)).GET().build();
+        var response=http.send(request,HttpResponse.BodyHandlers.ofInputStream());
+        try(var stream=response.body()){
+            if(response.statusCode()!=200)throw new IOException("Telegram image download failed.");
+            byte[] bytes=stream.readNBytes(GoalImages.MAX_BYTES+1);
+            String mime=GoalImages.mime(bytes);
+            if(bytes.length>GoalImages.MAX_BYTES||mime==null)throw new IOException("Unsupported Telegram image or size.");
+            String digest=GoalAttachments.hash(bytes);
+            return new GoalImages.Image(digest,mime,digest,Base64.getEncoder().encodeToString(bytes));
+        }
     }
 
     void sendApprovalMessage(String chatId, String text, String approvalId) throws IOException, InterruptedException {

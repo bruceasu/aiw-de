@@ -20,6 +20,7 @@ import static me.asu.aidev.workflow.graph.GraphStore.number;
 /** Pure database state machine. Never calls a model, process, command, Git or transport. */
 @Service
 public class GraphRunner {
+    @org.springframework.beans.factory.annotation.Autowired private QuestionImages questionImages;
     private final GraphStore store;private final GraphValidator validator;private final AuthorityRepository repo;private final AuthorityBoundary boundary;
     private final ExecutionGuard guard;private final ExecutionLedger ledger;private final AgentFactory factory;
     private final WorkTaskRepository tasks;private final ExecutionAttemptRepository attempts;private final ObjectProvider<FormalQuestions> questions;
@@ -154,6 +155,15 @@ public class GraphRunner {
         var preparation=factory.prepareAuthorized(intent,p.owner());e.preparationGeneration=preparation.generation();
         if(preparation.state()!=ConfigurationContract.State.READY){set(e,"PREPARATION_BLOCKED",preparation.errorCode()+":"+String.join(";",preparation.missing()));requestGaps(p);return;}
         e.taskId=preparation.taskId();repo.jdbc().update("INSERT INTO workflow_graph_task VALUES(?,?,?) ON CONFLICT(task_id) DO NOTHING",e.taskId,p.id(),e.id);
+        var images=new ArrayList<me.asu.aidev.goal.application.GoalImages.Image>();
+        for(var fact:e.inputs)if("ANSWER".equals(fact.kind())) {
+            var question=questions.getObject().get(p.runtime().execution(fact.executionId()).questionId);
+            if(!p.owner().equals(question.ownerId())||!p.id().equals(question.source().planId())
+                    ||!fact.digest().equals(AuthorityRepository.hash(repo.encode(question.answer()))))
+                throw new IllegalStateException("Graph answer source changed.");
+            images.addAll(question.answer().images());
+        }
+        if(!images.isEmpty())questionImages.freeze(e.taskId,images);
         set(e,"RUNNING",null);store.event(p.id(),key("task",e.id),e.id,"TASK_MATERIALIZED",Map.of("taskId",e.taskId,"intentId",intent.intentId(),"preparationGeneration",preparation.generation()));
     }
     public void retryPreparation(GraphStore.Plan p,Activation a,Node n,Execution e){prepare(p,a,n,e,true);}

@@ -89,6 +89,22 @@
     if(q.kind==='AUTHORIZATION'&&q.authorization){const a=q.authorization;host.append(readout([['申请维度',dimensions[a.dimension]||'不支持的维度'],['增加量',number(a.amount)],['累计上限',number(a.cumulativeCeiling)],...(a.loopId?[['循环',a.loopId]]:[])]));host.append(node('p','批准只针对这份具体申请，不授予其它动作权限。','help'));}
     else {paragraph(host,'必要上下文',q.context);paragraph(host,'回答要求',q.answerRequirements);}
     if(q.answer){paragraph(host,'已记录的原始回答',q.kind==='AUTHORIZATION'?({APPROVE:'批准此申请',REJECT:'拒绝此申请'})[q.answer.rawAnswer]||q.answer.rawAnswer:q.answer.rawAnswer);host.append(node('p',(q.answer.delegated?'秘书提交':'人类提交')+' · '+(({CONSOLE:'控制台',TELEGRAM:'Telegram 私聊',PERSONAL:'个人秘书'})[q.answer.channel]||q.answer.channel||'来源未记录')+' · '+q.answer.actor,'help'));}
+    if(q.answer?.images?.length){
+      const media=node('details',undefined,'question-disclosure');
+      media.append(node('summary','查看答复图片（'+q.answer.images.length+'）'));
+      let loading=false;
+      media.ontoggle=async()=>{
+        if(!media.open||loading)return;
+        loading=true;
+        try{
+          const result = await request('read?answerImages='+encodeURIComponent(q.questionId),{planId:q.source.planId});
+          media.append(window.aiwImageList(result.images));
+          media.ontoggle=null;
+        }catch(error){message(error.message,'error');}
+        finally{loading=false;}
+      };
+      host.append(media);
+    }
     if(q.blockedReason){const reasons={SOURCE_CHANGED:'问题的原始依据已变化，请核对来源。',WAITING_GRAPH_CONTROL_OR_PREREQUISITES:'回答已记录，正在等待图计划控制或前置条件。',WAITING_CONTROL_BUDGET_OR_QUIESCENCE:'回答已记录，正在等待人工控制、严格模式额度或实际停止确认。',CANCEL_REQUESTED:'计划已请求取消，此问题不再接收新回答。'};paragraph(host,'为什么还没有继续',reasons[q.blockedReason]||'当前仍有前置条件未满足，请核对任务与人工控制。');}
     if(q.successorTaskId)paragraph(host,'继续执行的任务',q.successorTaskId);
     const source=node('details',undefined,'question-disclosure');source.append(node('summary','查看问题来源与版本'),readout([['问题编号',q.questionId],['来源',q.source.kind==='WORKFLOW_GRAPH_EXECUTION'?'图计划执行':'计划任务'],['源任务',q.source.taskId||q.source.executionId||'计划范围申请'],['问题版本',number(q.requestVersion)],['回答版本',number(q.answerRevision)]]));host.append(source);
@@ -107,13 +123,24 @@
     if(!precise)host.append(node('p','版本或申请数值超出页面可精确处理范围，当前不可提交。','help'));
     const form=node('form'),fields=node('fieldset');fields.dataset.answerFields='true';fields.dataset.stale=String(stale||!precise);
     if(q.kind!=='AUTHORIZATION'){
+      if(!draft.editor){
+        draft.editor=node('div');
+        const label=node('label','填写原始回答','field'),textarea=node('textarea');
+        textarea.maxLength=8000;textarea.rows=5;textarea.value=draft.raw;textarea.placeholder='写下回答，或附上图片。';
+        textarea.oninput=()=>{draft.raw=textarea.value;};
+        label.append(textarea);draft.editor.append(label);draft.media=window.aiwImageInput(textarea);
+      }
+      const textarea=draft.editor.querySelector('textarea');
       if(q.options?.length){const choices=node('div',undefined,'question-actions');for(const option of q.options){const button=node('button',option,'btn ghost');button.type='button';button.addEventListener('click',()=>{draft.raw=option;textarea.value=option;textarea.focus();});choices.append(button);}fields.append(choices);}
-      const label=node('label','填写原始回答','field'),textarea=node('textarea');textarea.required=true;textarea.maxLength=8000;textarea.rows=5;textarea.value=draft.raw;textarea.placeholder='直接写你的决定、补充信息或具体要求。';textarea.addEventListener('input',()=>{draft.raw=textarea.value;});label.append(textarea);fields.append(label);
+      fields.append(draft.editor);
     }
     if(q.answer){const label=node('label','覆盖原因（必填）','field'),reason=node('textarea');reason.required=true;reason.maxLength=2000;reason.rows=2;reason.value=draft.reason;reason.addEventListener('input',()=>{draft.reason=reason.value;});label.append(reason);fields.append(label);}
-    const submit=raw=>{
+    const submit=async raw=>{
       if(!writable()||stale||!precise||!form.reportValidity())return;
+      if(q.kind!=='AUTHORIZATION'&&!raw.trim()&&!draft.media.has()){message('请输入回答或选择图片。','error');return;}
       const content={questionId:fixed.questionId,requestVersion:fixed.requestVersion,rawAnswer:raw,expectedAnswerRevision:fixed.answerRevision,overrideReason:q.answer?draft.reason:null};
+      if(draft.media?.has())try{content.images=await draft.media.images();}catch(error){message(error.message,'error');return;}
+      if(!writable()||!form.isConnected)return;
       const fingerprint=JSON.stringify(content);if(!draft.sent||draft.sent.fingerprint!==fingerprint)draft.sent={fingerprint,body:{...content,messageId:crypto.randomUUID()}};
       write('reply','reply',draft.sent.body,q.answer?'覆盖秘书回答':'提交此问题的回答');
     };
@@ -126,7 +153,7 @@
     if(!pending)return;
     pending.checked=['bind','unbind','send'].includes(pending.kind)?Boolean(telegram):true;
     let found;
-    if(pending.kind==='reply')found=data.questions.find(q=>q.questionId===pending.body.questionId&&q.answer?.messageId===pending.body.messageId&&q.answer.rawAnswer===pending.body.rawAnswer);
+    if(pending.kind==='reply')found=data.questions.find(q=>q.questionId===pending.body.questionId&&q.answer?.messageId===pending.body.messageId&&q.answer.rawAnswer===pending.body.rawAnswer&&JSON.stringify(q.answer.images?.map(i=>i.sha256)||[])===JSON.stringify(pending.body.images?.map(i=>i.sha256)||[]));
     if(pending.kind==='budget')found=data.questions.find(q=>q.authorization?.requestId===pending.body.authorization.requestId&&q.authorization.amount===pending.body.authorization.amount&&q.authorization.cumulativeCeiling===pending.body.authorization.cumulativeCeiling&&q.authorization.dimension===pending.body.authorization.dimension&&q.authorization.loopId===pending.body.authorization.loopId);
     if(found){pending=null;message('已查到原请求的正式记录。不会重新生成请求或重复提交。');}
   }
@@ -148,7 +175,7 @@
     busy=true;sync();
     try {
       const result=await request(op.route,op.body,true);pending=null;
-      if(op.kind==='reply'&&result.questionId){data.questions=data.questions.map(q=>q.questionId===result.questionId?result:q);drafts.delete(op.planId+':'+result.questionId);}
+      if(op.kind==='reply'&&result.questionId){data.questions=data.questions.map(q=>q.questionId===result.questionId?result:q);const key=op.planId+':'+result.questionId;drafts.get(key)?.media?.clear();drafts.delete(key);}
       message(op.label+'已记录。'+(op.kind==='control'?'停止和推进以实际任务状态为准。':''));
       try {await refresh();if(!ready)message(op.label+'已记录，但当前状态尚未确认，请刷新核对。','warn');}
       catch(_){message(op.label+'已记录，但后续刷新失败。请刷新核对，不要重复提交。','warn');}

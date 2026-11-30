@@ -74,24 +74,54 @@ public class TelegramQuestions {
             String[] pieces=data.split(":",-1);if(pieces.length!=4||!pieces[2].matches("[A-Za-z0-9_-]{32}")||!pieces[3].matches("[0-9]{1,2}")) return Map.of("kind","IGNORE");
             p.put("tokenDigest",AuthorityRepository.hash(pieces[2]));p.put("option",Integer.parseInt(pieces[3]));p.put("identity","callback:"+callback.path("id").asText(""));
         } else {
-            String reply=message.path("reply_to_message").path("message_id").asText("");String text=message.path("text").asText("");
-            if(reply.isEmpty()||text.isBlank()||text.length()>8000||repo.jdbc().queryForObject("SELECT COUNT(*) FROM question_telegram_outbox o JOIN question_telegram_binding b ON b.owner_id=o.owner_id WHERE b.chat_id=? AND b.user_id=? AND b.generation=o.binding_generation AND o.message_id=? AND o.state='DELIVERED'",Long.class,chat,user,reply)!=1) return Map.of("kind","IGNORE");
+            String reply=message.path("reply_to_message").path("message_id").asText("");
+            var photo=message.path("photo");
+            var file=message.path("document");
+            if(photo.isArray()&&!photo.isEmpty()){
+                // Telegram provides multiple photo sizes. Use the largest variant that fits this answer.
+                long pixels=-1;
+                for(var variant:photo){
+                    long area=variant.path("width").asLong()*variant.path("height").asLong();
+                    if(variant.path("file_size").asLong(0)<=me.asu.aidev.goal.application.GoalImages.MAX_BYTES&&area>pixels){
+                        pixels=area;file=variant;
+                    }
+                }
+                if(pixels<0)return Map.of("kind","IGNORE");
+            }
+            String text=message.path("text").asText(message.path("caption").asText(""));
+            if(!file.isMissingNode()){
+                String fileId=file.path("file_id").asText("");
+                if(message.has("media_group_id")||!fileId.matches("[A-Za-z0-9_-]{1,512}")
+                        ||file.path("file_size").asLong(0)>me.asu.aidev.goal.application.GoalImages.MAX_BYTES
+                        ||!photo.isArray()&&!Set.of("image/png","image/jpeg","image/gif","image/webp").contains(file.path("mime_type").asText("")))
+                    return Map.of("kind","IGNORE");
+                p.put("imageFile",fileId);
+            }
+            if(reply.isEmpty()||text.isBlank()&&!p.containsKey("imageFile")||text.length()>8000||repo.jdbc().queryForObject("SELECT COUNT(*) FROM question_telegram_outbox o JOIN question_telegram_binding b ON b.owner_id=o.owner_id WHERE b.chat_id=? AND b.user_id=? AND b.generation=o.binding_generation AND o.message_id=? AND o.state='DELIVERED'",Long.class,chat,user,reply)!=1) return Map.of("kind","IGNORE");
             p.put("replyTo",reply);p.put("text",text);p.put("identity","message:"+chat+":"+p.get("message"));
         }return p;
     }
-    @Transactional public void receive(long updateId,Map<String,Object> p) {
-        boundary.lock();String identity=String.valueOf(p.get("identity"));
-        if(repo.jdbc().queryForObject("SELECT COUNT(*) FROM question_telegram_inbox WHERE update_id=? OR identity_key=?",Long.class,updateId,identity)>0) return;
+    private Question correlated(Map<String,Object> p){
         var b=repo.jdbc().queryForMap("SELECT * FROM question_telegram_binding WHERE chat_id=? AND user_id=? AND enabled=TRUE",p.get("chat"),p.get("user"));
         String owner=String.valueOf(b.get("owner_id"));var rows=p.containsKey("tokenDigest")?
                 repo.jdbc().queryForList("SELECT * FROM question_telegram_outbox WHERE owner_id=? AND token_digest=? AND message_id=? AND state='DELIVERED'",owner,p.get("tokenDigest"),p.get("message")):
                 repo.jdbc().queryForList("SELECT * FROM question_telegram_outbox WHERE owner_id=? AND message_id=? AND state='DELIVERED'",owner,p.get("replyTo"));
         if(rows.size()!=1) throw new SecurityException("Unknown question correlation");var r=rows.getFirst();var q=questions.get(String.valueOf(r.get("question_id")));
         if(!current(r,b,q)) throw new SecurityException("Expired question or binding");
+        if(p.containsKey("imageFile")&&q.kind()!=Kind.PROFESSIONAL)throw new SecurityException("Only a professional question accepts images.");
+        return q;
+    }
+    public void checkImageSource(Map<String,Object> p){correlated(p);}
+    @Transactional public void receive(long updateId,Map<String,Object> p) {receive(updateId,p,List.of());}
+    @Transactional public void receive(long updateId,Map<String,Object> p,List<me.asu.aidev.goal.application.GoalImages.Image> images) {
+        boundary.lock();String identity=String.valueOf(p.get("identity"));
+        if(repo.jdbc().queryForObject("SELECT COUNT(*) FROM question_telegram_inbox WHERE update_id=? OR identity_key=?",Long.class,updateId,identity)>0) return;
+        var q=correlated(p);String owner=q.ownerId();var b=binding(owner);
+        if(p.containsKey("imageFile")!=!images.isEmpty())throw new IllegalArgumentException("Telegram image reply is incomplete.");
         String raw=p.containsKey("option")?q.options().get(((Number)p.get("option")).intValue()):String.valueOf(p.get("text"));
         if(q.kind()==Kind.AUTHORIZATION&&!p.containsKey("option")) throw new SecurityException("Authorization requires its exact scoped button");
         String previous=boundary.human();boundary.human(String.valueOf(b.get("actor")));
-        try {questions.human(owner,q.kind()==Kind.AUTHORIZATION?"A18_BUDGET":"A19_ANSWER");questions.answer(new Reply(q.questionId(),q.requestVersion(),raw,identity,null,null),owner,"telegram:user:"+p.get("user"),"TELEGRAM",false);}
+        try {questions.human(owner,q.kind()==Kind.AUTHORIZATION?"A18_BUDGET":"A19_ANSWER");questions.answer(new Reply(q.questionId(),q.requestVersion(),raw,identity,null,null,images),owner,"telegram:user:"+p.get("user"),"TELEGRAM",false);}
         finally {boundary.human(previous);}
         repo.jdbc().update("INSERT INTO question_telegram_inbox VALUES(?,?,?,'ACCEPTED')",updateId,identity,System.currentTimeMillis());
     }

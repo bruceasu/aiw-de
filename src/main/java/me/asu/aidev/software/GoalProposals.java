@@ -158,8 +158,8 @@ public class GoalProposals {
         var receipt=Map.of("requestId",input.requestId(),"state","RECORDED","ownerId",principal.owner(),"agentId",principal.worker(),
             "digest",digest,"platformInstanceId",boundary.instance(),"goalId",draft.id(),"path","/ui/goals?goal="+draft.id(),
             "attachments",projection.attachments());
-        repo.jdbc().update("INSERT INTO selected_goal_proposal(owner_id,request_id,worker_id,projection_json,digest,instance_id,generation,worker_boot,platform_boot,receipt_json) VALUES(?,?,?,?,?,?,?,?,?,?)",
-            principal.owner(),input.requestId(),principal.worker(),input.projectionJson(),digest,boundary.instance(),principal.generation(),boot,boundary.boot(),repo.encode(receipt));
+        repo.jdbc().update("INSERT INTO selected_goal_proposal(owner_id,request_id,worker_id,projection_json,digest,instance_id,generation,worker_boot,platform_boot,receipt_json,goal_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            principal.owner(),input.requestId(),principal.worker(),input.projectionJson(),digest,boundary.instance(),principal.generation(),boot,boundary.boot(),repo.encode(receipt),draft.id());
         clearUpload(key);
         return receipt;
     }

@@ -13,6 +13,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import me.asu.aidev.goal.application.GoalImages;
+import me.asu.aidev.goal.application.GoalImages.Image;
+import me.asu.aidev.questions.QuestionImages;
+import me.asu.aidev.work.domain.TaskId;
 import me.asu.aidev.output.domain.TaskOutputBundle;
 import me.asu.aidev.output.jdbc.JdbcTaskOutputRepository;
 import me.asu.aidev.work.domain.TaskState;
@@ -33,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** Source artifacts propose questions; only a separately confirmed manager answer is authority. */
 @Service
 public class WorkflowQuestionService {
+    @org.springframework.beans.factory.annotation.Autowired private QuestionImages questionImages;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.guard.TaskLineage lineage;
     private me.asu.aidev.authority.ManagedPlanAdmission managedPlans;
     @org.springframework.beans.factory.annotation.Autowired
@@ -117,9 +122,15 @@ public class WorkflowQuestionService {
     @Transactional
     public Answer answer(String id, long version, String key, String fileId, String sourceHash,
             String answer, boolean confirmed, String actor) {
+        return answer(id,version,key,fileId,sourceHash,answer,confirmed,actor,List.of());
+    }
+    @Transactional public Answer answer(String id, long version, String key, String fileId, String sourceHash,
+            String answer, boolean confirmed, String actor,List<Image> images) {
+        images=GoalImages.checked(images);
         if(managedPlans!=null) managedPlans.serializePlan(id);
         if (!confirmed) throw new IllegalArgumentException("Confirm this answer before saving.");
-        if (answer == null || answer.isBlank() || answer.length() > 2000 || answer.contains("[AIW_CONFIRMED_DECISIONS]") || answer.contains("[/AIW_CONFIRMED_DECISIONS]")) throw new IllegalArgumentException("Answer must contain 1 to 2000 characters.");
+        if(answer==null)answer="";
+        if (answer.isBlank()&&images.isEmpty() || answer.length() > 2000 || answer.contains("[AIW_CONFIRMED_DECISIONS]") || answer.contains("[/AIW_CONFIRMED_DECISIONS]")) throw new IllegalArgumentException("Enter an answer or attach an image.");
         if (actor == null || actor.isBlank() || actor.length() > 256) throw new IllegalArgumentException("Decision actor is required.");
         // Lock tasks in the same order as plan controls, then CAS the plan version.
         var current = tasks.findBySubject(WorkflowPlanService.SUBJECT, id).stream().sorted(Comparator.comparing(t -> t.id().value())).toList();
@@ -132,10 +143,11 @@ public class WorkflowQuestionService {
                 .orElseThrow(() -> new IllegalStateException("Question source changed. Refresh before answering."));
         var now = Instant.now();
         var decision = new Answer("QD-" + UUID.randomUUID(), id, key, question.source().taskId(), fileId,
-                sourceHash, question.id(), question.question(), answer.strip(), actor, version + 1, now);
+                sourceHash, question.id(), question.question(), answer.strip(), actor, version + 1, now,images);
         var revised = board.questions().stream().map(q -> q.key().equals(key)
                 ? new Question(q.key(), q.id(), q.question(), q.impact(), q.sourceState(), q.affects(), q.context(), q.source(), decision) : q).toList();
         renderContext(revised); // Refuse oversized authority instead of silently dropping answers from task input.
+        decisionImages(revised);
         if (!plans.transition(id, version, WorkflowPlan.State.CONFIRMED, WorkflowPlan.State.CONFIRMED,
                 actor, "Question decision: " + question.id(), now)) throw new IllegalStateException("Plan changed. Refresh before answering.");
         decisions.insert(decision);
@@ -152,14 +164,25 @@ public class WorkflowQuestionService {
     }
 
     /** Embed an immutable textual snapshot when a new task or instruction revision is created. */
-    public String withContext(String instruction, String planId) {
-        String context = renderContext(board(planId).questions());
+    public String withContext(String instruction,String planId) {
+        return withContext(instruction,planId,null);
+    }
+    public String withContext(String instruction, String planId,String taskId) {
+        var questions=board(planId).questions();
+        if(taskId!=null&&tasks.find(new TaskId(taskId)).map(t->t.state()==TaskState.FAILED).orElse(true))
+            questionImages.freeze(taskId,decisionImages(questions));
+        String context = renderContext(questions);
         int start = instruction.indexOf(START);
         if (start >= 0) {
             int end = instruction.indexOf(END, start);
             if (end >= 0) return instruction.substring(0, start) + context + instruction.substring(end + END.length());
         }
         return instruction + context;
+    }
+
+    private static List<Image> decisionImages(List<Question> questions) {
+        return GoalImages.checked(questions.stream().filter(q->q.decision()!=null)
+                .flatMap(q->q.decision().images().stream()).distinct().toList());
     }
 
     private String renderContext(List<Question> questions) {

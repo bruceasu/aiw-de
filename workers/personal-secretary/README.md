@@ -6,6 +6,12 @@
 
 ## 启动
 
+私人工作和聊天接受粘贴截图或选择图片文件。每次可选最多四张 PNG、JPEG、GIF 或 WebP，合计 512 KiB。选择工作 ID 后可查看该工作的图片和对话记录。图片保存在本地 SQLite，使用所配置的本机模型命令处理。平台操作从原权限中读取固定参数。
+
+模型命令从 stdin 读取 UTF-8。纯文字请求仍使用文字提示。带图请求使用 JSON 对象，字段为 `format`（固定值 `aiw.private-model.images.v1`）、`instruction` 及 `images`。每张图片含 `id`、`mime`、`sha256` 和原始内容的 `base64`。命令应将图片传入其视觉模型，并将文字答复写入 stdout。对话本次未附图时使用工作参考图。
+
+从仓库启动会读取共享的 `personal-secretary/secretary_images.py` 与 `src/main/resources/static/ui/image-input.js`。单独分发此目录时，将这两个文件分别放到 `runtime.py` 同目录和本目录的 `ui/` 下。
+
 需要 Python 3.11+，无第三方依赖。先配置平台 Web Console 登录认证，在 `/ui/authority` 绑定当前人类身份、登记独立随机凭证和精确目标读取范围。再启动个人进程建立禁用状态的进程会话，随后在平台确认最小能力及有效期并明确启用，最后在私人 UI 明确启用本地处理。普通 Worker 注册、共享 bearer 或 capability 不代表个人身份。
 
 在用户自己的终端配置 `AIW_PERSONAL_CREDENTIAL`。它不能出现在参数、URL、提示词、导出包或日志中。可选 `AIW_PERSONAL_MODEL_COMMAND` 是用户选择的模型程序 argv JSON 数组；程序从 stdin 读取私人上下文，将最多 16000 字符的答复写到 stdout。不会启用 shell，子进程不继承 `AIW_PERSONAL_*` 环境变量。未配置模型时仍能维护私人记录和手动提交固定能力，但不会伪称已调用模型。

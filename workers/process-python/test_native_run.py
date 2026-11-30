@@ -1,4 +1,5 @@
 import hashlib
+import base64
 from pathlib import Path
 import tempfile
 import unittest
@@ -11,6 +12,31 @@ from worker_runtime import attempt_scope, snapshot
 
 
 class NativeRunTest(unittest.TestCase):
+    def test_workflow_input_sends_selected_image_bytes_and_keeps_old_messages_text_only(self):
+        from workflow_inputs import WorkflowInputs
+        raw = b'GIF89a' + bytes(16)
+        image = {"id": "picture", "mime": "image/gif", "sha256": hashlib.sha256(raw).hexdigest(),
+                 "base64": base64.b64encode(raw).decode("ascii")}
+        for images in ([], [image]):
+            with self.subTest(pictures=len(images)):
+                client, attempt = Mock(), Mock()
+                def reserve(_path, body):
+                    item = {"state": "RESERVED", "batchId": body["batchId"], "taskId": "task", "attemptId": "attempt",
+                            "text": "Review", "mode": "NEXT_TURN"}
+                    if images:
+                        item["images"] = images
+                    return {"protocol": "aiw.workflow.inputs.v1", "messages": [item]}
+                client._post.side_effect = reserve
+                channel = WorkflowInputs(client, "/tasks/task", {"attemptId": "attempt"}, attempt)
+                content = channel.project([])[0]["content"]
+                if images:
+                    self.assertEqual(content[1]["type"], "input_image")
+                    self.assertEqual(base64.b64decode(content[1]["image_url"].split(",", 1)[1]), raw)
+                    self.assertNotIn(image["base64"], content[0]["text"])
+                else:
+                    self.assertIsInstance(content, str)
+                    self.assertIn("Review", content)
+
     def test_openai_native_configuration_changes_with_oauth_adapter(self):
         config = SimpleNamespace(runtime='openai-agents', process_role='worker', model='model',
                                  reasoning_effort='', sandbox='workspace-write', approval_mode='never',

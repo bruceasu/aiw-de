@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" th:content="${csrfToken}"><title>Wish Pool · AIW</title><link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css"><script src="/ui/appearance.js"></script><link rel="stylesheet" href="/ui/goals.css?v=wish-submit-1"></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" th:content="${csrfToken}"><title>Wish Pool · AIW</title><link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css"><script src="/ui/appearance.js"></script><link rel="stylesheet" href="/ui/goals.css?v=manager-chat-1"></head>
 <body><div class="app"><nav th:replace="~{ui/fragments :: nav('goals')}"></nav><main class="main">
 <header th:replace="~{ui/fragments :: topbar('Wish Pool','Describe what you want to achieve.')}"></header>
 <div class="content workflow-page" id="goal-workshop">
@@ -11,9 +11,16 @@
 <div class="table-wrap"><table aria-label="Wish Pool"><thead><tr><th scope="col">Wish name</th><th scope="col">Status</th><th scope="col">Version</th><th scope="col">Actions</th></tr></thead><tbody id="goal-list"></tbody></table></div></aside>
 <section id="goal-detail" hidden><div><button type="button" class="btn ghost" id="goal-back">Back to wish list</button></div><div class="card"><div class="section-title"><h2>Your wish</h2><span class="pill neutral" id="goal-revision"></span></div>
 <label class="field">Wish name<input id="goal-title" maxlength="160"></label><label class="field">What do you hope to make real?<textarea id="goal-body" rows="7" maxlength="16000"></textarea></label>
-<p class="help" id="goal-submit-help">The manager will read your description, suggest a next step, and ask for anything missing.</p>
-<div class="form-actions"><button class="btn primary" type="button" id="goal-manager-review" aria-describedby="goal-submit-help">Send to the manager</button><button class="btn ghost" id="goal-save">Save draft</button><button class="btn danger" id="goal-delete">Remove wish</button><button class="btn ghost" id="goal-restore">Restore wish</button><button class="btn ghost" id="goal-reload">Reload saved wish</button></div><p class="help" id="goal-manager-status" role="status"></p></div>
-<section class="card" id="goal-manager-result" hidden><h2>Manager’s proposed next step</h2><h3 id="goal-manager-kind"></h3><pre id="goal-manager-advice" class="mission-fulltext" data-i18n-skip></pre><p class="help">If the manager asks a question, add the answer to your description and send it again.</p></section>
+<div class="form-actions"><button class="btn ghost" id="goal-save">Save draft</button><button class="btn danger" id="goal-delete">Remove wish</button><button class="btn ghost" id="goal-restore">Restore wish</button><button class="btn ghost" id="goal-reload">Reload saved wish</button></div></div>
+<section class="card" id="goal-manager-chat"><h2>Conversation with the manager</h2>
+<div id="goal-manager-turns" class="goal-messages" role="log" aria-live="polite"></div>
+<div id="goal-manager-compose"><label class="field">Message to the manager<textarea id="goal-manager-message" rows="3" maxlength="4000"></textarea></label>
+<div id="goal-manager-files"></div>
+<label id="goal-project-choice" hidden><input type="checkbox" id="goal-project-enabled"> <span>Allow work in this project</span> · <span id="goal-project-name" data-i18n-skip></span></label>
+<p class="help" id="goal-project-error" hidden></p>
+<p class="help" id="goal-submit-help">The manager adds agreed details to your goal and assigns an employee when the wish is ready.</p>
+<button class="btn primary" type="button" id="goal-manager-review" aria-describedby="goal-submit-help">Send to the manager</button></div>
+<p class="help" id="goal-manager-status" role="status"></p></section>
 <details class="card" id="goal-manager-history"><summary>Manager advice history</summary>
   <p id="goal-manager-history-status" class="help" role="status"></p>
   <div id="goal-manager-history-items"></div>
@@ -30,8 +37,8 @@
     <header class="goal-discussion-bar plan-window-bar"><div><h2 id="goal-discussion-title">Requirements clarification</h2><p id="goal-discussion-subtitle" class="goal-discussion-subject" data-i18n-skip></p></div><div class="goal-discussion-controls plan-window-controls"><button type="button" id="goal-discussion-maximize" aria-label="Maximize wish discussion" title="Maximize wish discussion" aria-pressed="false"><svg class="goal-window-icon goal-window-icon--maximize" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3H3v4m0-4 5 5M13 3h4v4m0-4-5 5M7 17H3v-4m0 4 5-5m6 5h3v-4m0 4-5-5"/></svg><svg class="goal-window-icon goal-window-icon--restore" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3h10v10H7zM3 7v10h10"/></svg></button><button type="button" id="goal-discussion-close" aria-label="Close requirements discussion" title="Close requirements discussion"><svg class="goal-window-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button></div></header>
     <div class="goal-discussion-body">
       <section class="goal-discussion-chat"><div id="goal-messages" class="goal-messages" role="log" aria-live="polite"></div><label class="field">Your note<textarea id="goal-message" rows="3" maxlength="4000" placeholder="Write a little note about your wish…"></textarea></label><p class="help">The system handles discussion requests. You can send a note or choose an attachment for review. Images require a model with vision support. Limit 4 images and 512 KiB total.</p><div class="form-actions"><button class="btn primary" id="goal-send">Ask for clarification</button><button class="btn ghost" id="goal-replies">See new replies</button></div><p id="goal-discussion-status" class="callout" role="status" aria-live="polite"></p></section>
-      <aside class="goal-discussion-materials"><h3>Wish ingredients</h3><div class="form-actions"><input id="goal-query" aria-label="Find ingredients in project knowledge" placeholder="Find ingredients in project knowledge"><button class="btn ghost" id="goal-search">Search</button></div><div id="goal-sources"></div><label class="field">Add a note or picture (up to 10 MiB)<input type="file" id="goal-upload"></label><p class="help">Files stay on this device until you choose to share extracted text with a note. Conversion may miss details in pictures or scans.</p><div id="goal-attachments"></div></aside>
+      <aside class="goal-discussion-materials"><h3>Wish ingredients</h3><div class="form-actions"><input id="goal-query" aria-label="Find ingredients in project knowledge" placeholder="Find ingredients in project knowledge"><button class="btn ghost" id="goal-search">Search</button></div><div id="goal-sources"></div><label class="field">Add a note or picture (up to 10 MiB)<input type="file" id="goal-upload"></label><p class="help">Choose a saved image to send its original with your message. For other files, review the extracted text before sharing.</p><div id="goal-attachments"></div></aside>
     </div>
   </div>
 </dialog>
-</div></div></main></div><script src="/ui/console.js" defer></script><script src="/ui/goals.js?v=manager-history-2" defer></script></body></html>
+</div></div></main></div><script src="/ui/console.js" defer></script><script src="/ui/goals.js?v=manager-chat-1" defer></script></body></html>

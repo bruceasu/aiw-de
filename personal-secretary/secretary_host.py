@@ -139,12 +139,17 @@ class SecretaryHost:
         if self.runtime.platform_actions.wait(self.store.get("work", self.work["id"]), self.job, action, result):
             raise RunYield("platform")
 
+    def images(self):
+        from secretary_images import run_image_record
+        return run_image_record(self.store, self.work, self.job).get("images", [])
+
     def sdk(self, context):
         from secretary_sdk import run
         # SDK's on_invoke_tool calls this boundary; there is no outer JSON loop.
         while True:
             try:
-                return run(self.runtime.settings, SDK_INSTRUCTIONS, context, self.sdk_execute, self.runtime.runs, self.identity, self.after_tool, self.waiting_confirmation)
+                return run(self.runtime.settings, SDK_INSTRUCTIONS, context, self.sdk_execute, self.runtime.runs, self.identity, self.after_tool, self.waiting_confirmation,
+                    **({"images": images} if (images := self.images()) else {}))
             except (ConfirmationRequired, AuthorizationRequired) as error:
                 self.waiting_confirmation(error, self.last_action)
                 raise RunYield("confirmation" if isinstance(error, ConfirmationRequired) else "authorization") from None

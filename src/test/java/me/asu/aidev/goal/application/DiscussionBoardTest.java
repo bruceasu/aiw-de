@@ -6,17 +6,87 @@ import java.util.UUID;
 import me.asu.aidev.authority.AuthorityBoundary;
 import me.asu.aidev.authority.AuthorityRepository;
 import me.asu.aidev.execution.config.ManagerProfileSelection.Assessment;
+import me.asu.aidev.execution.config.ManagerProfileSelection;
+import me.asu.aidev.goal.domain.GoalData.Content;
 import me.asu.aidev.goal.jdbc.GoalRepository;
+import me.asu.aidev.software.SecretaryWishWorkspace;
+import me.asu.aidev.workflow.application.WorkflowRuns;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class DiscussionBoardTest {
     @TempDir Path temp;
+
+    @Test void managerChatSavesAgreementAsksThenAssignsOnlyOnce() {
+        var source=new DriverManagerDataSource("jdbc:sqlite:"+temp.resolve("chat.db"));
+        var jdbc=new JdbcTemplate(source);
+        jdbc.execute("CREATE TABLE goal_draft(id TEXT PRIMARY KEY,actor TEXT,title TEXT,revision BIGINT,epoch BIGINT,deleted BOOLEAN,payload TEXT,updated_at BIGINT)");
+        jdbc.execute("CREATE TABLE authority_owner(id TEXT PRIMARY KEY,actor TEXT)");
+        jdbc.execute("CREATE TABLE selected_goal_proposal(owner_id TEXT,receipt_json TEXT)");
+        jdbc.execute("CREATE TABLE goal_attachment(id TEXT PRIMARY KEY,goal_id TEXT,filename TEXT,content_base64 TEXT,sha256 TEXT,status TEXT,extracted TEXT,detail TEXT)");
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V6__discussion_board.sql"),
+                new ClassPathResource("db/migration/V7__discussion_clarifications.sql"),
+                new ClassPathResource("db/migration/V8__goal_manager_advice_history.sql"),
+                new ClassPathResource("db/migration/V10__wish_conversation.sql"),
+                new ClassPathResource("db/migration/V11__wish_message_images.sql"),
+                new ClassPathResource("db/migration/V12__discussion_and_decision_images.sql")).execute(source);
+        var goals=new GoalRepository(jdbc);
+        var boundary=mock(AuthorityBoundary.class);
+        var board=new DiscussionBoard(new AuthorityRepository(jdbc),boundary);
+        var manager=mock(ManagerProfileSelection.class);
+        var workflows=mock(WorkflowRuns.class);
+        var chat=new GoalManagerChat(goals,board,new GoalManagerAdvice(goals,board),manager,
+                mock(SecretaryWishWorkspace.class),workflows,new TransactionTemplate(new DataSourceTransactionManager(source)),boundary,new GoalAttachments(goals));
+        var draft=goals.create("alice");
+        draft=goals.save(draft,"Report",new Content("Write a report","","openai",java.util.List.of(),java.util.List.of()),false,false);
+        String id=draft.id();
+        String goal="Write a monthly report for the finance team";
+        when(manager.discussWish(eq("alice"),eq(id),eq("en"),anyMap())).thenReturn(
+                new Assessment("ask","NEEDS_CLARIFICATION","Who is the audience?","Write a monthly report"),
+                new Assessment("ready","TASK","Prepare the report",goal));
+        var first=chat.send(id,"alice",new GoalManagerChat.Send(draft.revision(),"Make it monthly","en",null));
+        assertThat(first.executionId()).isNull();
+        var clarified=goals.get(id,"alice");
+        assertThat(clarified.content().body()).isEqualTo("Write a monthly report");
+        assertThat(board.wishQuestion(clarified).question()).isEqualTo(first.reply());
+        byte[] jpeg={(byte)0xff,(byte)0xd8,(byte)0xff,(byte)0xe0};
+        var hash=GoalAttachments.hash(jpeg);
+        var image=new GoalImages.Image(hash,"image/jpeg",hash,java.util.Base64.getEncoder().encodeToString(jpeg));
+        var images=java.util.List.of(image);
+        when(manager.discussWish(eq("alice"),eq(id),eq("en"),anyMap(),eq(images)))
+                .thenReturn(new Assessment("ready","TASK","Prepare the report",goal));
+        var reply=new GoalManagerChat.Send(clarified.revision(),"The finance team","en",null,java.util.List.of(),images);
+        var run=new WorkflowRuns.Run();
+        run.id="employee-run";
+        when(workflows.simpleWithImages(eq("ready"),contains(goal),isNull(),isNull(),eq(WorkflowRuns.Assignment.AUTO),
+                anyList(),anyList(),eq(false),anyList(),eq(false),isNull(),anyList(),isNull(),anyList(),eq(images)))
+                .thenThrow(new IllegalStateException("Dispatch unavailable")).thenReturn(run);
+        assertThatThrownBy(()->chat.send(id,"alice",reply)).hasMessage("Dispatch unavailable");
+        assertThat(goals.get(id,"alice").revision()).isEqualTo(clarified.revision());
+        assertThat(board.wishQuestion(clarified).answer()).isNull();
+        var assigned=chat.send(id,"alice",reply);
+        assertThat(assigned.executionId()).isEqualTo(run.id);
+        assertThat(assigned.imageIds()).hasSize(1);
+        assertThat(new GoalAttachments(goals).bytes(id,assigned.imageIds().getFirst(),"alice")).containsExactly(jpeg);
+        assertThat(chat.send(id,"alice",reply)).isEqualTo(assigned);
+        var saved=goals.get(id,"alice");
+        assertThat(saved.content().body()).isEqualTo(goal);
+        assertThat(board.wishQuestion(clarified).answer()).isEqualTo(reply.message());
+        assertThat(chat.read(saved).turns()).containsExactly(first,assigned);
+        assertThatThrownBy(()->chat.send(id,"bob",reply)).isInstanceOf(SecurityException.class);
+        assertThatThrownBy(()->chat.send(id,"alice",new GoalManagerChat.Send(saved.revision(),"Again","en",null)))
+                .isInstanceOf(IllegalStateException.class);
+        verify(manager,times(1)).discussWish(eq("alice"),eq(id),eq("en"),anyMap());
+        verify(manager,times(2)).discussWish(eq("alice"),eq(id),eq("en"),anyMap(),eq(images));
+    }
 
     @Test void wishAdviceHistoryBackfillsDiscussionPostsAndPersistsAcrossWishRevisions() {
         var source=new DriverManagerDataSource("jdbc:sqlite:"+temp.resolve("history.db"));
@@ -30,15 +100,16 @@ class DiscussionBoardTest {
                     actor TEXT,event TEXT,detail TEXT,created_ms BIGINT)
                 """);
         new ResourceDatabasePopulator(new ClassPathResource("db/migration/V6__discussion_board.sql"),
-                new ClassPathResource("db/migration/V7__discussion_clarifications.sql")).execute(source);
+                new ClassPathResource("db/migration/V7__discussion_clarifications.sql"),
+                new ClassPathResource("db/migration/V12__discussion_and_decision_images.sql")).execute(source);
         var goals=new GoalRepository(jdbc);
         var repository=new AuthorityRepository(jdbc);
         var board=new DiscussionBoard(repository,new AuthorityBoundary(repository));
         var wish=goals.create("web:alice");
         var topic=board.create(wish.actor(),"Refunds","Clarify the refund policy");
         jdbc.update("UPDATE discussion_thread SET wish_id=? WHERE id=?",wish.id(),topic.id());
-        jdbc.update("INSERT INTO discussion_post VALUES(?, 'manager-12','MANAGER','Which orders qualify?',10)",topic.id());
-        jdbc.update("INSERT INTO discussion_post VALUES(?, 'manager-13-0123456789abcdef','MANAGER','What is the deadline?',20)",topic.id());
+        jdbc.update("INSERT INTO discussion_post(thread_id,id,author_role,body,created_ms) VALUES(?, 'manager-12','MANAGER','Which orders qualify?',10)",topic.id());
+        jdbc.update("INSERT INTO discussion_post(thread_id,id,author_role,body,created_ms) VALUES(?, 'manager-13-0123456789abcdef','MANAGER','What is the deadline?',20)",topic.id());
         new ResourceDatabasePopulator(new ClassPathResource("db/migration/V8__goal_manager_advice_history.sql")).execute(source);
 
         var history=new GoalManagerAdvice(goals,board);
@@ -66,7 +137,8 @@ class DiscussionBoardTest {
     @Test void secretaryReadsOwnerTopicsAndCanAnswerOnlyAnActiveClarificationDelegation() {
         var source=new DriverManagerDataSource("jdbc:sqlite:"+temp.resolve("discussion.db"));
         new ResourceDatabasePopulator(new ClassPathResource("db/migration/V6__discussion_board.sql"),
-                new ClassPathResource("db/migration/V7__discussion_clarifications.sql")).execute(source);
+                new ClassPathResource("db/migration/V7__discussion_clarifications.sql"),
+                new ClassPathResource("db/migration/V12__discussion_and_decision_images.sql")).execute(source);
         var jdbc=new JdbcTemplate(source);
         jdbc.execute("CREATE TABLE authority_owner(id TEXT,actor TEXT)");
         jdbc.execute("CREATE TABLE authority_identity(owner_id TEXT,worker_id TEXT,identity_kind TEXT,approval_state TEXT,enabled_boot TEXT)");
@@ -87,7 +159,7 @@ class DiscussionBoardTest {
         assertThatThrownBy(()->board.secretaryDetail(outsider,topic.id())).isInstanceOf(NoSuchElementException.class);
         assertThatThrownBy(()->board.delegate("web:alice",topic.id(),"manager-2")).isInstanceOf(IllegalStateException.class);
         jdbc.update("UPDATE discussion_thread SET wish_id='wish' WHERE id=?",topic.id());
-        jdbc.update("INSERT INTO discussion_post VALUES(?, 'manager-2','MANAGER','What is the refund period?',?)",
+        jdbc.update("INSERT INTO discussion_post(thread_id,id,author_role,body,created_ms) VALUES(?, 'manager-2','MANAGER','What is the refund period?',?)",
                 topic.id(),System.currentTimeMillis());
         jdbc.update("INSERT INTO discussion_clarification(thread_id,question_id) VALUES(?,'manager-2')",topic.id());
         board.delegate("web:alice",topic.id(),"manager-2");
@@ -101,12 +173,21 @@ class DiscussionBoardTest {
         var request=UUID.randomUUID();
         assertThatThrownBy(()->board.secretaryReply(secretary,topic.id(),withdrawn,request,"Stale answer"))
                 .isInstanceOf(NoSuchElementException.class);
-        board.secretaryReply(secretary,topic.id(),delegation,request,"Thirty days");
-        board.secretaryReply(secretary,topic.id(),delegation,request,"Thirty days");
+        String png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=";
+        var images=java.util.List.of(new GoalImages.Image("policy","image/png",
+                GoalAttachments.hash(java.util.Base64.getDecoder().decode(png)),png));
+        board.secretaryReply(secretary,topic.id(),delegation,request,"Thirty days",images);
+        board.secretaryReply(secretary,topic.id(),delegation,request,"Thirty days",images);
+        assertThatThrownBy(()->board.secretaryReply(secretary,topic.id(),delegation,request,"Thirty days"))
+                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(()->board.secretaryReply(secretary,topic.id(),delegation,request,"Sixty days"))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(board.detail("web:alice",topic.id()).posts()).extracting(DiscussionBoard.Post::role)
                 .containsExactlyInAnyOrder("USER","MANAGER","SECRETARY");
+        var post=board.detail("web:alice",topic.id()).posts().stream().filter(p->p.role().equals("SECRETARY")).findFirst().orElseThrow();
+        assertThat(post.imageCount()).isOne();
+        assertThat(board.secretaryPostImages(secretary,topic.id(),post.id())).isEqualTo(images);
+        assertThatThrownBy(()->board.secretaryPostImages(outsider,topic.id(),post.id())).isInstanceOf(NoSuchElementException.class);
         assertThat(board.answers("web:alice","wish")).contains("What is the refund period?","Thirty days");
         assertThat(board.secretaryTopics(secretary)).isEmpty();
         board.close("web:alice",topic.id());

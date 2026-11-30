@@ -8,6 +8,9 @@
   const csrf = document.querySelector('meta[name="csrf-token"]').content;
   const t = value => window.aiwI18n?.t(value) || value;
   const status = (root, value) => root.querySelector('[role=status]').textContent = t(value);
+  const createImages=window.aiwImageInput(create.elements.body),replyImages=window.aiwImageInput(reply.elements.body);
+  create.onreset=()=>createImages.clear();
+  reply.onreset=()=>replyImages.clear();
   let page = 0, selected = null, selectedTitle = '', clarification = null, listRequest = 0, currentRequest = 0;
   const idle = () => ![reply.querySelector('[type=submit]'),delegate,withdraw,remove,close].some(button => button.disabled);
   async function api(path = '', body, method = body === undefined ? 'GET' : 'POST') {
@@ -83,6 +86,21 @@
       body.dataset.i18nSkip = '';
       body.textContent = post.body;
       article.append(heading,body);
+      if(post.imageCount){
+        const media=document.createElement('details'),caption=document.createElement('summary');
+        caption.textContent=t('Attached images')+' ('+post.imageCount+')';media.append(caption);
+        let loading=false;
+        media.ontoggle=async()=>{
+          if(!media.open||loading)return;
+          loading=true;
+          try{
+            const {images}=await api('/'+encodeURIComponent(topic.id)+'?postImages='+encodeURIComponent(post.id));
+            media.append(window.aiwImageList(images));media.ontoggle=null;
+          }catch(error){status(detail,error.message);}
+          finally{loading=false;}
+        };
+        article.append(media);
+      }
       items.append(article);
     }
     reply.hidden = topic.closed;
@@ -111,7 +129,7 @@
     const button = event.submitter;
     button.disabled = true;
     try {
-      const topic = await api('',{title:create.elements.title.value,body:create.elements.body.value});
+      const topic = await api('',{title:create.elements.title.value,body:create.elements.body.value,images:await createImages.images()});
       window.aiwDesktopWindow.close(create);
       await open(topic.id);
       await runList(() => load(0));
@@ -125,9 +143,11 @@
     button.disabled = true;
     try {
       const pending=clarification&&!clarification.answerId;
+      const questionId=clarification?.questionId;
       const body=reply.elements.body.value;
-      await api('/' + encodeURIComponent(id) + (pending?'/answer':'/reply'),
-        pending?{questionId:clarification.questionId,body}:{body});
+      const input={body,images:await replyImages.images()};
+      if(pending)input.questionId=questionId;
+      await api('/' + encodeURIComponent(id) + (pending?'/answer':'/reply'),input);
       reply.reset();
       await open(id);
       await runList(() => load());

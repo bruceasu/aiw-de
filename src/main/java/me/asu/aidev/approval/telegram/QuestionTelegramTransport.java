@@ -44,9 +44,15 @@ public class QuestionTelegramTransport implements SmartLifecycle {
             String outcome="APPLIED";long id=((Number)r.get("update_id")).longValue();
             try {
                 @SuppressWarnings("unchecked") var p=(Map<String,Object>)repo.decode(String.valueOf(r.get("payload_json")),Map.class);
-                if("QUESTION".equals(p.get("kind"))) questions.receive(id,p);
+                if("QUESTION".equals(p.get("kind"))) {
+                    if(p.get("imageFile") instanceof String file) {
+                        questions.checkImageSource(p);
+                        questions.receive(id,p,List.of(client.readImage(file)));
+                    } else questions.receive(id,p);
+                }
                 else if("LEGACY".equals(p.get("kind"))) {var adapter=legacy.getIfAvailable();if(adapter!=null) adapter.handleRecordedCallback(repo.encode(p.get("callback")));}
-            }catch(RuntimeException error) {outcome="REJECTED";}
+            }catch(InterruptedException interrupted){Thread.currentThread().interrupt();return;}
+            catch(java.io.IOException|RuntimeException error) {outcome="REJECTED";}
             repo.jdbc().update("UPDATE question_telegram_update SET state=? WHERE bot_id=? AND update_id=? AND state='READY'",outcome,bot,id);
         }
         for(String id:repo.jdbc().queryForList("SELECT id FROM question_telegram_outbox WHERE state='READY' ORDER BY expires_ms LIMIT 16",String.class)) {

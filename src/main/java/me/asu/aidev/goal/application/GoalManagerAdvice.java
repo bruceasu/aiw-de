@@ -42,6 +42,21 @@ public class GoalManagerAdvice {
             goal,revision).stream().findFirst().orElse(null);
     }
 
+    public void saveImageIds(String advice,List<String> ids) {
+        if(!ids.isEmpty())repo.jdbc().update("UPDATE goal_manager_advice SET image_ids=? WHERE id=?",repo.encode(ids),advice);
+    }
+
+    public List<String> imageIds(Entry entry) {
+        return List.of(repo.decode(repo.jdbc().queryForObject("SELECT image_ids FROM goal_manager_advice WHERE id=?",
+                String.class,entry.id()),String[].class));
+    }
+
+    @Transactional public void recordWithImages(Draft draft,Assessment assessment,String answers,
+            List<GoalImages.Image> images,GoalAttachments files) {
+        record(draft,assessment,answers);
+        saveImageIds(assessment.requestId(),files.storeImages(draft,images));
+    }
+
     public Page history(String actor,String goal,int page) {
         if(page<0||page>Integer.MAX_VALUE/PAGE_SIZE)throw new IllegalArgumentException("Invalid history page.");
         repo.get(goal,actor);

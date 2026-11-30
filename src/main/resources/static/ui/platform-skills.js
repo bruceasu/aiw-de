@@ -4,6 +4,8 @@
   const form=byId('skill-edit'),historyPanel=byId('skill-history'),version=byId('skill-versions');
   const status=byId('skill-status'),fields=form.elements;
   const reviewButton=byId('skill-manager-review'),reviewResult=byId('skill-manager-result');
+  let imageRevision=0;
+  const images=window.aiwImageInput(fields.content,{label:'Images for the manager’s review',onChange:()=>{imageRevision++;clearReview();}});
   const t=value=>window.aiwI18n?.t(value)||value;
   let skills=[],versions=[],current=null,request=0;
   let proposedContent=null;
@@ -47,6 +49,7 @@
     }
   }
   async function select(ref) {
+    images.clear();
     const requestId=++request;
     clearReview();
     current=skills.find(skill=>skill.ref===ref)||null;
@@ -116,15 +119,15 @@
     const draft=draftInput();
     if(!draft.title){fields.title.reportValidity();fields.title.focus();return;}
     if(!draft.content.trim()){fields.content.reportValidity();fields.content.focus();return;}
-    const selection=request;
+    const selection=request,selectedImages=imageRevision;
     clearReview();
     reviewButton.disabled=true;
     status.textContent=t('The manager is reviewing…');
     try{
-      const result=await api('/manager-review',{...draft,language:window.aiwI18n?.locale});
+      const result=await api('/manager-review',{...draft,language:window.aiwI18n?.locale,images:await images.images()});
       if(selection!==request)return;
       const latest=draftInput();
-      if(latest.title!==draft.title||latest.content!==draft.content){
+      if(latest.title!==draft.title||latest.content!==draft.content||selectedImages!==imageRevision){
         status.textContent=t('The draft changed during review. Ask the manager again.');
         return;
       }

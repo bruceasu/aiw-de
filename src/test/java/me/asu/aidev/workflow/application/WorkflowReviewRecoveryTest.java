@@ -203,7 +203,7 @@ class WorkflowReviewRecoveryTest {
     void authorizedExecutionAndItsReviewReceiveConfirmedQuestionDecisions() {
         setup();
         var decisions = mock(WorkflowQuestionService.class);
-        when(decisions.withContext(anyString(), eq(plan.id()))).thenAnswer(call -> call.getArgument(0, String.class)
+        when(decisions.withContext(anyString(), eq(plan.id()),anyString())).thenAnswer(call -> call.getArgument(0, String.class)
                 + "\nConfirmed decision Q-001: Reject multiple arguments.\n");
         service.setQuestionDecisions(decisions);
         var source = current.get(service.effectiveReviewId(plan, 1, 3));

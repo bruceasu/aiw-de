@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import jakarta.servlet.http.HttpServletRequest;
 import me.asu.aidev.workflow.application.WorkflowRuns;
+import me.asu.aidev.goal.application.GoalImages;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -12,7 +13,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/r1/authority/task-delegations")
 public class WorkflowDelegationController {
-    public record Input(String requestId,String instruction,String memberId,List<String> requiredSkills) {}
+    public record Input(String requestId,String instruction,String memberId,List<String> requiredSkills,List<GoalImages.Image> images) {}
     private final AuthorityRepository repo;
     private final AuthorityBoundary boundary;
     private final ActionAdmissionService admission;
@@ -37,11 +38,15 @@ public class WorkflowDelegationController {
             "available",allowed,"requiredPermission","A05","requiresRepository",false,"workspaceTools",false);
     }
     @PostMapping @Transactional public Object submit(HttpServletRequest request,@RequestBody String raw) {
-        if(raw.getBytes(StandardCharsets.UTF_8).length>32768)throw new IllegalArgumentException("Bounded selected task required");
+        int bytes=raw.getBytes(StandardCharsets.UTF_8).length;
+        if(bytes>768*1024)throw new IllegalArgumentException("Bounded selected task required");
         var input=repo.decode(raw,Input.class);if(input==null)throw new IllegalArgumentException("Selected task required");
+        var images=GoalImages.checked(input.images());
+        if(bytes>32768&&(images.isEmpty()||repo.encode(new Input(input.requestId(),input.instruction(),input.memberId(),
+                input.requiredSkills(),null)).getBytes(StandardCharsets.UTF_8).length>32768))throw new IllegalArgumentException("Bounded selected task required");
         var agent=authenticate(request);
         return boundary.as(agent,()->{
-            workflows.delegate(agent,input.requestId(),input.instruction(),input.memberId(),input.requiredSkills());
+            workflows.delegate(agent,input.requestId(),input.instruction(),input.memberId(),input.requiredSkills(),images);
             return workflows.delegation(agent,input.requestId());
         });
     }

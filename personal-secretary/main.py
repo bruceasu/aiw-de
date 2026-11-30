@@ -86,7 +86,7 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
             self.send_header("Content-Type", mime + "; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+            self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
             self.send_header("Content-Length", str(len(payload)))
             if getattr(self, "session_cookie", None):
                 self.send_header("Set-Cookie", self.session_cookie)
@@ -191,6 +191,16 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
                     session = self.new_session()
                 if session is None:
                     self.respond(401, {"error": "Personal login required"})
+                elif urllib.parse.urlsplit(self.path).path == "/api/private-image":
+                    import base64
+                    query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                    row = runtime.store.get("runtime", query.get("key", [""])[0])
+                    images = row.get("images", []) if row and row.get("kind") in {"WORK_IMAGES", "SECRETARY_SUBMISSION", "SECRETARY_CONTROL"} else []
+                    image = next((item for item in images if item["id"] == query.get("id", [""])[0]), None)
+                    if image and image["mime"] in {"image/jpeg", "image/png", "image/webp", "image/gif"}:
+                        self.respond(200, base64.b64decode(image["base64"]), image["mime"])
+                    else:
+                        self.respond(404, {"error": "Unknown image"})
                 elif self.path == "/api/state":
                     self.respond(200, {"csrf": session["csrf"], "ownerId": runtime.store.owner, "workerId": runtime.store.worker,
                         "platformOrigin": runtime.platform.base.removesuffix("/api/r1/authority"),
@@ -227,8 +237,12 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
                 return
             try:
                 length = int(self.headers.get("Content-Length", "-1"))
+                from secretary_images import MAX_ENVELOPE, validated
                 limit = {"/api/backup/restore": 16 * 1024 * 1024,
                          "/api/goal-submit": 3 * 1024 * 1024}.get(self.path, 32768)
+                if self.path in {"/api/chat", "/api/work", "/api/run/control", "/api/goal-answer", "/api/bbs-answer",
+                                  "/api/bbs-draft", "/api/question-preview", "/api/question-reply"}:
+                    limit = MAX_ENVELOPE
                 if length < 0 or length > limit or self.headers.get("Transfer-Encoding"):
                     self.respond(413, {"error": "Bounded JSON body required"})
                     return
@@ -269,7 +283,8 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
                         except (ValueError, KeyError) as error:
                             raise PersonalChatError("WISH_SELECTION_INVALID", str(error)) from None
                     else:
-                        body = {"revision": data["revision"], "language": data.get("language", "zh")} if action == "review" else None
+                        body = {"revision": data["revision"], "language": data.get("language", "zh"),
+                                "imageIds": data.get("imageIds", [])} if action == "review" else None
                         result = runtime.selected_goals.follow(data["requestId"], action, body)
                     self.respond(200, result)
                     return
@@ -378,7 +393,8 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
                         except ValueError as error:
                             raise PersonalChatError("CONFIRMATION_INVALID", str(error)) from None
                     elif self.path == "/api/work":
-                        result = runtime.create_work(data["title"], data["body"], data.get("planId") or None, data.get("outputPath") or None)
+                        result = runtime.create_work(data["title"], data["body"], data.get("planId") or None, data.get("outputPath") or None,
+                                                     data.get("images"), data.get("delegateImageIds"))
                     elif self.path in {"/api/platform/connect", "/api/platform/connect-local", "/api/platform/check", "/api/platform/certificate-rotation", "/api/authorization/decide"}:
                         try:
                             if self.path.endswith("/connect-local"):
@@ -396,7 +412,7 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
                     elif self.path == "/api/chat":
                         if not data.get("requestId"):
                             raise PersonalChatError("CHAT_INVALID_INPUT", "消息缺少提交标识，请刷新页面使用新版客户端。")
-                        result = runtime.chat(data.get("workId"), data.get("text"), data["requestId"])
+                        result = runtime.chat(data.get("workId"), data.get("text"), data["requestId"], data.get("images"), data.get("delegateImageIds"))
                     elif self.path == "/api/backup/restore":
                         try:
                             if data.get("confirmed") is not True:
@@ -477,7 +493,7 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
                     elif self.path == "/api/queue-action":
                         result = runtime.queue_action(data["grantId"])
                     elif self.path == "/api/questions":
-                        result = runtime.questions(data["planId"])
+                        result = runtime.questions(data["planId"], data.get("answerImages"))
                     elif self.path == "/api/goal-preview":
                         result = runtime.selected_goals.preview(data["selectedGoal"], data.get("necessaryContext", ""),
                             data.get("acceptance", ""), data.get("workId"), data.get("attachments"))
@@ -486,7 +502,7 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
                     elif self.path == "/api/goal-answer":
                         result = runtime.selected_goals.follow(data["requestId"], "answer",
                             {"revision": data["revision"], "questionId": data["questionId"],
-                             "requestId": data["replyId"], "body": data["body"]})
+                             "requestId": data["replyId"], "body": data["body"], "images": validated(data.get("images"))})
                     elif self.path == "/api/wish-notice/read":
                         try:
                             result = wish_watch.mark_read(data["requestId"], data["revision"])
@@ -496,7 +512,7 @@ def serve(runtime, host, port, public_origin=None, open_browser=True, open_deskt
                         result = runtime.selected_goals.follow(data["requestId"], "assign",
                             {key: data[key] for key in ("revision", "adviceId", "projectId", "confirmed")})
                     elif self.path == "/api/question-preview":
-                        result = runtime.question_projection(data["questionId"], data["requestVersion"], data["rawAnswer"], data.get("selectedGoal", ""), data.get("necessaryContext", ""))
+                        result = runtime.question_projection(data["questionId"], data["requestVersion"], data["rawAnswer"], data.get("selectedGoal", ""), data.get("necessaryContext", ""), images=data.get("images"))
                     elif self.path == "/api/question-reply":
                         result = runtime.queue_question_reply(data["grantId"], data["projectionJson"], data["digest"])
                     elif self.path == "/api/policy":

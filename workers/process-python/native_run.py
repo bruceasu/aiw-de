@@ -48,6 +48,8 @@ def capabilities(config):
         result.add("task-materials-v1")
     if config.runtime == "openai-agents":
         result.add("workflow-inputs-v1")
+        if not os.getenv("AIW_MODEL_CREDENTIAL_REF"):
+            result.add("workflow-input-images-v1")
     return result
 
 

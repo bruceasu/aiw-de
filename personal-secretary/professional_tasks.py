@@ -5,6 +5,7 @@ import uuid
 from platform_client import PlatformError
 from store import encode
 from authorization_requests import AuthorizationRequired
+from secretary_images import run_image_record, manifest
 
 
 class ProfessionalTasks:
@@ -69,12 +70,15 @@ class ProfessionalTasks:
                 **{key: action[key] for key in ("memberId", "requiredSkills") if key in action}}
         if len(encode(body).encode("utf-8")) > 32768:
             raise ValueError("交接内容过长，请缩小明确选择的任务内容。")
+        source = run_image_record(self.store, work, job)
+        selected = [image for image in source.get("images", []) if image["id"] in source.get("delegateImageIds", [])]
         row = self.store.put("decision", "professional:" + request_id, {"kind": "PROFESSIONAL_TASK", "state": "SENDING",
             "requestId": request_id, "workId": work["id"], "jobId": job["id"], "messageId": job.get("messageId"),
-            "body": body, "platformInstanceId": options["platformInstanceId"]}, 0)
+            "body": body, **({"imageManifest": manifest(selected)} if selected else {}),
+            "platformInstanceId": options["platformInstanceId"]}, 0)
         self.runtime.daily._decision(job, state="WAITING_PLATFORM", professionalRequestId=request_id)
         try:
-            result = self.runtime.platform.request("/task-delegations", body)
+            result = self.runtime.platform.request("/task-delegations", {**body, **({"images": selected} if selected else {})})
         except PlatformError as error:
             if error.status in {400, 401, 403, 404, 409, 413, 422}:
                 self._save(row, state="REJECTED", rejection={"status": error.status, "code": error.code})

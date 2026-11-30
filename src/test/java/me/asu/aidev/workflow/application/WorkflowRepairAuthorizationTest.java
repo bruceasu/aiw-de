@@ -91,6 +91,20 @@ class WorkflowRepairAuthorizationTest {
     }
 
     @Test
+    void referenceImagesAreBoundToTheApprovedRepairWithinItsWrittenScope() {
+        byte[] jpeg = {(byte) 255, (byte) 216, (byte) 255, 0};
+        var images = List.of(new me.asu.aidev.goal.application.GoalImages.Image("ref", "image/jpeg",
+                me.asu.aidev.goal.application.GoalAttachments.hash(jpeg), java.util.Base64.getEncoder().encodeToString(jpeg)));
+        var repair = new TaskId(PLAN + "~code~work-4");
+        when(plans.continueAuthorizedRepair(PLAN, REVIEW, 8, 5, "human", "Reference", SCOPE, true)).thenReturn(Optional.of(repair));
+        var grant = service.authorize(PLAN, REVIEW, 7, 5, SCOPE, "Reference", null, true, "human", images);
+        assertThat(grant.repairTaskId()).isEqualTo(repair.value());
+        verify(repository).bindImages(repair.value(), images);
+        assertThatThrownBy(() -> service.authorize(PLAN, REVIEW, 7, 5, SCOPE, "Reference", "decider", true, "human", images))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("supports images");
+    }
+
+    @Test
     void onlyTheNamedIndependentDecisionWorkerCanConsumeTheExistingGrantOnce() {
         var grant = service.authorize(PLAN, REVIEW, 7, 5, SCOPE, "Check scope", "decider", true, "human");
         verify(plans, never()).continueAuthorizedRepair(anyString(), anyString(), anyLong(), anyLong(), anyString(), anyString(), anyString());

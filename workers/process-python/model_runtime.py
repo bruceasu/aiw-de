@@ -27,7 +27,7 @@ class ModelEvidence:
                 "status", "runtime", "usageKnown", "usageSource", "inputTokens", "outputTokens", "cachedTokens"}}
 
 
-def complete_text(settings, instruction, cancelled, on_evidence=None):
+def complete_text(settings, instruction, cancelled, on_evidence=None, images=None):
     if len(instruction.encode("utf-8")) > 240000:
         raise RuntimeError("MODEL_INPUT_BUDGET_EXCEEDED")
     cancelled = cancelled if cancelled is not None else threading.Event()
@@ -38,7 +38,7 @@ def complete_text(settings, instruction, cancelled, on_evidence=None):
         with tempfile.TemporaryDirectory(prefix="aiw-model-") as workspace:
             request = AgentRunRequest(attempt, workspace, profile, instruction, settings.get("model") or None,
                 settings.get("effort", ""), False, None, "read-only", "never", model_only=True,
-                executable=settings.get("executable") or None)
+                executable=settings.get("executable") or None, model_images=tuple(images or ()))
             if settings["provider"] == "codex-app-server":
                 from app_server_runtime import CodexAppServerRuntime
                 runtime = CodexAppServerRuntime()
@@ -49,8 +49,9 @@ def complete_text(settings, instruction, cancelled, on_evidence=None):
                 key = settings.get("key") or os.environ.get("OPENAI_API_KEY", "")
                 if not key:
                     raise RuntimeError("OPENAI_API_KEY_REQUIRED")
+                image_transport = sum(len(image["base64"]) + 256 for image in request.model_images)
                 runtime = OpenAIApiRuntime(ApiRuntimeConfig(key, settings.get("endpoint") or None,
-                    settings["model"], settings.get("effort", ""), 120000, 1, 256000, 32000, 60000,
+                    settings["model"], settings.get("effort", ""), 120000, 1, 256000 + image_transport, 32000, 60000,
                     provider=settings.get("apiProvider", "openai"), protocol=settings.get("apiProtocol", "responses")))
             else:
                 raise RuntimeError("AGENT_RUNTIME_UNSUPPORTED")

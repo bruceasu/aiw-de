@@ -1,5 +1,7 @@
 """Offline delegation contracts. Tests are written but require separate execution approval."""
 import sys
+import base64
+import hashlib
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, MagicMock
@@ -9,6 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "personal-secretary
 import test_fd084_core as core
 from professional_tasks import ProfessionalTasks
 from platform_client import PlatformError, PlatformClient
+from secretary_images import validated, with_images, delegation_selection
+from runtime import Runtime
 
 
 class DelegationCase(unittest.TestCase):
@@ -45,6 +49,27 @@ class DelegationCase(unittest.TestCase):
             "executionId": "FP-task", "state": "RUNNING", "taskId": "task", "report": ""}
         service.recheck(row["id"], row["revision"])
         self.runtime.platform.request.assert_called_once_with("/task-delegations/" + row["requestId"])
+
+    def test_private_attachments_reach_the_model_and_only_explicit_selection_reaches_the_worker(self):
+        def jpeg(identity):
+            raw = b"\xff\xd8\xff" + identity.encode()
+            return {"id": identity, "mime": "image/jpeg", "sha256": hashlib.sha256(raw).hexdigest(),
+                    "base64": base64.b64encode(raw).decode()}
+        first, second = jpeg("private"), jpeg("share")
+        service, _ = self.professional()
+        self.runtime.platform.request.side_effect = PlatformError(503, "unconfirmed")
+        work = Runtime.create_work(self.runtime, "Use the reference", "", images=[first, second], delegate_image_ids=["share"])
+        self.assertNotIn("base64", str(work))
+        record = self.store.get("runtime", work["imageKey"])
+        self.assertEqual(len(with_images([], record["images"])[-1]["content"]), 2)
+        service.submit(work, self.job, {"instruction":"Use the reference", "images":[first], "delegateImageIds":["private"]})
+        body = self.runtime.platform.request.call_args.args[1]
+        self.assertEqual(body["images"], [second])
+        self.assertNotIn(first["base64"], str(body))
+        with self.assertRaises(ValueError):
+            delegation_selection([first, second], ["from_another_conversation"])
+        with self.assertRaises(ValueError):
+            validated([{**second, "sha256": first["sha256"]}])
 
     def test_finished_status_without_report_is_not_success(self):
         service, identity = self.professional()

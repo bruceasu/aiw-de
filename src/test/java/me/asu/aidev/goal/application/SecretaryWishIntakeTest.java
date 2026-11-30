@@ -19,7 +19,7 @@ class SecretaryWishIntakeTest {
             jdbc.execute("CREATE TABLE authority_owner(id TEXT PRIMARY KEY,actor TEXT)");
             jdbc.execute("CREATE TABLE goal_draft(id TEXT PRIMARY KEY,actor TEXT,title TEXT,revision INTEGER,epoch INTEGER,deleted BOOLEAN,payload TEXT,updated_at BIGINT)");
             jdbc.execute("CREATE TABLE goal_attachment(id TEXT PRIMARY KEY,goal_id TEXT,filename TEXT,content_base64 TEXT,sha256 TEXT,status TEXT,extracted TEXT,detail TEXT)");
-            jdbc.execute("CREATE TABLE selected_goal_proposal(owner_id TEXT,request_id TEXT,worker_id TEXT,projection_json TEXT,digest TEXT,instance_id TEXT,generation BIGINT,worker_boot TEXT,platform_boot TEXT,receipt_json TEXT,PRIMARY KEY(owner_id,request_id))");
+            jdbc.execute("CREATE TABLE selected_goal_proposal(owner_id TEXT,request_id TEXT,worker_id TEXT,projection_json TEXT,digest TEXT,instance_id TEXT,generation BIGINT,worker_boot TEXT,platform_boot TEXT,receipt_json TEXT,goal_id TEXT,PRIMARY KEY(owner_id,request_id))");
             jdbc.update("INSERT INTO authority_owner VALUES('owner','human'),('other','another-human')");
             var db=new AuthorityRepository(jdbc);var wishes=new GoalRepository(jdbc);
             var boundary=mock(AuthorityBoundary.class);when(boundary.processBoot(anyString(),anyString())).thenReturn(true);

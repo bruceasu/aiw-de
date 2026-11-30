@@ -90,7 +90,9 @@ class _Attempt:
         self._watcher.join(timeout=1)
 
 
-def complete_text(settings, instruction, cancelled=None, on_evidence=None):
+def complete_text(settings, instruction, cancelled=None, on_evidence=None, images=None):
+    from secretary_images import validated
+    images = validated(images)
     if len(instruction.encode("utf-8")) > MAX_INPUT_BYTES:
         raise RuntimeError("MODEL_INPUT_BUDGET_EXCEEDED")
     attempt = _Attempt(cancelled)
@@ -108,6 +110,7 @@ def complete_text(settings, instruction, cancelled=None, on_evidence=None):
                 approval_mode="never",
                 broker=None,
                 model_only=True,
+                images=images,
                 executable=settings.get("executable") or None,
             )
             attempt.check()
@@ -135,7 +138,7 @@ async def _complete_openai(settings, request):
         from secretary_sdk import oauth_text
         access = settings["_connections"].access(settings["connectionId"], settings["connectionVersion"], "chatgpt")
         text, usage, _response_id = await asyncio.to_thread(oauth_text, access["token"], settings["model"], request.instruction,
-            [{"role": "user", "content": "Follow the host instruction and return only the requested text. No tools."}], request.attempt.check, None, settings.get("effort", ""))
+            [{"role": "user", "content": "Follow the host instruction and return only the requested text. No tools."}], request.attempt.check, None, settings.get("effort", ""), *([request.images] if getattr(request, "images", None) else []))
         request.attempt.check()
         request.attempt.evidence.record("model-terminal", status="completed", runtime="chatgpt-responses", usageKnown=bool(usage), usageSource="provider-response")
         return text
@@ -160,6 +163,8 @@ async def _complete_openai(settings, request):
                          timeout=ATTEMPT_TIMEOUT_SECONDS, max_retries=0, http_client=DefaultAsyncHttpxClient(follow_redirects=False))
     parameters = {"model": request.model, "instructions": HOST_ACTION_INSTRUCTIONS + "\n" + request.instruction,
         "input": [{"role": "user", "content": "Return only the requested text. Do not use tools."}], "tools": [], "store": False, "stream": False}
+    from secretary_images import with_images
+    parameters["input"] = with_images(parameters["input"], getattr(request, "images", []))
     if request.reasoning_effort:
         parameters["reasoning"] = {"effort": request.reasoning_effort}
     loop = asyncio.get_running_loop()

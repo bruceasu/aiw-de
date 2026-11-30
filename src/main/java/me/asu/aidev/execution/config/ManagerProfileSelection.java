@@ -1,6 +1,7 @@
 package me.asu.aidev.execution.config;
 
 import java.io.IOException;
+import me.asu.aidev.goal.application.GoalImages;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,7 +27,7 @@ import org.springframework.stereotype.Service;
 public class ManagerProfileSelection {
     public record Request(String task,List<String> candidates) {}
     public record Result(String requestId,String profileId,long version,String reason) {}
-    public record SkillDraft(String title,String content,String language) {}
+    public record SkillDraft(String title,String content,String language,List<GoalImages.Image> images) {}
     public record Assessment(String requestId,String kind,String advice,String content) {}
     private record Output(String requestId,String profileId,String reason) {}
     private static class InferenceFailure extends IllegalStateException {
@@ -107,24 +108,47 @@ public class ManagerProfileSelection {
             throw new IllegalArgumentException("Enter the Skill name and draft before asking the manager.");
         if(draft.content().length()>32768)
             throw new IllegalArgumentException("Manager input is too large. Shorten the draft and try again.");
-        return assess(actor,"PLATFORM_SKILLS","skill",draft.language(),Map.of("title",draft.title(),"content",draft.content()));
+        return assess(actor,"PLATFORM_SKILLS","skill",draft.language(),Map.of("title",draft.title(),"content",draft.content()),
+                GoalImages.checked(draft.images()));
+    }
+
+    public Assessment discussWish(String actor,String wish,String language,Map<String,String> context) {
+        return assess(actor,"GOAL:"+wish,"wish_chat",language,context);
+    }
+
+    public Assessment discussWish(String actor,String wish,String language,Map<String,String> context,List<GoalImages.Image> images) {
+        return assess(actor,"GOAL:"+wish,"wish_chat",language,context,images);
+    }
+
+    public Assessment assessWish(String actor,String wish,String title,String body,String missing,String answers,String language,List<GoalImages.Image> images) {
+        if(images.isEmpty())return assessWish(actor,wish,title,body,missing,answers,language);
+        return assess(actor,"GOAL:"+wish,"wish",language,Map.of("title",title,"body",body,"openQuestions",missing,"clarificationAnswers",answers),images);
     }
 
     private Assessment assess(String actor,String target,String mode,String language,Map<String,String> draft) {
+        return assess(actor,target,mode,language,draft,List.of());
+    }
+
+    private Assessment assess(String actor,String target,String mode,String language,Map<String,String> draft,List<GoalImages.Image> images) {
         var manager=managerProfile(factory.runtimeProfiles());
         var settings=manager.settings();
         String id=UUID.randomUUID().toString();
-        byte[] request=repo.encode(Map.of("requestId",id,"mode",mode,"draft",draft,
-                "language","zh".equals(language)?"Chinese":"English","settings",modelSettings(settings)))
-                .getBytes(StandardCharsets.UTF_8);
+        var payload=new LinkedHashMap<String,Object>(Map.of("requestId",id,"mode",mode,"draft",draft,
+                "language","zh".equals(language)?"Chinese":"English","settings",modelSettings(settings)));
+        byte[] request=repo.encode(payload).getBytes(StandardCharsets.UTF_8);
         if(request.length>32768)throw new IllegalArgumentException("Manager input is too large. Shorten the draft and try again.");
+        if(!images.isEmpty()) {
+            payload.put("images",GoalImages.checked(images));
+            request=repo.encode(payload).getBytes(StandardCharsets.UTF_8);
+        }
         if(!running.tryAcquire())throw new IllegalStateException("The manager is already evaluating another request.");
         try {
             repo.audit(target,null,id,actor,"MANAGER_ADVICE_REQUESTED",mode+" "+manager.id());
             var output=invoke(settings.python(),request,Assessment.class);
             boolean validDraft=mode.equals("skill")
                     ? "SKILL".equals(output.kind())&&output.content()!=null&&!output.content().isBlank()
-                    : output.content()==null&&output.kind()!=null
+                    : (output.content()==null||mode.equals("wish_chat")&&!output.content().isBlank()
+                        &&output.content().length()<=16000&&output.content().indexOf(0)<0)&&output.kind()!=null
                         &&Set.of("WORKFLOW","SKILL","TASK","MIXED","NEEDS_CLARIFICATION").contains(output.kind());
             if(!id.equals(output.requestId())||output.advice()==null||output.advice().isBlank()||output.advice().length()>4000
                     ||!validDraft)

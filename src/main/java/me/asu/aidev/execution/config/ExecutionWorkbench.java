@@ -1,6 +1,7 @@
 package me.asu.aidev.execution.config;
 
 import java.util.*;
+import me.asu.aidev.goal.application.GoalImages;
 import me.asu.aidev.authority.*;
 import me.asu.aidev.execution.guard.ExecutionGuard;
 import org.springframework.stereotype.Service;
@@ -54,6 +55,8 @@ public class ExecutionWorkbench {
         boundary.lock();String owner=owner();text(input.requestId(),80);text(input.action(),24);
         String digest=AuthorityRepository.hash(repo.encode(input));Object previous=oldReceipt(owner,input.requestId(),digest);if(previous!=null)return previous;
         var task=ownedAttempt(owner,input.taskId(),input.attemptId());
+        var images=GoalImages.checked(input.images());
+        if(!images.isEmpty()&&!Set.of("SEND","BRANCH").contains(input.action()))throw new IllegalArgumentException("Choose a message or branch for the images.");
         if(number(task,"attempt_revision")!=input.instructionRevision())throw new IllegalStateException("Original Attempt revision changed");
         Object result=switch(input.action()) {
             case "SEND" -> enqueue(owner,input,task);
@@ -62,11 +65,15 @@ public class ExecutionWorkbench {
             case "SELECT","DISCARD" -> choose(owner,input);
             default -> throw new IllegalArgumentException("Unknown workbench action");
         };
+        if(!images.isEmpty())repo.jdbc().update("INSERT INTO execution_workbench_images VALUES(?,?,?,?)",
+                owner,input.taskId(),((Map<?,?>)result).get("id"),repo.encode(images));
         repo.jdbc().update("INSERT INTO execution_workbench_receipt VALUES(?,?,?,?)",owner,input.requestId(),digest,repo.encode(result));
         return result;
     }
     private Object enqueue(String owner,HumanCommand input,Map<String,Object> task) {
         var session=session(owner,input.taskId(),input.attemptId());
+        if(input.images()!=null&&!input.images().isEmpty()&&!"python-api-images".equals(session.get("runtime")))
+            throw new IllegalStateException("当前员工连接不支持图片补充。");
         if(!"RUNNING".equals(session.get("phase"))||!"RUNNING".equals(task.get("task_state"))||!"RUNNING".equals(task.get("attempt_state"))||task.get("stop_requested_at_epoch_ms")!=null
                 ||!Objects.equals(task.get("current_lease"),task.get("attempt_lease"))||number(task,"lease_expires_at_epoch_ms")<=System.currentTimeMillis())
             throw new IllegalStateException("Attempt is stopping, finalizing or no longer running");
@@ -124,7 +131,8 @@ public class ExecutionWorkbench {
         if("OPEN".equals(input.action())) {
             if(actual.get("ai_runtime")!=null&&!"openai-agents".equals(actual.get("ai_runtime")))throw new IllegalStateException("This backend does not implement live inputs");
             if(repo.jdbc().queryForObject("SELECT COUNT(*) FROM execution_workbench_session WHERE attempt_id=?",Long.class,attempt)==0)
-                repo.jdbc().update("INSERT INTO execution_workbench_session VALUES(?,?,?,?,?,'RUNNING',?)",attempt,task,owner,revision,"python-api",System.currentTimeMillis());
+                repo.jdbc().update("INSERT INTO execution_workbench_session VALUES(?,?,?,?,?,'RUNNING',?)",attempt,task,owner,revision,
+                        "IMAGES".equals(input.mode())?"python-api-images":"python-api",System.currentTimeMillis());
             var opened=session(owner,task,attempt);revision(opened,revision);return empty((String)opened.get("phase"));
         }
         var session=session(owner,task,attempt);revision(session,revision);
@@ -156,7 +164,18 @@ public class ExecutionWorkbench {
             }
             return empty("RUNNING");
         }
-        var messages=rows.stream().map(r->new Input((String)r.get("id"),(String)r.get("mode"),(String)r.get("body"),(String)r.get("digest"),number(r,"sequence_no"))).toList();
+        var messages=new ArrayList<Input>();
+        for(var row:rows) {
+            String id=(String)row.get("id");
+            var images=repo.jdbc().query("""
+                SELECT i.images FROM execution_workbench_images i JOIN execution_workbench_message m
+                  ON m.id=i.ref_id AND m.owner_id=i.owner_id AND m.task_id=i.task_id
+                 WHERE m.id=? AND m.attempt_id=?
+                """,(rs,n)->repo.decode(rs.getString(1),GoalImages.Image[].class),id,attempt);
+            messages.add(new Input(id,(String)row.get("mode"),(String)row.get("body"),(String)row.get("digest"),
+                    number(row,"sequence_no"),images.isEmpty()?List.of():List.of(images.getFirst())));
+            if(!images.isEmpty())break;
+        }
         String json=repo.encode(messages),digest=AuthorityRepository.hash(json);long now=System.currentTimeMillis();
         repo.jdbc().update("INSERT INTO execution_workbench_batch VALUES(?,?,?,?,?,NULL,'RESERVED',?)",attempt,input.batchId(),drain?"DRAIN":"STEER",digest,json,now);
         for(var message:messages) {
@@ -191,6 +210,11 @@ public class ExecutionWorkbench {
         return new Batch(PROTOCOL,"RUNNING",(String)row.get("batch_id"),(String)row.get("digest"),(String)row.get("state"),List.of(repo.decode(json,Input[].class)));
     }
     private Batch empty(String phase) { return new Batch(PROTOCOL,phase,null,null,"NONE",List.of()); }
+    public List<GoalImages.Image> images(BranchQuery input) {
+        return repo.jdbc().query("SELECT images FROM execution_workbench_images WHERE owner_id=? AND task_id=? AND ref_id=?",
+                (rs,n)->List.of(repo.decode(rs.getString(1),GoalImages.Image[].class)),owner(),input.taskId(),input.nodeId())
+                .stream().findFirst().orElse(List.of());
+    }
     private static long number(Map<String,Object> row,String key) { return ((Number)row.get(key)).longValue(); }
 
     @Transactional public Object snapshot(ExecutionObservations.Snapshot observations,Query input) {
@@ -228,6 +252,8 @@ public class ExecutionWorkbench {
                  WHERE p.owner_id=? AND o.attempt_id=? ORDER BY o.started_ms DESC LIMIT 50
                 """,owner,attempt));
         result.put("branches",task==null?List.of():repo.jdbc().queryForList("SELECT id,attempt_id,instruction_revision,parent_id,title,body,result_revision,actor,created_ms FROM execution_exploration WHERE owner_id=? AND task_id=? ORDER BY created_ms,id LIMIT 100",owner,task));
+        result.put("imageRefs",task==null?List.of():repo.jdbc().queryForList("SELECT ref_id FROM execution_workbench_images WHERE owner_id=? AND task_id=?",
+                String.class,owner,task));
         result.put("choices",task==null?List.of():repo.jdbc().queryForList("""
                 SELECT c.node_id,c.decision,c.reason,c.actor,c.created_ms FROM execution_exploration_choice c
                   JOIN execution_exploration n ON n.id=c.node_id AND n.owner_id=c.owner_id

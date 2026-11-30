@@ -128,11 +128,22 @@ class RunJournal:
         if not isinstance(request_id, str) or not 1 <= len(request_id) <= 100:
             raise ValueError("缺少控制请求标识。")
         text = data.get("text", "")
+        from secretary_images import validated, manifest, delegation_selection
+        images = validated(data.get("images"))
+        selected = delegation_selection(images, data.get("delegateImageIds"))
+        if images and kind not in {"steer", "follow-up"}:
+            raise ValueError("请选择调整或追加工作以发送图片。")
+        if images and isinstance(text, str) and not text.strip():
+            text = "请查看所附图片。"
         if not isinstance(text, str) or len(text) > 4000 or kind in {"steer", "follow-up"} and not text.strip():
             raise ValueError("补充内容为空或超过上限。")
         with self.lock:
             row = self.get(data.get("runId"))
             payload = {"control": kind, "text": text, "runId": row["id"]}
+            if images:
+                payload["images"] = manifest(images)
+            if selected:
+                payload["delegateImageIds"] = selected
             key = "secretary-control:" + hashlib.sha256(request_id.encode()).hexdigest()
             prior = self.store.get("runtime", key)
             if prior:
@@ -148,6 +159,7 @@ class RunJournal:
             if kind == "steer" and row["state"] not in {"RUNNING", "PAUSED", "PAUSE_REQUESTED"}:
                 raise ValueError("请先处理原确认，或取消原运行后再提出新要求；补充文字不会改写待批准的动作。")
             command = self.store.put("runtime", key, {"kind": "SECRETARY_CONTROL", "runId": row["id"],
+                **({"images": images, "delegateImageIds": selected} if images else {}),
                 "payload": payload, "binding": self.binding(self.runtime.settings.value), "state": "QUEUED", "createdAt": int(time.time() * 1000)}, 0)
             row = self.save(row, generation=row["generation"] + 1,
                 state="PAUSE_REQUESTED" if kind == "pause" else row["state"])
@@ -204,7 +216,8 @@ class RunJournal:
                     raise RunYield(kind)
                 if kind == "steer":
                     row = self.get(identity)
-                    self.save(row, notes=row.get("notes", []) + [command["payload"]["text"]], steerPending=True)
+                    self.save(row, notes=row.get("notes", []) + [command["payload"]["text"]], steerPending=True,
+                              **({"imageControlId": command["id"]} if command.get("images") else {}))
                     raise RunYield("steer")
             if time.time() * 1000 - row["createdAt"] > 10 * 60 * 1000:
                 raise ValueError("本次运行达到十分钟期限，请核对结果后另行安排。")

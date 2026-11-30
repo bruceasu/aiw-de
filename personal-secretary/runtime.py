@@ -73,7 +73,7 @@ class Runtime:
             except OSError:
                 pass
 
-    def model(self, instruction):
+    def model(self, instruction, images=None):
         if not self.settings.configured():
             raise PersonalChatError("CHAT_MODEL_NOT_CONFIGURED", "请先明确选择模型认证方式、连接和模型，再运行检查或发送请求。")
         with self.model_lock:
@@ -84,17 +84,19 @@ class Runtime:
                 self.last_model_usage = value
             try:
                 return complete(self.settings, instruction, self.legacy_model,
-                    cancelled=self.cancelled, on_evidence=evidence)
+                    cancelled=self.cancelled, on_evidence=evidence, **({"images": images} if images else {}))
             finally:
                 if self.cancelled.is_set():
                     self.enabled = False
 
-    def legacy_model(self, instruction, command=None):
+    def legacy_model(self, instruction, command=None, images=None):
+        from secretary_images import command_input
         command = command or self.model_command
         if not command:
             raise PersonalChatError("CHAT_MODEL_NOT_CONFIGURED", "个人服务尚未配置聊天模型。请在启动个人服务的终端设置 AIW_PERSONAL_MODEL_COMMAND 后重启服务；只启动 GUI 不会配置模型。")
         if len(instruction) > 60_000:
             raise PersonalChatError("CHAT_CONTEXT_TOO_LARGE", "本次对话上下文过长，请缩短工作说明或新建一项工作后继续。")
+        request = command_input(instruction, images)
         environment = {key: value for key, value in os.environ.items() if not key.startswith("AIW_PERSONAL_")}
         if self.cancelled.is_set():
             raise PersonalChatError("CHAT_STOPPING", "个人服务正在停止，暂时无法对话。请重新连接运行中的个人服务。")
@@ -106,7 +108,7 @@ class Runtime:
             except OSError:
                 raise PersonalChatError("CHAT_MODEL_START_FAILED", "个人模型程序无法启动。请检查 AIW_PERSONAL_MODEL_COMMAND 中的程序路径和执行权限。") from None
             try:
-                self.process.communicate(instruction.encode("utf-8"), timeout=120)
+                self.process.communicate(request, timeout=120)
                 if self.process.returncode != 0 or output.tell() > 64_000 or self.cancelled.is_set():
                     raise PersonalChatError("CHAT_MODEL_FAILED", "个人模型程序失败、已被停止或输出过大。请检查模型程序自身的登录、配置及输出限制。")
                 output.seek(0)
@@ -123,13 +125,22 @@ class Runtime:
             finally:
                 self.process = None
 
-    def create_work(self, title, body, plan_id=None, output_path=None):
+    def create_work(self, title, body, plan_id=None, output_path=None, images=None, delegate_image_ids=None):
+        from secretary_images import validated, manifest, delegation_selection
+        images = validated(images)
+        selected = delegation_selection(images, delegate_image_ids)
         if not isinstance(title, str) or not title.strip() or len(title) > 200 or not isinstance(body, str) or len(body) > 16_000:
             raise ValueError("Provide a bounded title and private work description")
         identity = str(uuid.uuid4())
         if output_path is not None and (not isinstance(output_path, str) or len(output_path) > 4096):
             raise ValueError("Output path must be a bounded string")
-        return self.store.put("work", identity, {"title": title, "body": body, "planId": plan_id, "outputPath": output_path, "state": "DRAFT"}, 0)
+        attachment = {}
+        if images:
+            key = "work-images:" + identity
+            self.store.put("runtime", key, {"kind": "WORK_IMAGES", "sourceWorkId": identity,
+                "images": images, "delegateImageIds": selected}, 0)
+            attachment = {"imageKey": key, "imageManifest": manifest(images)}
+        return self.store.put("work", identity, {"title": title, "body": body, "planId": plan_id, "outputPath": output_path, "state": "DRAFT", **attachment}, 0)
 
     def report_work(self, work, state, code, message, **extra):
         if work.get("state") == state and work.get("report", {}).get("code") == code and not extra:
@@ -144,7 +155,12 @@ class Runtime:
                 self.report_work(work, "NEEDS_HUMAN", "BACKGROUND_ERROR",
                     "后台处理发生异常，本地处理已暂停；执行结果尚未确认，请核对平台任务及原回执后重新启用。")
 
-    def chat(self, work_id, text, request_id=None):
+    def chat(self, work_id, text, request_id=None, images=None, delegate_image_ids=None):
+        from secretary_images import validated, manifest, delegation_selection
+        images = validated(images)
+        selected = delegation_selection(images, delegate_image_ids)
+        if images and isinstance(text, str) and not text.strip():
+            text = "请查看所附图片。"
         if request_id is None:
             # Internal/native callers get an independent submission. HTTP clients
             # must supply their own stable ID before making a retryable request.
@@ -154,6 +170,10 @@ class Runtime:
         if not isinstance(text, str) or not text.strip() or len(text) > 4000 or not isinstance(work_id, (str, type(None))):
             raise PersonalChatError("CHAT_INVALID_INPUT", "请输入 1–4000 字的消息。")
         payload = {"workId": work_id or "", "text": text}
+        if images:
+            payload["images"] = manifest(images)
+        if selected:
+            payload["delegateImageIds"] = selected
         key = "secretary-submission:" + hashlib.sha256(request_id.encode()).hexdigest()
         with self.chat_lock:
             prior = self.store.get("runtime", key)
@@ -169,6 +189,7 @@ class Runtime:
                 raise PersonalChatError("CHAT_INVALID_INPUT", "原工作不存在，请重新选择。")
             target = work_id or "conversation:" + key.split(":", 1)[1]
             submission = self.store.put("runtime", key, {"kind": "SECRETARY_SUBMISSION", "payload": payload,
+                **({"images": images, "delegateImageIds": selected} if images else {}),
                 "workId": target, "messageId": "chat:" + key.split(":", 1)[1], "state": "ACCEPTED",
                 "binding": self.runs.binding(self.settings.value), "createdAt": int(time.time() * 1000)}, 0)
             if not work_id:
@@ -186,7 +207,8 @@ class Runtime:
             work = self.store.put("work", work_id, {**content(work), "conversationHidden": False}, work["revision"])
         try:
             return self.daily.chat(work, text, message_id=submission["messageId"],
-                                   binding=submission["binding"], request_id=request_id)
+                                   binding=submission["binding"], request_id=request_id,
+                                   **({"image_record": submission} if submission.get("images") else {}))
         except ValueError as error:
             raise PersonalChatError("CHAT_NOT_READY", str(error)) from None
 
@@ -244,18 +266,30 @@ class Runtime:
         self.store.queue(identity, "/actions", body, decision or {"kind": "EXPLICIT_FIXED_ACTION", "grantId": grant_id, "snapshotDigest": state["snapshotDigest"]})
         return {"requestId": identity, "state": "PENDING"}
 
-    def questions(self, plan):
+    def questions(self, plan, answer_images=None):
         if not self.enabled:
             raise ValueError("Explicit local enablement required")
-        return self.platform.request("/questions?" + urllib.parse.urlencode({"planId": plan}))
+        query = {"planId": plan}
+        if answer_images is not None:
+            if not isinstance(answer_images, str) or not 1 <= len(answer_images) <= 128:
+                raise ValueError("问题编号无效。")
+            query["answerImages"] = answer_images
+        return self.platform.request("/questions?" + urllib.parse.urlencode(query))
 
-    def question_projection(self, question_id, request_version, raw_answer, selected_goal="", necessary_context="", message_id=None):
+    def question_projection(self, question_id, request_version, raw_answer, selected_goal="", necessary_context="", message_id=None, images=None):
+        from secretary_images import validated
+        images = validated(images)
+        if images and raw_answer == "":
+            raw_answer = "请查看所附图片。"
         if not isinstance(raw_answer, str) or not raw_answer.strip() or len(raw_answer) > 8000:
             raise ValueError("Select the original answer explicitly")
         projection = {"reply": {"questionId": question_id, "requestVersion": request_version, "rawAnswer": raw_answer,
                       "messageId": message_id or str(uuid.uuid4()), "expectedAnswerRevision": None, "overrideReason": None},
                       "selectedGoal": selected_goal, "necessaryContext": necessary_context}
         raw = encode(projection)
+        if images:
+            projection["reply"]["images"] = images
+            raw = encode(projection)
         return {"projectionJson": raw, "digest": hashlib.sha256(raw.encode()).hexdigest()}
 
     def queue_question_reply(self, grant_id, projection_json, confirmed_digest):

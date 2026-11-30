@@ -21,6 +21,18 @@ def advice_prompt(mode, language, draft):
             "State why, give a concrete next step, and ask a focused question if a key fact is missing. "
             "Set content to null."
         )
+    elif mode == "wish_chat":
+        guidance = (
+            "Talk to the user about this wish. Read the goal, the earlier reply, and the new message. "
+            "In content, return the updated goal only if the user has added or agreed to a requirement. "
+            "Preserve earlier requirements unless the user changed them. Include agreed scope and acceptance conditions. "
+            "Leave out your suggestions and unanswered questions. Use null when nothing was agreed. "
+            "If a key fact is missing, set kind to NEEDS_CLARIFICATION and ask one clear question in advice. "
+            "If the work needs file changes or commands, ask for an authorized project when none is selected. "
+            "When ready, set kind to TASK for one-time work, WORKFLOW for a reusable process, SKILL for reusable "
+            "instructions, or MIXED for multiple deliverables. In advice, tell the user what the employee will deliver. "
+            "The platform assigns the employee. Do not claim that work has already started or finished."
+        )
     elif mode == "skill":
         guidance = (
             "Review the draft as reusable guidance for an AIW agent. "
@@ -43,8 +55,8 @@ def advice_prompt(mode, language, draft):
 
 
 def main():
-    raw = sys.stdin.buffer.read(32769)
-    if not 0 < len(raw) <= 32768:
+    raw = sys.stdin.buffer.read(737281)
+    if not 0 < len(raw) <= 737280:
         raise ValueError("MANAGER_MODEL_INPUT_LIMIT")
     request = json.loads(raw)
     mode = request.get("mode")
@@ -70,7 +82,7 @@ def main():
         if not settings["key"]:
             raise ModelSetupError("MANAGER_DEEPSEEK_KEY_REQUIRED" if deepseek else "MANAGER_OPENAI_KEY_REQUIRED")
         settings["endpoint"] = "https://api.deepseek.com" if deepseek else os.environ.get("OPENAI_BASE_URL")
-    response = complete_text(settings, instruction, None)
+    response = complete_text(settings, instruction, None, images=request.get("images"))
     fenced = re.fullmatch(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", response, re.IGNORECASE | re.DOTALL)
     result = json.loads(fenced[1] if fenced else response)
     if not isinstance(result, dict):

@@ -2,6 +2,7 @@ package me.asu.aidev.workflow.protocol.http;
 
 import jakarta.servlet.http.HttpSession;
 import java.util.*;
+import me.asu.aidev.goal.application.GoalImages.Image;
 import me.asu.aidev.execution.config.ManagerProfileSelection;
 import me.asu.aidev.webconsole.security.WebConsoleSecurityService;
 import me.asu.aidev.workflow.application.WorkflowRuns;
@@ -22,11 +23,12 @@ public class WorkflowConsole {
     private ManagerProfileSelection manager;
     public WorkflowConsole(WorkflowRuns workflows,WebConsoleSecurityService security) {this.workflows=workflows;this.security=security;}
     public record Save(String id,long version,WorkflowRuns.Spec spec) {}
-    public record Start(String requestId,String definitionId,long version,String input,String location) {}
-    public record Simple(String requestId,String instruction,String location,String memberId,WorkflowRuns.Assignment assignment,java.util.List<String> requiredSkills,java.util.List<WorkflowRuns.Material> sources,boolean workspaceTools,java.util.List<me.asu.aidev.execution.guard.GuardContract.Command> commands,boolean autonomousShell,String acceptance,List<String> requiredCheckIds,String runtimeProfile,List<me.asu.aidev.execution.tools.SharedToolAccess.Ref> sharedTools) {}
-    public record Control(long version,String action,String answer) {}
-    public record Supplement(String requestId,String text,String mode) {}
-    public record Amendment(long version,String requestId,String node,List<String> nodes,String change,String mode) {
+    public record Start(String requestId,String definitionId,long version,String input,String location,List<Image> images) {}
+    public record Simple(String requestId,String instruction,String location,String memberId,WorkflowRuns.Assignment assignment,java.util.List<String> requiredSkills,java.util.List<WorkflowRuns.Material> sources,boolean workspaceTools,java.util.List<me.asu.aidev.execution.guard.GuardContract.Command> commands,boolean autonomousShell,String acceptance,List<String> requiredCheckIds,String runtimeProfile,List<me.asu.aidev.execution.tools.SharedToolAccess.Ref> sharedTools,List<Image> images) {}
+    public record Control(long version,String action,String answer,List<Image> images) {}
+    public record Supplement(String requestId,String text,String mode,List<Image> images) {}
+    public record Amendment(long version,String requestId,String node,List<String> nodes,String change,String mode,List<Image> images) {
+        public Amendment(long version,String requestId,String node,List<String> nodes,String change,String mode) { this(version,requestId,node,nodes,change,mode,List.of()); }
         public Amendment(long version,String requestId,String node,List<String> nodes,String change) { this(version,requestId,node,nodes,change,null); }
         public Amendment(long version,String requestId,String node,String change) { this(version,requestId,node,null,change,null); }
     }
@@ -34,12 +36,11 @@ public class WorkflowConsole {
     @PostMapping("/api/r1/workflows/executions/{id}/amendments") @ResponseBody public Object propose(@PathVariable String id,@RequestBody Amendment input,HttpSession session) {
         security.requireOperator(session);
         requireSharedToolAdmin(id,session);
-        if("STRUCTURE".equals(input.mode()))return workflows.proposeStructure(id,input.version(),input.requestId(),input.change());
+        if("STRUCTURE".equals(input.mode()))return workflows.proposeStructure(id,input.version(),input.requestId(),input.change(),input.images());
         if(input.mode()!=null&&!input.mode().isBlank()&&!"CONTENT".equals(input.mode()))throw new IllegalArgumentException("Unknown amendment mode");
         var nodes=input.nodes();
-        if(nodes!=null&&!nodes.isEmpty())return workflows.propose(id,input.version(),input.requestId(),nodes,input.change());
-        return input.node()==null?workflows.propose(id,input.version(),input.requestId(),List.of(),input.change())
-                :workflows.propose(id,input.version(),input.requestId(),input.node(),input.change());
+        if(nodes==null||nodes.isEmpty())nodes=input.node()==null?List.of():List.of(input.node());
+        return workflows.propose(id,input.version(),input.requestId(),nodes,input.change(),input.images());
     }
     @PostMapping("/api/r1/workflows/executions/{id}/amendments/decision") @ResponseBody public Object decide(@PathVariable String id,@RequestBody AmendmentDecision input,HttpSession session) {
         requireSharedToolAdmin(id,session);
@@ -112,12 +113,12 @@ public class WorkflowConsole {
         security.requireOperator(session);
         if(!security.role(session).canAdmin()&&workflows.definition(input.definitionId()).spec().nodes().stream().anyMatch(n->!n.sharedTools().isEmpty()))
             security.requireAdmin(session);
-        return workflows.start(input.requestId(),input.definitionId(),input.version(),input.input(),input.location());
+        return workflows.start(input.requestId(),input.definitionId(),input.version(),input.input(),input.location(),input.images());
     }
     @PostMapping("/api/r1/workflows/tasks") @ResponseBody public Object simple(@RequestBody Simple input,HttpSession session) {
         security.requireOperator(session);
         if(input.sharedTools()!=null&&!input.sharedTools().isEmpty())security.requireAdmin(session);
-        return workflows.simple(input.requestId(),input.instruction(),input.location(),input.memberId(),input.assignment(),input.requiredSkills(),input.sources(),input.workspaceTools(),input.commands(),input.autonomousShell(),input.acceptance(),input.requiredCheckIds(),input.runtimeProfile(),input.sharedTools());
+        return workflows.simpleWithImages(input.requestId(),input.instruction(),input.location(),input.memberId(),input.assignment(),input.requiredSkills(),input.sources(),input.workspaceTools(),input.commands(),input.autonomousShell(),input.acceptance(),input.requiredCheckIds(),input.runtimeProfile(),input.sharedTools(),input.images());
     }
     @GetMapping("/api/r1/workflows/tasks/history") @ResponseBody
     public WorkflowRuns.TaskHistory taskHistory(HttpSession session,@RequestParam(defaultValue="current") String view,
@@ -139,13 +140,13 @@ public class WorkflowConsole {
     }
     @PostMapping("/api/r1/workflows/executions/{id}/control") @ResponseBody public Object control(@PathVariable String id,@RequestBody Control input,HttpSession session) {
         if("retry".equals(input.action()))requireSharedToolAdmin(id,session);
-        security.requireOperator(session);return workflows.control(id,input.version(),input.action(),input.answer());
+        security.requireOperator(session);return workflows.control(id,input.version(),input.action(),input.answer(),input.images());
     }
     private void requireSharedToolAdmin(String id,HttpSession session) {
         if(!security.role(session).canAdmin()&&workflows.hasSharedTools(id,security.actor(session)))security.requireAdmin(session);
     }
     @PostMapping("/api/r1/workflows/executions/{id}/inputs") @ResponseBody public Object supplement(@PathVariable String id,@RequestBody Supplement input,HttpSession session) {
-        security.requireOperator(session);return workflows.supplement(id,input.requestId(),input.text(),input.mode());
+        security.requireOperator(session);return workflows.supplement(id,input.requestId(),input.text(),input.mode(),input.images());
     }
     @ExceptionHandler(SecurityException.class) @ResponseBody public ResponseEntity<?> denied() {
         return ResponseEntity.status(403).body(Map.of("error","This workflow belongs to another user or needs a current login."));

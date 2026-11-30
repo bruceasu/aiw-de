@@ -8,12 +8,18 @@ import secrets
 import os
 import subprocess
 import tempfile
+from pathlib import Path
+import sys
 import threading
 import time
 import uuid
 
 from platform_client import PlatformError
 from store import encode
+
+# The standalone distribution can place the same shared module beside runtime.py.
+sys.path.append(str(Path(__file__).resolve().parents[2] / "personal-secretary"))
+from secretary_images import command_input, manifest, validated
 
 
 def content(row):
@@ -37,11 +43,12 @@ class Runtime:
             except OSError:
                 pass
 
-    def model(self, instruction):
+    def model(self, instruction, images=None):
         if not self.model_command:
             raise ValueError("Configure a personal model command before asking for model assistance")
         if len(instruction) > 60_000:
             raise ValueError("Private model context is too large")
+        request = command_input(instruction, images)
         environment = {key: value for key, value in os.environ.items() if not key.startswith("AIW_PERSONAL_")}
         if self.cancelled.is_set():
             raise ValueError("Personal runtime is stopping")
@@ -50,7 +57,7 @@ class Runtime:
                 stderr=subprocess.DEVNULL, env=environment, shell=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             try:
-                self.process.communicate(instruction.encode("utf-8"), timeout=120)
+                self.process.communicate(request, timeout=120)
                 if self.process.returncode != 0 or output.tell() > 64_000 or self.cancelled.is_set():
                     raise ValueError("Personal model did not return a bounded result")
                 output.seek(0)
@@ -65,20 +72,27 @@ class Runtime:
             finally:
                 self.process = None
 
-    def create_work(self, title, body, plan_id=None):
+    def create_work(self, title, body, plan_id=None, images=None):
+        images = validated(images)
         if not isinstance(title, str) or not title.strip() or len(title) > 200 or not isinstance(body, str) or len(body) > 16_000:
             raise ValueError("Provide a bounded title and private work description")
         identity = str(uuid.uuid4())
-        return self.store.put("work", identity, {"title": title, "body": body, "planId": plan_id, "state": "DRAFT"}, 0)
+        return self.store.put("work", identity, {"title": title, "body": body, "planId": plan_id, "state": "DRAFT",
+                **({"imageManifest": manifest(images)} if images else {})}, 0, images=images)
 
-    def chat(self, work_id, text):
+    def chat(self, work_id, text, images=None):
+        images = validated(images)
+        if images and isinstance(text, str) and not text.strip():
+            text = "请查看所附图片。"
         work = self.store.get("work", work_id)
         if work is None or not isinstance(text, str) or not text.strip() or len(text) > 4000:
             raise ValueError("Existing private work and a bounded message required")
         history = [row for row in self.store.list("message") if row.get("workId") == work_id][-20:]
         prompt = "Discuss this personal request. State facts, assumptions and gaps separately. Do not execute actions or claim platform authority.\n" + encode({"work": work, "history": history, "message": text})
-        reply = self.model(prompt)
-        return self.store.put("message", str(uuid.uuid4()), {"workId": work_id, "text": text, "reply": reply, "createdAt": int(time.time() * 1000)}, 0)
+        references = images or (self.store.private_images("work", work_id) if work.get("imageManifest") else [])
+        reply = self.model(prompt, references) if references else self.model(prompt)
+        return self.store.put("message", str(uuid.uuid4()), {"workId": work_id, "text": text, "reply": reply,
+                **({"imageManifest": manifest(images)} if images else {}), "createdAt": int(time.time() * 1000)}, 0, images=images)
 
     def enable(self, enabled):
         self.enabled = False

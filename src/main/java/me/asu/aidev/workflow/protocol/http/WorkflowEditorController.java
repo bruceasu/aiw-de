@@ -3,6 +3,7 @@ package me.asu.aidev.workflow.protocol.http;
 import jakarta.servlet.http.HttpSession;
 import java.time.Instant;
 import java.util.List;
+import me.asu.aidev.goal.application.GoalImages.Image;
 import me.asu.aidev.fleet.application.FleetDashboardService;
 import me.asu.aidev.webconsole.security.WebConsoleSecurityService;
 import me.asu.aidev.workspace.application.ManagedWorkspaceService;
@@ -230,7 +231,7 @@ public class WorkflowEditorController {
         return factoryPlans.getObject().requestReview(id, request.version(), security.actor(session));
     }
     public record RepairAuthorizationRequest(long planVersion, String taskId, long taskVersion, String reason,
-                                             String scope, String delegateWorkerId, boolean warningConfirmed) {}
+                                             String scope, String delegateWorkerId, boolean warningConfirmed, List<Image> images) {}
 
     @PostMapping("/api/r1/plan-editor/plans/{id}/repair-authorizations")
     @ResponseBody
@@ -238,7 +239,15 @@ public class WorkflowEditorController {
             @PathVariable String id, @RequestBody RepairAuthorizationRequest request, HttpSession session) {
         requireWrite(session);
         return repairs.authorize(id, request.taskId(), request.planVersion(), request.taskVersion(), request.scope(),
-                request.reason(), request.delegateWorkerId(), request.warningConfirmed(), security.actor(session));
+                request.reason(), request.delegateWorkerId(), request.warningConfirmed(), security.actor(session), request.images());
+    }
+
+    @GetMapping("/api/r1/plan-editor/plans/{id}/repair-authorizations/{authorizationId}/images")
+    @ResponseBody
+    public List<Image> repairImages(@PathVariable String id, @PathVariable String authorizationId, HttpSession session) {
+        requireEnabled();
+        security.requireOperator(session);
+        return repairs.images(id, authorizationId);
     }
 
     @PostMapping("/api/r1/plan-editor/plans/{id}/repair-authorizations/{authorizationId}/revoke")

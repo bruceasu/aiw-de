@@ -288,6 +288,7 @@ class SQLiteStore:
             if delete_memories:
                 targets += [("memory", row[0]) for row in db.execute("SELECT id FROM personal_record WHERE kind='memory' AND json_extract(data,'$.sourceWorkId')=?", (work_id,))]
             if delete_work:
+                targets += [("runtime", row[0]) for row in db.execute("SELECT id FROM personal_record WHERE kind='runtime' AND json_extract(data,'$.kind')='WORK_IMAGES' AND json_extract(data,'$.sourceWorkId')=?", (work_id,))]
                 targets += [("todo", row[0]) for row in db.execute("SELECT id FROM personal_record WHERE kind='todo' AND json_extract(data,'$.kind')='REMINDER' AND json_extract(data,'$.workId')=?", (work_id,))]
             if delete_work or work.get("conversationOnly"):
                 targets.append(("work", work_id))

@@ -22,7 +22,8 @@ class Store(Protocol):
     worker: str
     def get(self, kind: str, identity: str): ...
     def list(self, kind: str) -> list: ...
-    def put(self, kind: str, identity: str, value: dict, revision: int | None = None): ...
+    def put(self, kind: str, identity: str, value: dict, revision: int | None = None, *, images=None): ...
+    def private_images(self, kind, identity): ...
     def queue(self, request: str, path: str, body: dict, decision: dict | None = None): ...
     def bind_platform(self, instance: str): ...
     def pending(self) -> list: ...
@@ -38,7 +39,7 @@ class Store(Protocol):
 
 class SQLiteStore:
     """One owner/Worker per directory. Records cannot activate imported history."""
-    KINDS = {"work", "message", "policy", "template", "draft", "todo", "decision"}
+    KINDS = {"work", "message", "policy", "template", "draft", "todo", "decision", "private-images"}
 
     def __init__(self, root: Path, owner: str, worker: str):
         self.owner, self.worker = owner, worker
@@ -102,7 +103,13 @@ class SQLiteStore:
         with self.lock:
             return [{"id": row[0], "revision": row[1], **json.loads(row[2])} for row in self.db.execute("SELECT id,revision,data FROM personal_record WHERE kind=? ORDER BY id", (kind,))]
 
-    def put(self, kind, identity, value, revision=None):
+    def private_images(self, kind, identity):
+        if kind not in {"message", "work"}:
+            raise ValueError("Unknown image source")
+        record = self.get("private-images", kind + ":" + identity)
+        return record["images"] if record else []
+
+    def put(self, kind, identity, value, revision=None, *, images=None):
         if kind not in self.KINDS or not isinstance(value, dict) or "id" in value or "revision" in value:
             raise ValueError("Invalid private record")
         with self.transaction() as db:
@@ -112,6 +119,9 @@ class SQLiteStore:
                 raise ValueError("Private record changed; reload before saving")
             db.execute("INSERT INTO personal_record VALUES(?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET revision=excluded.revision,data=excluded.data", (kind, identity, current + 1, encode(value)))
             db.execute("INSERT INTO personal_history VALUES(?,?,?,?,?)", (kind, identity, current + 1, encode(value), int(time.time() * 1000)))
+            if images:
+                db.execute("INSERT INTO personal_record(kind,id,revision,data) VALUES('private-images',?,1,?)",
+                           (kind + ":" + identity, encode({"images": images})))
         return self.get(kind, identity)
 
     def queue(self, request, path, body, decision=None):

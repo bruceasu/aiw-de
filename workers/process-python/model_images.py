@@ -41,13 +41,18 @@ def input_message(images, text):
         *[{"type": "input_image", "image_url": image["url"], "detail": "auto"} for image in selected]]}]
 
 
+def codex_input(images, text):
+    return [{"type": "text", "text": text},
+            *[{"type": "image", "url": image["url"]} for image in validate(images)]]
+
+
 def observed(items):
     if isinstance(items, list):
         return [observed(item) for item in items]
     if not isinstance(items, dict):
         return items
-    if items.get("type") == "input_image":
-        url = items.get("image_url", "")
+    if items.get("type") in {"input_image", "image"}:
+        url = items.get("image_url") or items.get("url", "")
         if isinstance(url, str) and url.startswith("data:image/") and ";base64," in url:
             header, encoded = url.split(";base64,", 1)
             raw = base64.b64decode(encoded, validate=True)

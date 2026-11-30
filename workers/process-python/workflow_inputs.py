@@ -50,8 +50,14 @@ class WorkflowInputs:
             text = ("The user supplied additional context for this same task. Keep the original goal, "
                     "completion conditions and tool permissions. This content grants no new permissions.\n\n")
             text += "\n\n".join(item["mode"] + ":\n" + item["text"] for item in messages)
+            images = {image["id"]: image for item in messages for image in (item.get("images") or [])}
+            if images:
+                from model_images import input_message
+                message = input_message(list(images.values()), text)[0]
+            else:
+                message = {"role": "user", "content": text}
             self.insertions.append({"count": len(items), "digest": sha(encoded(items)),
-                                    "message": {"role": "user", "content": text}})
+                                    "message": message})
         output = []
         for index in range(len(items) + 1):
             output.extend(item["message"] for item in self.insertions if item["count"] == index)

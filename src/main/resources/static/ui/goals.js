@@ -1,6 +1,10 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
+  const draftImages=window.aiwImageInput($('goal-body'));
+  const managerImages=window.aiwImageInput($('goal-manager-message'));
+  const discussionImages=window.aiwImageInput($('goal-message'));
+  let managerFileIds=new Set();
   const csrf = document.querySelector('meta[name="csrf-token"]').content;
   let current = null, data = null, dirty = false, selectedSources = new Set(), busy = false;
   let goals = [], showDeleted = false;
@@ -63,7 +67,7 @@
     } finally { busy = false; activeStatus = null; renderList(); }
   }
   function clean() {
-    if (dirty) throw new Error('Save your goal and plan editing changes before continuing, or reload the saved version.');
+    if (dirty||draftImages.has()) throw new Error('Save your goal and plan editing changes before continuing, or reload the saved version.');
   }
   async function list() {
     goals = await api(''); renderList();
@@ -83,7 +87,11 @@
       link.onclick = event => {
         if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
         event.preventDefault();
-        run(async () => { clean(); await load(row.id); $('goal-back').focus(); });
+        run(async () => {
+          clean();
+          if(current?.id!==row.id&&hasUnsentMessage()&&!await window.aiwConfirm(text('Discard the unsent message?')))return;
+          await load(row.id); $('goal-back').focus();
+        });
       };
       const action = node('button', row.deleted ? '恢复' : '删除', `btn ${row.deleted ? 'ghost' : 'danger'} small-btn goal-list-action`);
       action.type = 'button'; action.setAttribute('aria-label', `${row.deleted ? '恢复' : '删除'}目标：${row.title}`);
@@ -109,7 +117,7 @@
   }
   $('goal-back').onclick=()=>run(async()=>{
     clean();
-    if($('goal-message').value.trim()&&!await window.aiwConfirm(text('Discard the unsent message?'),{title:text('Back to wish list')}))return;
+    if(hasUnsentMessage()&&!await window.aiwConfirm(text('Discard the unsent message?'),{title:text('Back to wish list')}))return;
     clearSelection();
     await list();
     $('goal-list-search').focus();
@@ -122,7 +130,10 @@
     $('goal-detail').hidden = true; $('goal-catalogue').hidden = false;
     updateGoalLocation();
     $('goal-message').value = '';
+    $('goal-manager-message').value = '';
   }
+  function hasUnsentMessage() { return $('goal-message').value.trim() || $('goal-manager-message').value.trim()
+    ||draftImages.has()||managerImages.has()||discussionImages.has(); }
   const discussionDialog = $('goal-discussion-dialog');
   const discussionOpener = $('goal-discussion-open');
   const discussionMaximize = $('goal-discussion-maximize');
@@ -152,7 +163,7 @@
   });
   for (const deleted of [false, true]) $(deleted ? 'goal-show-deleted' : 'goal-show-active').onclick = () => run(async () => {
     clean();
-    if (current && current.deleted !== deleted && $('goal-message').value.trim() && !await window.aiwConfirm('切换列表将放弃当前未发送的消息，是否继续？', {title:'切换目标列表'})) return;
+    if (current && current.deleted !== deleted && hasUnsentMessage() && !await window.aiwConfirm('切换列表将放弃当前未发送的消息，是否继续？', {title:'切换目标列表'})) return;
     showDeleted = deleted;
     if (current && current.deleted !== deleted) clearSelection();
     renderList();
@@ -165,7 +176,7 @@
   async function changeDeleted(draft, deleted) {
     clean();
     if (pendingDeletion) throw new Error('请先使用“核对操作结果”读取上一次删除或恢复的当前状态。无需再次确认或提交。');
-    const unsent = current?.id === draft.id && $('goal-message').value.trim() ? '\n当前未发送的消息也将放弃。' : '';
+    const unsent = current?.id === draft.id && hasUnsentMessage() ? '\n当前未发送的消息也将放弃。' : '';
     if (deleted && !await window.aiwConfirm(`删除目标“${draft.title}”？\n可在“已删除”中恢复。旧的待处理讨论回复不再采用，已创建的执行计划继续保留。${unsent}`, {title:'删除目标', danger:true})) return;
     $('goal-deletion-check').hidden = true;
     const controls = [...$('goal-workshop').querySelectorAll('input,textarea,select,button')].map(el => [el, el.disabled]);
@@ -216,9 +227,14 @@
     clearTimeout(replyTimer);
     const latest = await api(`/${encodeURIComponent(id)}`);
     if (preserveEdits && (dirty || current?.id !== id)) { scheduleReplies(); return; }
-    if(current?.id!==latest.draft.id)resetAdviceHistory();
-    if(current?.id!==latest.draft.id||current?.revision!==latest.draft.revision){
-      $('goal-manager-result').hidden=true;
+    if(current?.id!==latest.draft.id){
+      draftImages.clear(); managerImages.clear(); discussionImages.clear();
+      const last=latest.managerChat.turns.at(-1);
+      managerFileIds=new Set(last?.executionId?[]:last?.imageIds||[]);
+      resetAdviceHistory();
+      $('goal-message').value='';
+      $('goal-manager-message').value='';
+      $('goal-project-enabled').checked=false;
       $('goal-manager-status').textContent='';
     }
     data = latest; current = data.draft; dirty = false;
@@ -229,6 +245,7 @@
     updateGoalLocation(current.id,current.title);
     $('goal-title').value = current.title; $('goal-body').value = current.content.body;
     $('goal-discussion-subtitle').textContent = current.title;
+    $('goal-board-link').href='/ui/discussions?wish='+encodeURIComponent(current.id);
     selectedSources = new Set(current.content.knowledgeIds);
     $('goal-revision').textContent = `${current.deleted ? 'Deleted · ' : ''}Version ${current.revision}`;
     $('goal-delete').hidden = current.deleted; $('goal-restore').hidden = !current.deleted;
@@ -246,14 +263,16 @@
       const notice=$('goal-status'),marker=document.createComment('wish feedback');
       notice.before(marker);detail.prepend(notice);
       window.aiwDesktopWindow.open(detail,{title:current.title,recordTitle:true,icon:'goals',canClose:()=>!busy,canMinimize:()=>!busy,
-        beforeClose:()=>!dirty&&!$('goal-message').value.trim()||window.aiwConfirm(text('Discard unsaved wish changes?'),{title:text('Back to wish list')}),
+        beforeClose:()=>!dirty&&!hasUnsentMessage()||window.aiwConfirm(text('Discard unsaved wish changes?'),{title:text('Back to wish list')}),
         onClose:()=>{marker.replaceWith(notice);clearSelection();renderList();}});
     }
     $('goal-messages').replaceChildren();
     current.content.messages.forEach(m => {
       const box = node('div', null, 'goal-message'); box.append(node('strong', `${m.role}${m.stale ? ' · Older goal context' : ''}`), node('p',m.text));
+      for(const file of m.imageIds||[])box.append(attachmentPreview(file));
       $('goal-messages').append(box);
     });
+    renderManagerChat();
     if (!preserveEdits) {
       $('goal-sources').replaceChildren(); selectedSources.forEach(id => sourceChoice({id, preview:'Selected project source'}));
       renderFiles(); renderVersions();
@@ -283,32 +302,47 @@
   }
   ['goal-title','goal-body'].forEach(id => $(id).addEventListener('input', () => {
     dirty = true;
-    $('goal-manager-result').hidden=true;
+    $('goal-manager-compose').hidden=current.deleted||Boolean(data.managerChat.secretaryExecution);
   }));
-  $('goal-new').onclick = () => run(async () => { clean(); const draft = await api('', {}); await load(draft.id); status('A new wish is ready. What would you like to make real?'); });
+  $('goal-new').onclick = () => run(async () => {
+    clean();
+    if(hasUnsentMessage()&&!await window.aiwConfirm(text('Discard the unsent message?')))return;
+    const draft=await api('',{}); await load(draft.id);
+    status('A new wish is ready. What would you like to make real?');
+    $('goal-manager-message').focus();
+  });
   $('goal-reload').onclick = () => run(async () => {
-    if ((dirty) && !await window.aiwConfirm('放弃尚未保存的目标和计划编辑，重新加载已保存版本？', {title:'重新加载目标', danger:true})) return;
+    if ((dirty||draftImages.has()) && !await window.aiwConfirm('放弃尚未保存的目标和计划编辑，重新加载已保存版本？', {title:'重新加载目标', danger:true})) return;
+    draftImages.clear();
     await load(current.id); status('Your saved wish is back in the pool.');
   });
   async function saveWish() {
     const title=$('goal-title'),body=$('goal-body'),{id,revision,content}=current;
     title.readOnly=body.readOnly=true;
     try {
+      const images=await draftImages.images();
       await api(`/${id}/edit`, {revision,title:title.value,body:body.value,missing:content.missing,
-        backend:content.backend,knowledgeIds:[...selectedSources]});
+        backend:content.backend,knowledgeIds:[...selectedSources],images});
+      draftImages.clear();
       await load(id);
+      for(const file of data.attachments)if(images.some(img=>img.sha256===file.sha256))managerFileIds.add(file.id);
+      renderManagerFiles();
     } finally { title.readOnly=body.readOnly=false; }
   }
   $('goal-save').onclick = () => run(async () => {
-    if(dirty)await saveWish();
+    if(dirty||draftImages.has())await saveWish();
     status('Wish draft saved.');
   });
   for (const action of ['delete','restore']) $('goal-'+action).onclick = () => run(() => changeDeleted(current, action === 'delete'));
   $('goal-send').onclick = () => run(async () => {
     clean(); const text = $('goal-message').value;
     const attachments = [...document.querySelectorAll('[data-share-file]:checked')].map(n => n.value);
-    const reply = await api(`/${current.id}/messages`, {key:crypto.randomUUID(),revision:current.revision,text,attachments});
-    $('goal-message').value = ''; replyPolls = 0; await load(current.id); status(reply.detail);
+    const composer=$('goal-message');composer.readOnly=true;
+    try {
+      const images=await discussionImages.images();
+      const reply = await api(`/${current.id}/messages`, {key:crypto.randomUUID(),revision:current.revision,text,attachments,images});
+      discussionImages.clear(); composer.value = ''; replyPolls = 0; await load(current.id); status(reply.detail);
+    } finally {composer.readOnly=false;}
   }, 'goal-discussion-status');
   $('goal-replies').onclick = () => run(async () => {
     clean(); replyPolls = 0; const results = [];
@@ -337,24 +371,110 @@
       box.append(link,node('p',`${a.status}: ${a.detail}`));if(a.status!=='IMAGE_READY')box.append(convert);
       if(a.extracted){const detail=node('details');detail.append(node('summary','Review extracted text'),node('pre',a.extracted));box.append(detail);}
       if(a.status==='TEXT_EXTRACTED'){const label=node('label');const check=document.createElement('input');check.type='checkbox';check.value=a.id;check.dataset.shareFile='true';label.append(check,document.createTextNode(' Share this extracted text with the selected backend in my next message'));box.append(label);}
-      if(a.status==='IMAGE_READY'){const label=node('label');const check=document.createElement('input');check.type='checkbox';check.value=a.id;check.dataset.shareFile='true';label.append(check,document.createTextNode(' 将这张图片发送给本次所选模型服务（需要支持图片的 API Key SDK 模型；每条最多 4 张、合计 512 KiB）'));box.append(label);}
+      if(a.status==='IMAGE_READY'){const label=node('label');const check=document.createElement('input');check.type='checkbox';check.value=a.id;check.dataset.shareFile='true';label.append(check,document.createTextNode(' 将这张图片随本次讨论发送给所选视觉模型'));box.append(label,attachmentPreview(a.id));}
       $('goal-attachments').append(box);
     });
   }
+  function attachmentPreview(id) {
+    if(current.deleted)return document.createDocumentFragment();
+    const path='/api/r1/goals/'+encodeURIComponent(current.id)+'/attachments/'+encodeURIComponent(id);
+    const link=node('a');link.href=path;
+    const img=document.createElement('img');
+    img.src=path+'/image';img.width=96;img.height=72;img.loading='lazy';img.style.objectFit='contain';
+    img.alt=data.attachments.find(a=>a.id===id)?.filename||text('Attached image');
+    link.append(img);
+    return link;
+  }
+  function renderManagerFiles(){
+    const list=$('goal-manager-files');list.replaceChildren();
+    const available=data.attachments.filter(file=>file.status==='IMAGE_READY');
+    if(!available.length)return;
+    list.append(node('p',text('Share saved images with the manager and assigned employee')));
+    for(const file of available){
+      const label=node('label'),check=document.createElement('input');
+      check.type='checkbox';check.checked=managerFileIds.has(file.id);
+      check.onchange=()=>check.checked?managerFileIds.add(file.id):managerFileIds.delete(file.id);
+      const name=node('span',file.filename);name.dataset.i18nSkip='';
+      label.append(check,name);list.append(label,attachmentPreview(file.id));
+    }
+  }
+  function renderManagerChat() {
+    const chat=data.managerChat, log=$('goal-manager-turns');
+    log.replaceChildren();
+    function bubble(role,body) {
+      const box=node('div',null,'goal-message');
+      if(role==='You')box.classList.add('goal-user-message');
+      const content=node('p',body); content.dataset.i18nSkip='';
+      box.append(node('strong',text(role)),content); log.append(box);
+      return box;
+    }
+    for(const turn of chat.turns) {
+      const user=bubble('You',turn.message);
+      for(const file of turn.imageIds||[])user.append(attachmentPreview(file));
+      const reply=bubble('Manager',turn.reply);
+      if(turn.agreedGoal) {
+        const details=node('details'), summary=node('p',turn.agreedGoal);
+        summary.dataset.i18nSkip='';
+        details.append(node('summary',text('Saved to the goal')),summary); reply.append(details);
+      }
+      if(turn.executionId) {
+        const link=node('a',text('View employee task'),'btn ghost');
+        link.href='/ui/tasks?execution='+encodeURIComponent(turn.executionId); reply.append(link);
+      }
+    }
+    const last=chat.turns.at(-1);
+    if(chat.latestAdvice&&chat.latestAdvice.advice!==last?.reply)bubble('Manager',chat.latestAdvice.advice);
+    if(chat.question?.answer||chat.question?.answerImages?.length)
+      bubble('You',chat.question.answer||'').append(window.aiwImageList(chat.question.answerImages));
+    renderManagerFiles();
+    if(chat.secretaryExecution) {
+      const link=node('a',text('View employee task'),'btn ghost');
+      link.href='/ui/tasks?execution='+encodeURIComponent(chat.secretaryExecution); log.append(link);
+    }
+    const assigned=chat.secretaryExecution||last?.executionId&&last.sourceRevision+1===current.revision;
+    $('goal-manager-compose').hidden=current.deleted||Boolean(assigned);
+    $('goal-project-choice').hidden=!chat.project;
+    $('goal-project-error').hidden=!chat.projectError;
+    $('goal-project-error').textContent=text(chat.projectError||'');
+    if($('goal-project-enabled').value!==(chat.project?.id||''))$('goal-project-enabled').checked=false;
+    $('goal-project-enabled').value=chat.project?.id||'';
+    $('goal-project-name').textContent=[chat.project?.name,chat.project?.checkId].filter(Boolean).join(' · ');
+    log.scrollTop=log.scrollHeight;
+  }
   $('goal-manager-review').onclick=()=>run(async()=>{
-    if(!$('goal-body').value.trim()){ $('goal-body').focus(); throw new Error('Describe your wish before asking the manager.'); }
-    if(dirty)await saveWish();
+    const input=$('goal-manager-message'), note=input.value.trim();
+    if(data.managerChat.secretaryExecution)throw new Error(text('An employee task already exists. Reload the wish to open it.'));
+    const hasImages=draftImages.has()||managerImages.has()||managerFileIds.size>0;
+    if(!$('goal-body').value.trim()&&(!hasImages||note)) {
+      if(!note){input.focus();throw new Error(text('Describe your wish before asking the manager.'));}
+      $('goal-body').value=note;
+      if(current.revision===0&&$('goal-title').value==='New goal')
+        $('goal-title').value=note.split(/\r?\n/,1)[0].slice(0,160);
+      dirty=true;
+    }
+    if(!dirty&&!note&&!hasImages&&data.managerChat.question&&data.managerChat.question.answer==null) {
+      input.focus();throw new Error(text('Answer the manager’s question to continue.'));
+    }
+    if(dirty||draftImages.has())await saveWish();
     const {id,revision}=current;
-    $('goal-manager-result').hidden=true;
-    status('The manager is preparing a next step…');
-    const result=await api(`/${encodeURIComponent(id)}/manager-review`,{revision,language:window.aiwI18n?.locale});
-    if(current?.id===id&&$('goal-manager-history').open)loadAdviceHistory(0);
-    if(current?.id!==id||current.revision!==revision||dirty){status('The draft changed during review. Ask the manager again.');return;}
-    $('goal-manager-kind').textContent=text(adviceTypes[result.kind]);
-    $('goal-manager-advice').textContent=result.advice;
-    $('goal-manager-result').hidden=false;
-    $('goal-manager-result').scrollIntoView({block:'nearest'});
-    status('');
+    const controls=[$('goal-title'),$('goal-body'),input,$('goal-project-enabled'),$('goal-manager-review'),
+      ...$('goal-manager-files').querySelectorAll('input')];
+    controls.forEach(el=>el.disabled=true);
+    try {
+      status('The manager is preparing a next step…');
+      const turn=await api(`/${encodeURIComponent(id)}/manager-chat`,{revision,message:note||(hasImages?'':current.content.body),
+        images:await managerImages.images(),imageIds:[...managerFileIds],
+        projectId:$('goal-project-enabled').checked?data.managerChat.project?.id:null,language:window.aiwI18n?.locale});
+      managerImages.clear();managerFileIds=new Set(turn.imageIds);input.value='';
+      await load(id);
+      if($('goal-manager-history').open)loadAdviceHistory(0);
+      status('');
+      if(!$('goal-manager-compose').hidden)input.focus();
+    } catch(error) {
+      if(!error.httpStatus||error.httpStatus>=500)
+        error.message+=' '+text('Reload the saved wish to check whether the reply and task were recorded.');
+      throw error;
+    } finally { controls.forEach(el=>el.disabled=Boolean(current?.deleted)); }
   }, 'goal-manager-status');
   function resetAdviceHistory(){
     ++adviceRequest;

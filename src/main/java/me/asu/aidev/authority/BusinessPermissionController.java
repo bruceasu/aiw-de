@@ -24,7 +24,7 @@ public class BusinessPermissionController {
             ObjectProvider<WorkflowPlanService> plans,ObjectProvider<ActionAdmissionService> admission) {
         this.repo=repo;this.boundary=boundary;this.grants=grants;this.permissions=permissions;this.preparer=preparer;this.targets=targets;this.plans=plans;this.admission=admission;
     }
-    private <T>T read(String raw,Class<T> type) {if(raw.length()>32768)throw new IllegalArgumentException("Bounded request required");return repo.decode(raw,type);}
+    private <T>T read(String raw,Class<T> type) {if(raw.length()>(type==Selection.class?800000:32768))throw new IllegalArgumentException("Bounded request required");return repo.decode(raw,type);}
     private AuthorityBoundary.Principal principal(HttpServletRequest request) {return Objects.requireNonNull((AuthorityBoundary.Principal)request.getAttribute("authorityPrincipal"));}
     @PostMapping("/action-permissions") public Object issue(@RequestBody String raw) {return permissions.view(permissions.issue(read(raw,Issue.class),boundary.human()));}
     @PostMapping("/action-permissions/batch") public Object issueBatch(@RequestBody String raw) {

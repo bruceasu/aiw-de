@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import me.asu.aidev.goal.application.GoalAttachments;
+import me.asu.aidev.goal.application.GoalImages;
 import me.asu.aidev.authority.AuthorityBoundary;
 import me.asu.aidev.authority.AuthorityRepository;
 import me.asu.aidev.execution.config.AgentFactorySettings;
@@ -95,6 +97,36 @@ class WorkflowBusinessRoutingTest {
         verify(plans,times(1)).createWorkflowExecution(any(),anyInt(),anyInt(),anyString(),anySet(),anySet());
     }
 
+    @Test void pictureHandoffAndQueuedSupplementFreezeTheBytesForOnlyTheirOwnTask() {
+        jdbc.execute("CREATE TABLE workflow_task_images(task_id TEXT PRIMARY KEY,images_json TEXT NOT NULL)");
+        String png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jk1sAAAAASUVORK5CYII=";
+        var image=new GoalImages.Image("screenshot","image/png",GoalAttachments.hash(java.util.Base64.getDecoder().decode(png)),png);
+        var run=runs.simpleWithImages("image-start","Read the screenshot",null,null,WorkflowRuns.Assignment.GENERAL,
+                List.of(),List.of(),false,List.of(),false,null,List.of(),null,List.of(),List.of(image));
+        var task=new WorkTask(new TaskId(run.taskId),TaskType.EXTERNAL_WORK,TaskState.READY,"flexible-plan",run.id,
+                Set.of(GoalImages.CAPABILITY),"general-work","Read the screenshot",null,null,TaskPriority.NORMAL,1,Instant.EPOCH,Instant.EPOCH);
+        assertThat(runs.images(task)).containsExactly(image);
+        assertThat(run.events).allSatisfy(e->assertThat(e.content()).doesNotContain(png));
+        verify(plans).createWorkflowExecution(any(),anyInt(),anyInt(),argThat(s->!s.contains(png)),eq(Set.of(GoalImages.CAPABILITY)),eq(Set.of()));
+        assertThatThrownBy(()->runs.simple("image-start","Read the screenshot",null,null,WorkflowRuns.Assignment.GENERAL,List.of(),List.of()))
+                .isInstanceOf(IllegalStateException.class);
+
+        var other=runs.simple("text-start","Review",null,null,WorkflowRuns.Assignment.GENERAL,List.of(),List.of());
+        var waiting=new WorkTask(new TaskId(other.taskId),TaskType.EXTERNAL_WORK,TaskState.READY,"flexible-plan",other.id,
+                Set.of(),"general-work","Review",null,null,TaskPriority.NORMAL,1,Instant.EPOCH,Instant.EPOCH);
+        assertThat(runs.images(waiting)).isEmpty();
+        when(tasks.find(waiting.id())).thenReturn(Optional.of(waiting));
+        doReturn(List.of(waiting)).when(plans).effectiveSteps(other.id);
+        when(tasks.cancelInactive(eq(waiting.id()),eq(TaskState.READY),any())).thenReturn(true);
+        var updated=runs.supplement(other.id,"extra","","CONTEXT",List.of(image));
+        assertThat(updated.taskId).isNotEqualTo(other.taskId);
+        assertThat(updated.inputs.getFirst().state).isEqualTo("CONTEXT");
+        assertThat(updated.context).doesNotContain(png);
+        assertThat(jdbc.queryForObject("SELECT images_json FROM workflow_task_images WHERE task_id=?",String.class,updated.taskId)).contains(png);
+        assertThat(runs.supplement(other.id,"extra","","CONTEXT",List.of(image)).taskId).isEqualTo(updated.taskId);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM workflow_task_images",Integer.class)).isEqualTo(2);
+    }
+
     @Test void theSameBusinessWorkflowCanTakeBothRoutesWithoutDispatchingAWorkerTask() {
         var rule=new WorkflowRuns.Node("receipt","Check receipt",WorkflowRuns.Kind.RULE,"",null,
                 Map.of("match","confirm","otherwise","missing"),null,null,List.of(),false,List.of(),null,
@@ -167,7 +199,10 @@ class WorkflowBusinessRoutingTest {
         var resumed=runs.control(failed.id,failed.version,"retry",null);
         var selected=new ManagerProfileSelection.Result("result","precise",2,"Fits");
         runs.finishProfile(run.id,request.version(),selected,null);
-        verifyNoInteractions(profiles);
+        verify(profiles).requireRegistered(Set.of("quick","precise"));
+        verify(profiles,never()).resolve(any());
+        verify(profiles,never()).bind(any(),any());
+        verify(plans,never()).createWorkflowExecution(any(),anyInt(),anyInt(),anyString(),anySet(),anySet());
         runs.finishProfile(run.id,resumed.version,selected,null);
         var active=runs.start("manager",definition.id(),definition.version(),"Private input",null);
         assertThat(active.state).isEqualTo("RUNNING");

@@ -2,6 +2,9 @@
 (() => {
   const $=id=>document.getElementById(id),owner=document.querySelector('meta[name="configuration-owner"]').content;
   const csrf=document.querySelector('meta[name="csrf-token"]').content,initial=new URLSearchParams(location.search);
+  const inputImages=window.aiwImageInput($('wb-input-text')),branchImages=window.aiwImageInput($('wb-branch-text'));
+  for(const [field,picker] of [[$('wb-input-text'),inputImages],[$('wb-branch-text'),branchImages]])
+    field.addEventListener('aiw:image-change',()=>{field.required=!picker.has();});
   let deferGuarded=initial.get('source')==='native';
   const labels={RUNNING:'执行中',CLAIMED:'已领取',COMPLETED:'已完成',SUCCEEDED:'成功',FAILED:'失败',EXPIRED:'已过期',CANCELLED:'已撤回',WAITING_INPUT:'等待人工',UNKNOWN:'结果未知',STARTED:'进行中',REJECTED:'未获准',QUEUED:'等待领取',RESERVED:'已领取，等待模型结果确认',DELIVERED:'已递交模型',FINALIZING:'正在收尾'};
   const label=value=>labels[value]||value||'未记录';
@@ -31,16 +34,22 @@
     return {requestId:'work-'+crypto.randomUUID(),action,taskId:state.taskId,attemptId:state.attemptId,instructionRevision:state.basis.instructionRevision,
       mode:null,text:null,messageId:null,parentId:null,title:null,resultRevision:null,...extra};
   }
+  function clearSubmitted(action){
+    if(action==='SEND'){inputImages.clear();$('wb-input-text').value='';}
+    if(action==='BRANCH'){branchImages.clear();$('wb-branch-text').value='';}
+  }
   async function submit(body){
     if(busy||pending||loading)return;busy=true;sync();
-    try{await request('candidates?kind=workbench',body,true);feedback('请求已记录，请按收据确认实际处理状态。');await refresh(true);}
+    try{await request('candidates?kind=workbench',body,true);
+      clearSubmitted(body.action);
+      feedback('请求已记录，请按收据确认实际处理状态。');await refresh(true);}
     catch(e){if(e.uncertain){pending={body,checked:false};$('wb-pending-text').textContent='提交结果未知。先刷新核对原收据，再按需要重试同一个请求；不会另换标识重复提交。';}feedback(e.message,'error');}
     finally{busy=false;sync();}
   }
   async function reconcile(){
     if(!pending)return;const captured=pending,result=await request('state?kind=workbench-receipt',{requestId:captured.body.requestId});
     if(pending!==captured)return;
-    if(result.found){pending=null;feedback('已核对原请求有记录，没有重复提交。');}
+    if(result.found){clearSubmitted(captured.body.action);pending=null;feedback('已核对原请求有记录，没有重复提交。');}
     else{captured.checked=true;$('wb-pending-text').textContent='暂未找到原收据。可显式重试同一个原请求，服务器将按原标识核对。';}
   }
   function options(select,items,value){select.replaceChildren();for(const [id,text] of items)select.add(new Option(text,id));select.value=value||'';}
@@ -73,6 +82,7 @@
     for(const message of state.messages){const batch=state.batches.find(b=>b.batch_id===message.batch_id),e=entry();
       const unknown=message.state==='RESERVED'&&(batch?.operation_state==='UNKNOWN'||!['RUNNING','CLAIMED'].includes(e?.attemptState));
       const card=node('article',null,'workbench-record');card.append(node('h3',(message.mode==='STEER'?'当前补充':'后续排队')+' · '+(unknown?'递交结果待核对':label(message.state))),node('pre',message.body));
+      showImages(card,message.id);
       if(message.state==='QUEUED'&&!['RUNNING','CLAIMED'].includes(e?.attemptState))card.append(node('p','原尝试已结束，此项没有执行；不会自动转移或重新派发。','help'));
       if(message.state==='QUEUED'){const cancel=node('button','撤回未领取内容','btn ghost');cancel.type='button';cancel.dataset.wbAction='true';cancel.addEventListener('click',()=>submit(command('CANCEL',{messageId:message.id})));card.append(cancel);}host.append(card);}
     if(!host.childElementCount)host.append(node('p','尚无补充或排队内容。','empty'));
@@ -84,6 +94,7 @@
     for(const branch of state.branches){const card=node('article',null,'workbench-record'),pick=node('label',null,'configuration-command'),check=node('input');check.type='checkbox';check.checked=compare.has(branch.id);check.addEventListener('change',()=>{if(check.checked)compare.add(branch.id);else compare.delete(branch.id);});pick.append(check,node('strong',branch.title));card.append(pick);
       if(branch.parent_id)card.append(node('p','继续自：'+(byId.get(branch.parent_id)?.title||'原方案'),'muted'));
       card.append(node('pre',branch.body),node('p','结果版本：'+(branch.result_revision||'未关联代码结果'),'help'));
+      showImages(card,branch.id);
       const choice=state.choices.find(c=>c.node_id===branch.id);if(choice)card.append(node('p',(choice.decision==='SELECT'?'已记录采用：':'已记录放弃：')+choice.reason,'help'));
       const provenance=node('details');provenance.append(node('summary','来源与选择记录'),node('p','原尝试：'+branch.attempt_id+' · 指令版本 '+branch.instruction_revision),node('p','记录人：'+branch.actor+' · '+new Date(branch.created_ms).toLocaleString(window.aiwI18n?.locale || 'en')));
       const history=node('div');provenance.append(history);let loaded=false;
@@ -91,8 +102,22 @@
       const reason=node('input');reason.maxLength=2000;reason.placeholder='采用或放弃的原因';reason.value=reasons.get(branch.id)||'';reason.addEventListener('input',()=>reasons.set(branch.id,reason.value));
       const field=node('label','选择原因','field');field.append(reason);card.append(field);const actions=node('div',null,'configuration-form-actions');
       for(const [action,text] of [['SELECT','记录采用'],['DISCARD','记录放弃']]){const button=node('button',text,'btn ghost');button.type='button';button.dataset.wbAction='true';button.addEventListener('click',()=>{if(!reason.value.trim()){feedback('请填写选择原因。','warn');return;}submit(command(action,{messageId:branch.id,text:reason.value}));});actions.append(button);}
-      const use=node('button','带入补充草稿','btn ghost');use.type='button';use.dataset.wbAction='true';use.addEventListener('click',()=>{$('wb-input-text').value='请在当前任务范围内继续探索方案「'+branch.title+'」：\n'+branch.body;tab('inputs');feedback('方案已带入草稿，请核对并按需要缩短到 4000 字以内，再明确提交。');});actions.append(use);card.append(actions);host.append(card);}
+      const use=node('button','带入补充草稿','btn ghost');use.type='button';use.dataset.wbAction='true';use.addEventListener('click',async()=>{
+        const current=epoch;
+        try{const images=await readImages(branch.id);if(current!==epoch)return;
+          inputImages.restore(images);$('wb-input-text').value='请在当前任务范围内继续探索方案「'+branch.title+'」：\n'+branch.body;
+          tab('inputs');feedback('方案已带入草稿，请核对并按需要缩短到 4000 字以内，再明确提交。');
+        }catch(e){feedback(e.message,'error');}
+      });actions.append(use);card.append(actions);host.append(card);}
     if(!host.childElementCount)host.append(node('p','尚未记录探索方案。','empty'));
+  }
+  function readImages(id){
+    return state.imageRefs?.includes(id)?request('state?kind=workbench-images',{taskId:state.taskId,nodeId:id}):Promise.resolve([]);
+  }
+  function showImages(card,id){
+    if(!state.imageRefs?.includes(id))return;
+    const button=node('button','查看附图','btn ghost');button.type='button';card.append(button);
+    button.onclick=async()=>{try{button.replaceWith(window.aiwImageList(await readImages(id)));}catch(e){feedback(e.message,'error');}};
   }
   async function refresh(internal=false){
     if(deferGuarded){
@@ -118,9 +143,19 @@
   $('wb-task').addEventListener('change',()=>{task=$('wb-task').value;attempt=null;compare.clear();reasons.clear();$('wb-input-text').value='';$('wb-branch-text').value='';$('wb-branch-title').value='';refresh();});
   $('wb-attempt').addEventListener('change',()=>{attempt=$('wb-attempt').value;refresh();});
   $('wr-source').addEventListener('change',()=>{if(deferGuarded&&$('wr-source').value==='guarded'){deferGuarded=false;refresh();}});
-  $('wb-input-form').addEventListener('submit',event=>{event.preventDefault();const text=$('wb-input-text').value;if(!canInput()||!text.trim()||text.length>4000){feedback('请核对当前尝试，并将补充内容限制在 4000 字以内。','warn');return;}submit(command('SEND',{mode:$('wb-mode').value,text}));});
-  $('wb-branch-form').addEventListener('submit',event=>{event.preventDefault();submit(command('BRANCH',{title:$('wb-branch-title').value,text:$('wb-branch-text').value,parentId:$('wb-parent').value||null,resultRevision:$('wb-branch-result').checked?entry().resultRevision:null}));});
-  $('wb-retry').addEventListener('click',async()=>{if(!pending?.checked||busy||loading)return;const captured=pending;busy=true;sync();try{await request('candidates?kind=workbench',captured.body,true);if(pending===captured)pending=null;feedback('原请求已确认。');await refresh(true);}catch(e){feedback(e.message,'error');}finally{busy=false;sync();}});
+  for(const field of [$('wb-task'),$('wb-attempt')])field.addEventListener('change',()=>{inputImages.clear();branchImages.clear();});
+  $('wb-input-form').addEventListener('submit',async event=>{
+    event.preventDefault();const text=$('wb-input-text').value;
+    if(!canInput()||(!text.trim()&&!inputImages.has())||text.length>4000){feedback('请核对当前尝试，并填写补充内容或选择图片。','warn');return;}
+    const body=command('SEND',{mode:$('wb-mode').value,text:text.trim()||'见附图。'});
+    try{body.images=await inputImages.images();await submit(body);}catch(e){feedback(e.message,'error');}
+  });
+  $('wb-branch-form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const body=command('BRANCH',{title:$('wb-branch-title').value,text:$('wb-branch-text').value.trim()||'见附图。',parentId:$('wb-parent').value||null,resultRevision:$('wb-branch-result').checked?entry().resultRevision:null});
+    try{body.images=await branchImages.images();await submit(body);}catch(e){feedback(e.message,'error');}
+  });
+  $('wb-retry').addEventListener('click',async()=>{if(!pending?.checked||busy||loading)return;const captured=pending;busy=true;sync();try{await request('candidates?kind=workbench',captured.body,true);if(pending===captured){clearSubmitted(captured.body.action);pending=null;}feedback('原请求已确认。');await refresh(true);}catch(e){feedback(e.message,'error');}finally{busy=false;sync();}});
   $('wb-compare').addEventListener('click',()=>{const chosen=state?.branches.filter(b=>compare.has(b.id))||[];if(chosen.length<2||chosen.length>3){feedback('请选择两至三个方案比较。','warn');return;}const host=$('wb-comparison');host.replaceChildren(node('h2','方案比较'));const grid=node('div',null,'workbench-comparison');for(const branch of chosen){const card=node('article',null,'workbench-record');card.append(node('h3',branch.title),node('pre',branch.body),node('p','结果版本：'+(branch.result_revision||'未关联'),'help'));grid.append(card);}host.append(grid);host.hidden=false;});
   window.addEventListener('pagehide',()=>{epoch++;state=null;for(const id of ['wb-summary','wb-operations','wb-messages','wb-branches','wb-comparison','wb-task','wb-attempt'])$(id).replaceChildren();for(const id of ['wb-input-text','wb-branch-title','wb-branch-text'])$(id).value='';compare.clear();reasons.clear();});
   window.addEventListener('pageshow',event=>{if(event.persisted){loading=false;busy=false;refresh();}});refresh();

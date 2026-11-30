@@ -7,7 +7,7 @@ import types
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
-from model_images import input_message, observed, validate, wrap
+from model_images import codex_input, input_message, observed, validate, wrap
 
 
 def image():
@@ -30,6 +30,30 @@ class ModelImagesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(raw[0]["content"][1]["type"], "input_image")
         self.assertIn(value["sha256"], json.dumps(visible))
         self.assertNotIn(value["base64"], json.dumps(visible))
+        codex = codex_input([value], "question")
+        self.assertEqual(codex[1], {"type": "image", "url": raw[0]["content"][1]["image_url"]})
+        self.assertIn(value["sha256"], json.dumps(observed(codex)))
+        self.assertNotIn(value["base64"], json.dumps(observed(codex)))
+
+    def test_live_workbench_supplement_delivers_image_and_seals_receipt(self):
+        from context_window import sha
+        from operator_inputs import OperatorInputs, PROTOCOL
+        value, actions = image(), []
+        def post(path, body):
+            actions.append(body)
+            if body["action"] == "RESERVE" and len(actions) == 2:
+                return {"protocol": PROTOCOL, "batchId": "one", "state": "RESERVED", "digest": "batch-digest",
+                        "messages": [{"id": "picture", "text": "", "digest": sha(""), "mode": "STEER", "images": [value]}]}
+            return {"protocol": PROTOCOL, "phase": "RUNNING"}
+        inputs = OperatorInputs(SimpleNamespace(attempt=SimpleNamespace(check=lambda: None),
+            client=SimpleNamespace(_post=post), base="/worker", lease="active"), images_supported=True)
+        delivered = inputs.project([])
+        self.assertEqual(actions[0]["mode"], "IMAGES")
+        self.assertEqual(delivered[0]["content"][1]["image_url"], "data:image/png;base64," + value["base64"])
+        inputs.link("operation")
+        inputs.delivered("operation")
+        self.assertEqual([(a["action"], a["batchDigest"]) for a in actions[-2:]], [("LINK", "batch-digest"), ("ACK", "batch-digest")])
+        self.assertEqual(inputs.project([]), delivered)
 
     async def test_files_are_reused_within_request_and_only_created_ids_are_deleted(self):
         created, deleted, events = [], [], []

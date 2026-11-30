@@ -24,12 +24,13 @@ public class GoalController {
     @org.springframework.beans.factory.annotation.Autowired private ManagerProfileSelection manager;
     @org.springframework.beans.factory.annotation.Autowired private DiscussionBoard board;
     @org.springframework.beans.factory.annotation.Autowired private GoalManagerAdvice managerAdvice;
+    @org.springframework.beans.factory.annotation.Autowired private GoalManagerChat managerChat;
     public GoalController(GoalRepository repo, GoalDiscussionService discussion, GoalAttachments attachments, GoalPlans plans, WebConsoleSecurityService security) {
         this.repo = repo; this.discussion = discussion; this.attachments = attachments; this.plans = plans; this.security = security;
     }
     private String actor(HttpSession session) { security.requireOperator(session); return security.actor(session); }
     public record Revision(long revision, boolean confirmed) {}
-    public record ManagerReview(long revision,String language) {}
+    public record ManagerReview(long revision,String language,List<String> imageIds,List<GoalImages.Image> images) {}
     public record WorkflowRequest(long revision,boolean restart) {}
     // Spring MVC uses Jackson 3. Expose plain JSON values instead of Jackson 2 tree beans.
     public record VersionResponse(String id, String goalId, long sourceRevision, Map<String,Object> snapshot,
@@ -55,7 +56,8 @@ public class GoalController {
     @GetMapping("/api/r1/goals/{id}") @ResponseBody public Object detail(@PathVariable String id, HttpSession session) {
         String a = actor(session); Draft draft = repo.get(id, a);
         return Map.of("draft", draft, "attachments", draft.deleted() ? List.of() : repo.attachments(id,a),
-            "versions", draft.deleted() ? List.of() : repo.versions(id,a).stream().map(this::response).toList(), "requests", discussion.requests(id,a));
+            "versions", draft.deleted() ? List.of() : repo.versions(id,a).stream().map(this::response).toList(), "requests", discussion.requests(id,a),
+            "managerChat", managerChat.read(draft));
     }
     @PostMapping("/api/r1/goals/{id}/edit") @ResponseBody public Object edit(@PathVariable String id, @RequestBody Edit edit, HttpSession session) {
         return discussion.edit(id, actor(session), edit);
@@ -76,9 +78,16 @@ public class GoalController {
         if(draft.deleted()||draft.revision()!=request.revision())
             throw new IllegalStateException("The wish changed. Reload it before asking the manager.");
         var answers=board.answers(actor,id);
-        var assessment=manager.assessWish(actor,id,draft.title(),draft.content().body(),draft.content().missing(),answers,request.language());
-        managerAdvice.record(draft,assessment,answers);
+        var selected=attachments.images(draft,request.imageIds()==null?List.of():request.imageIds());
+        var question=board.wishQuestion(draft);
+        var images=GoalImages.merge(GoalImages.merge(selected,request.images()),question==null?List.of():question.answerImages());
+        var assessment=manager.assessWish(actor,id,draft.title(),draft.content().body(),draft.content().missing(),answers,request.language(),images);
+        managerAdvice.recordWithImages(draft,assessment,answers,images,attachments);
         return assessment;
+    }
+    @PostMapping("/api/r1/goals/{id}/manager-chat") @ResponseBody public Object chat(@PathVariable String id,
+            @RequestBody GoalManagerChat.Send request,HttpSession session) {
+        return managerChat.send(id,actor(session),request);
     }
     @GetMapping("/api/r1/goals/{id}/manager-reviews") @ResponseBody public Object reviewHistory(@PathVariable String id,
             @RequestParam(defaultValue="0") int page,HttpSession session) {
@@ -103,6 +112,14 @@ public class GoalController {
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM)
             .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(selected.filename(), StandardCharsets.UTF_8).build().toString())
             .header("X-Content-Type-Options", "nosniff").cacheControl(CacheControl.noStore()).body(attachments.bytes(id, file, a));
+    }
+    @GetMapping("/api/r1/goals/{id}/attachments/{file}/image") public ResponseEntity<byte[]> image(@PathVariable String id,
+            @PathVariable String file,HttpSession session) {
+        byte[] bytes=attachments.bytes(id,file,actor(session));
+        String mime=GoalImages.mime(bytes);
+        if(mime==null)throw new IllegalArgumentException("Unsupported image format.");
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType(mime)).cacheControl(CacheControl.noStore())
+                .header("X-Content-Type-Options","nosniff").body(bytes);
     }
     @PostMapping("/api/r1/goals/{id}/formalize") @ResponseBody public Object formalize(@PathVariable String id, @RequestBody Revision request, HttpSession session) {
         return response(plans.formalize(id, actor(session), request.revision(), request.confirmed()));

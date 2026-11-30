@@ -456,6 +456,17 @@
             line(card, 'p', `${grant.createdAt} · ${grant.grantedBy} · ${grant.delegateWorkerId || grant.grantedBy}`, 'small muted');
             line(card, 'pre', grant.scope, 'code task-report');
             line(card, 'p', grant.reason, 'small');
+            if (grant.hasImages && detail.dataset.canOperate === 'true') {
+              const show = line(card, 'button', 'View reference images', 'btn ghost');
+              show.type = 'button';
+              show.onclick = async () => {
+                show.disabled = true;
+                try {
+                  const images = await api(`/plans/${encodeURIComponent(id)}/repair-authorizations/${encodeURIComponent(grant.id)}/images`);
+                  show.replaceWith(window.aiwImageList(images));
+                } catch (error) { actionStatus.textContent = error.message; show.disabled = false; }
+              };
+            }
             if (grant.repairTaskId) {
               const link = line(card, 'a', 'View task details', 'btn ghost small-btn');
               link.href = `/ui/plans/${encodeURIComponent(id)}/tasks/${encodeURIComponent(grant.repairTaskId)}`;
@@ -551,6 +562,9 @@
     });
     detail.querySelector('[data-plan-refresh]')?.addEventListener('click', load);
     detail.addEventListener?.('aiw:refresh-plan', load);
+    const repairScope = detail.querySelector('[data-repair-scope]');
+    const repairImages = repairScope && window.aiwImageInput?.(repairScope);
+    repairImages?.bindPaste(detail.querySelector('[data-repair-reason]'));
     detail.querySelector('[data-authorize-repair]')?.addEventListener('click', async () => {
       if (repairSubmitting) return;
       const button = detail.querySelector('[data-authorize-repair]');
@@ -582,7 +596,9 @@
       button.textContent = 'Waiting for confirmation…';
       let timeout;
       try {
-        if (!await window.aiwConfirm('Authorize one repair round within the entered scope? An assigned AI cannot change the scope or add rounds.')) {
+        const images = repairImages ? await repairImages.images() : [];
+        const references = images.length ? ` Send ${images.length} reference image(s) to the assigned workers?` : '';
+        if (!await window.aiwConfirm('Authorize one repair round within the entered scope? An assigned AI cannot change the scope or add rounds.' + references)) {
           feedback('Repair authorization cancelled.');
           return;
         }
@@ -592,9 +608,10 @@
         timeout = setTimeout(() => controller.abort(), 15000);
         const grant = await api(`/plans/${encodeURIComponent(id)}/repair-authorizations`, {
           planVersion: snapshot.planVersion, taskId: snapshot.taskId, taskVersion: snapshot.taskVersion,
-          reason, scope, delegateWorkerId, warningConfirmed: true,
+          reason, scope, delegateWorkerId, warningConfirmed: true, ...(images.length ? { images } : {}),
         }, { signal: controller.signal });
         clearTimeout(timeout);
+        repairImages?.clear();
         feedback(grant.status === 'STALE' || grant.status === 'EXPIRED'
           ? 'Authorization was not used because the plan changed or the grant expired. Check authorization history.'
           : 'One-round repair authorization recorded.', grant.status === 'STALE' || grant.status === 'EXPIRED' ? 'error' : 'success');

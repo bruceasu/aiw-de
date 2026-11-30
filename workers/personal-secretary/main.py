@@ -18,6 +18,7 @@ from pathlib import Path
 
 from platform_client import PlatformClient
 from runtime import Runtime
+from secretary_images import MAX_ENVELOPE
 from store import SQLiteStore, encode
 
 
@@ -42,12 +43,12 @@ def serve(runtime, host, port, public_origin=None):
             pass  # No URL, credential, private request or reply logging.
 
         def respond(self, status, body, mime="application/json"):
-            payload = body.encode() if isinstance(body, str) else encode(body).encode()
+            payload = body if isinstance(body, bytes) else body.encode() if isinstance(body, str) else encode(body).encode()
             self.send_response(status)
             self.send_header("Content-Type", mime + "; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+            self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
             self.wfile.write(payload)
@@ -72,6 +73,11 @@ def serve(runtime, host, port, public_origin=None):
                 self.respond(403, {"error": "Invalid UI host"})
                 return
             files = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "application/javascript"), "/console.css": ("console.css", "text/css")}
+            if self.path == "/image-input.js":
+                local = Path(__file__).parent / "ui" / "image-input.js"
+                shared = Path(__file__).resolve().parents[2] / "src/main/resources/static/ui/image-input.js"
+                self.respond(200, (local if local.is_file() else shared).read_text(encoding="utf-8"), "application/javascript")
+                return
             if self.path in files:
                 name, mime = files[self.path]
                 self.respond(200, (Path(__file__).parent / "ui" / name).read_text(encoding="utf-8"), mime)
@@ -80,6 +86,16 @@ def serve(runtime, host, port, public_origin=None):
                 session = self.session()
                 if session is None:
                     self.respond(401, {"error": "Personal login required"})
+                elif urllib.parse.urlsplit(self.path).path == "/api/private-image":
+                    import base64
+                    query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                    kind = query.get("kind", [""])[0]
+                    images = runtime.store.private_images(kind, query.get("record", [""])[0]) if kind in {"work","message"} else []
+                    item = next((i for i in images if i["id"] == query.get("id", [""])[0]), None)
+                    if item:
+                        self.respond(200, base64.b64decode(item["base64"]), item["mime"])
+                    else:
+                        self.respond(404, {"error":"Unknown image"})
                 elif self.path == "/api/state":
                     self.respond(200, {"csrf": session["csrf"], "ownerId": runtime.store.owner, "workerId": runtime.store.worker,
                         "enabled": runtime.enabled, "work": runtime.store.list("work"), "messages": runtime.store.list("message"),
@@ -101,7 +117,8 @@ def serve(runtime, host, port, public_origin=None):
                 return
             try:
                 length = int(self.headers.get("Content-Length", "-1"))
-                if length < 0 or length > 32768 or self.headers.get("Transfer-Encoding"):
+                limit = MAX_ENVELOPE if self.path in {"/api/chat","/api/work"} else 32768
+                if length < 0 or length > limit or self.headers.get("Transfer-Encoding"):
                     self.respond(413, {"error": "Bounded JSON body required"})
                     return
                 data = json.loads(self.rfile.read(length))
@@ -129,9 +146,9 @@ def serve(runtime, host, port, public_origin=None):
                         self.respond(403, {"error": "Current personal session and CSRF token required"})
                         return
                     if self.path == "/api/work":
-                        result = runtime.create_work(data["title"], data["body"], data.get("planId") or None)
+                        result = runtime.create_work(data["title"], data["body"], data.get("planId") or None, data.get("images"))
                     elif self.path == "/api/chat":
-                        result = runtime.chat(data["workId"], data["text"])
+                        result = runtime.chat(data["workId"], data["text"], data.get("images"))
                     elif self.path == "/api/enable":
                         if type(data.get("enabled")) is not bool:
                             raise ValueError()

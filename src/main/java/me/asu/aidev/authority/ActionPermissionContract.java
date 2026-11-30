@@ -42,7 +42,7 @@ public final class ActionPermissionContract {
             if(sourceTaskId!=null)text(sourceTaskId,128);
             if(step!=null&&(step<0||step>31))throw new IllegalArgumentException("Bounded step required");
             parameters=parameters==null?Map.of():Map.copyOf(parameters);
-            if(parameters.size()>16||projectionJson!=null&&projectionJson.length()>28000)throw new IllegalArgumentException("Bounded selection required");
+            if(parameters.size()>16||projectionJson!=null&&projectionJson.length()>760000)throw new IllegalArgumentException("Bounded selection required");
         }
     }
     public static void uuid(String value) {

@@ -1,13 +1,13 @@
 """Secretary-owned model entry; API protocols share the SDK path."""
 
 
-def complete(settings, instruction, legacy, *, cancelled=None, on_evidence=None):
+def complete(settings, instruction, legacy, *, cancelled=None, on_evidence=None, images=None):
     value = dict(settings.value)
     value["_connections"] = settings.connections
     if value.get("provider") in {"codex-app-server", "openai-agents"}:
         try:
             from assistant_model_runtime import complete_text
-            return complete_text(value, instruction, cancelled, on_evidence)
+            return complete_text(value, instruction, cancelled, on_evidence, **({"images": images} if images else {}))
         except Exception as error:
             code = str(error)
             if error.__class__.__name__ == "ModelAuthRequired":
@@ -39,5 +39,5 @@ def complete(settings, instruction, legacy, *, cancelled=None, on_evidence=None)
                 message = "\u79d8\u4e66\u6a21\u578b\u8bf7\u6c42\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u6240\u9009\u6a21\u578b\u3001\u670d\u52a1\u5730\u5740\u3001\u5bc6\u94a5\u53ca SDK \u914d\u7f6e\u3002"
             raise ValueError(message) from None
     if value.get("provider") == "command" or not value.get("endpoint") and settings.legacy_command:
-        return legacy(instruction, value.get("command") or settings.legacy_command)
+        return legacy(instruction, value.get("command") or settings.legacy_command, **({"images": images} if images else {}))
     raise ValueError("请在设置中选择模型连接并保存。")

@@ -173,7 +173,10 @@ class PlatformClient:
             if not delegation and not discussion and not goal_action:
                 raise ValueError("Unknown platform operation")
         payload = None if body is None else encode(body).encode()
-        if payload is not None and len(payload) > 32768:
+        from secretary_images import MAX_ENVELOPE
+        image_route = (operation in {"/question-replies", "/task-delegations"} or goal_action and goal_steps[3] == "answer"
+                       or discussion and operation.endswith("/replies"))
+        if payload is not None and len(payload) > (MAX_ENVELOPE if image_route else 32768):
             raise ValueError("Platform action exceeds the fixed envelope limit")
         request = urllib.request.Request(self.base + path, data=payload,
             headers={"Authorization": "Bearer " + self._credential, "X-AIW-Agent": self.worker, "X-AIW-Agent-Boot": self.boot, "Content-Type": "application/json"},

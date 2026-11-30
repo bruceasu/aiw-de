@@ -13,7 +13,11 @@ public class QuestionController {
     @org.springframework.beans.factory.annotation.Autowired private NativeQuestions nativeQuestions;
     private final AuthorityRepository repo;private final FormalQuestions questions;private final PersonalQuestions personal;private final TelegramQuestions telegram;
     public QuestionController(AuthorityRepository repo,FormalQuestions questions,PersonalQuestions personal,TelegramQuestions telegram) {this.repo=repo;this.questions=questions;this.personal=personal;this.telegram=telegram;}
-    private <T> T read(String raw,Class<T> type) {if(raw.length()>32768) throw new IllegalArgumentException("Question envelope limit");return repo.decode(raw,type);}
+    private <T> T read(String raw,Class<T> type) {
+        int limit=type==Reply.class||type==PersonalReply.class?800000:32768;
+        if(raw.length()>limit)throw new IllegalArgumentException("Question envelope limit");
+        return repo.decode(raw,type);
+    }
     public record Plan(String planId) {}
     public record Control(String planId,long revision,String action) {}
     public record TelegramRequest(String planId,String operation,Binding binding,String questionId) {}
@@ -27,13 +31,17 @@ public class QuestionController {
         return questions.acknowledge(task,read(raw,GuardContract.Yield.class));
     }
     public Object ack(String task,String raw) { return ack(task,raw,"v1"); }
-    @PostMapping("/api/r1/authority/questions/read") public Object list(@RequestBody String raw) {return questions.humanList(read(raw,Plan.class).planId());}
+    @PostMapping("/api/r1/authority/questions/read") public Object list(@RequestBody String raw,@RequestParam(required=false) String answerImages) {
+        return questions.humanList(read(raw,Plan.class).planId(),answerImages);
+    }
     @PostMapping("/api/r1/authority/questions/reply") public Object reply(@RequestBody String raw) {return questions.humanReply(read(raw,Reply.class));}
     @PostMapping("/api/r1/authority/questions/budget") public Object budget(@RequestBody String raw) {return questions.budget(read(raw,BudgetQuestion.class));}
     @PostMapping("/api/r1/authority/questions/control") public Object control(@RequestBody String raw) {var c=read(raw,Control.class);if(!Set.of("pause","resume","cancel").contains(c.action())) throw new IllegalArgumentException("Unknown control");return questions.control(c.planId(),c.revision(),c.action());}
     @PostMapping("/api/r1/authority/questions/progress") public Object progress(@RequestBody String raw) {return questions.progress(read(raw,Plan.class).planId());}
     @PostMapping("/api/r1/authority/questions/telegram") public Object telegram(@RequestBody String raw) {var r=read(raw,TelegramRequest.class);return telegram.manage(r.planId(),r.operation(),r.binding(),r.questionId());}
-    @GetMapping("/api/r1/authority/questions") public Object personalList(HttpServletRequest request,@RequestParam String planId) {return personal.list((AuthorityBoundary.Principal)request.getAttribute("authorityPrincipal"),planId);}
+    @GetMapping("/api/r1/authority/questions") public Object personalList(HttpServletRequest request,@RequestParam String planId,@RequestParam(required=false) String answerImages) {
+        return personal.list((AuthorityBoundary.Principal)request.getAttribute("authorityPrincipal"),planId,answerImages);
+    }
     @PostMapping("/api/r1/authority/question-replies") public Object personalReply(HttpServletRequest request,@RequestBody String raw) {
         var receipt=personal.submit((AuthorityBoundary.Principal)request.getAttribute("authorityPrincipal"),read(raw,PersonalReply.class));return ResponseEntity.status(receipt.state().equals("REJECTED")?422:200).body(receipt);
     }

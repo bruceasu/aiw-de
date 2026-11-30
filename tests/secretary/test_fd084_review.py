@@ -190,6 +190,42 @@ class ReviewCase(unittest.TestCase):
         with self.assertRaises(PersonalChatError):
             runtime.chat("work", "please save this note", "submission-1")
 
+    def test_image_only_chat_retry_binds_original_file_and_delegation_choice(self):
+        import base64
+        import hashlib
+        raw = b"\xff\xd8\xff\x00"
+        image = {"id":"selected", "mime":"image/jpeg", "sha256":hashlib.sha256(raw).hexdigest(),
+                 "base64":base64.b64encode(raw).decode()}
+        runtime = self.runtime_chat()
+        with patch("daily_assistant.threading.Thread") as thread:
+            first = runtime.chat(None, "", "picture-request", [image])
+            repeated = runtime.chat(None, "", "picture-request", [image])
+            self.assertEqual(first["id"], repeated["id"])
+            thread.return_value.start.assert_called_once()
+        self.assertEqual(first["imageManifest"][0]["sha256"], image["sha256"])
+        self.assertNotIn("base64", str(first))
+        self.assertEqual(self.store.get("runtime", first["imageKey"])["images"], [image])
+        with self.assertRaises(PersonalChatError):
+            runtime.chat(None, "", "picture-request", [image], ["selected"])
+
+    def test_custom_model_command_gets_typed_images_and_preserves_plain_text_stdin(self):
+        import base64
+        import hashlib
+        import sys
+        from types import SimpleNamespace
+        from assistant_model import complete
+        runtime = self.runtime_chat()
+        raw = b"\xff\xd8\xff\x00"
+        image = {"id":"ref", "mime":"image/jpeg", "sha256":hashlib.sha256(raw).hexdigest(),
+                 "base64":base64.b64encode(raw).decode()}
+        command = [sys.executable, "-I", "-c",
+                   "import base64,hashlib,json,sys; data=sys.stdin.buffer.read(); "
+                   "print(hashlib.sha256(base64.b64decode(json.loads(data)['images'][0]['base64'])).hexdigest() "
+                   "if data.startswith(b'{') and json.loads(data)['format']=='aiw.private-model.images.v1' else data.decode())"]
+        settings = SimpleNamespace(value={"provider":"command", "command": command}, connections=None)
+        self.assertEqual(complete(settings, "Check image", runtime.legacy_model, images=[image]), image["sha256"])
+        self.assertEqual(complete(settings, "plain request", runtime.legacy_model), "plain request")
+
     def test_crash_after_acceptance_does_not_restart_submission(self):
         runtime = self.runtime_chat()
         with patch.object(runtime.daily, "chat", side_effect=OSError("interrupted before enqueue")):

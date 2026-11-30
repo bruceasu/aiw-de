@@ -208,7 +208,7 @@ class Conversations:
 
         exported_messages = []
         for row in messages:
-            message = {key: row[key] for key in ("id", "createdAt", "state", "text", "reply") if key in row}
+            message = {key: row[key] for key in ("id", "createdAt", "state", "text", "reply", "imageManifest") if key in row}
             for key in ("truncated", "textTruncated", "replyTruncated"):
                 if key in row:
                     message[key] = row[key]

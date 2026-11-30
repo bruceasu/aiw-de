@@ -165,7 +165,7 @@ class DailyAssistant:
         threading.Thread(target=run, daemon=True).start()
         return True
 
-    def chat(self, work, text, message_id=None, binding=None, request_id=None):
+    def chat(self, work, text, message_id=None, binding=None, request_id=None, image_record=None):
         if self.runtime.authorizations.pending(work["id"]):
             raise ValueError("这项工作正在等待授权，请先到“待你确认”处理原申请；授权后会继续，无需重复提交。")
         if self.runtime.professional.pending(work["id"]):
@@ -180,6 +180,7 @@ class DailyAssistant:
             self.busy.add(work["id"])
         try:
             message = self.store.put("message", message_id or str(uuid.uuid4()), {"workId": work["id"], "text": text,
+                **({"imageKey": image_record["id"], "imageManifest": image_record["payload"]["images"]} if image_record else {}),
                 "acceptedBinding": binding, "requestId": request_id,
                 "reply": "已收到，正在处理……", "createdAt": now_ms(), "state": "PENDING"}, 0)
         except Exception:
@@ -328,7 +329,8 @@ class DailyAssistant:
                     self.runtime.runs.check(host.identity)
                     self.runtime.runs.count(host.identity, "modelCalls", 12)
                     self.runtime.runs.event(host.identity, "model-start")
-                    reply = self.runtime.model(prompt)
+                    images = host.images()
+                    reply = self.runtime.model(prompt, images=images) if images else self.runtime.model(prompt)
                     self.runtime.runs.event(host.identity, "model-end", status="completed", usageKnown=False)
                 cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", reply.strip())
                 try: action = json.loads(cleaned)
@@ -484,7 +486,7 @@ class DailyAssistant:
                 continue
             claimed = self.runtime.runs.save(command, state="STARTING")
             try:
-                message = self.chat(work, command["payload"]["text"])
+                message = self.chat(work, command["payload"]["text"], **({"image_record": command} if command.get("images") else {}))
             except ValueError:
                 self.runtime.runs.save(claimed, state="QUEUED")
             except Exception:

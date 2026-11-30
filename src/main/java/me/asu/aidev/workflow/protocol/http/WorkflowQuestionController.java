@@ -25,7 +25,7 @@ public class WorkflowQuestionController {
         this.questions = questions; this.security = security;
     }
     public record AnswerRequest(long version, String questionKey, String sourceFileId, String sourceHash,
-                                String answer, boolean confirmed) {}
+                                String answer, boolean confirmed,java.util.List<me.asu.aidev.goal.application.GoalImages.Image> images) {}
     @GetMapping
     public WorkflowQuestionService.Board board(@PathVariable String planId, HttpSession session) {
         requireRead(session); return questions.board(planId);
@@ -38,7 +38,7 @@ public class WorkflowQuestionController {
     public Answer answer(@PathVariable String planId, @RequestBody AnswerRequest request, HttpSession session) {
         security.requireOperator(session);
         return questions.answer(planId, request.version(), request.questionKey(), request.sourceFileId(), request.sourceHash(),
-                request.answer(), request.confirmed(), security.actor(session));
+                request.answer(), request.confirmed(), security.actor(session),request.images());
     }
     private void requireRead(HttpSession session) { if (!security.authenticated(session)) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED); }
     @ExceptionHandler(WorkflowPlanService.PlanNotFound.class)

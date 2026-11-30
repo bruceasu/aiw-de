@@ -54,7 +54,10 @@ public class ConfigurationController {
             return Map.of("snapshotId",snapshot.id(),"state","PUBLISHED");
         }
         if("capability-pack".equals(kind)) return capabilityPacks.save(read(raw,CapabilityPacks.Save.class));
-        if("workbench".equals(kind)) return workbench.command(read(raw,WorkbenchContract.HumanCommand.class));
+        if("workbench".equals(kind)) {
+            if(raw.length()>737280)throw new IllegalArgumentException("Workbench input exceeds the image limit.");
+            return workbench.command(repo.decode(raw,WorkbenchContract.HumanCommand.class));
+        }
         return role(kind)?configs.saveRole(read(raw,ComposedRoles.Definition.class)):configs.save(read(raw,Candidate.class));
     }
     @PostMapping("/api/r1/authority/execution-configurations/propose") public Object propose(@RequestBody String raw,@RequestParam(defaultValue="method") String kind) {
@@ -69,6 +72,7 @@ public class ConfigurationController {
         if("workbench".equals(kind)) return workbench.snapshot(configs.observations(),read(raw,WorkbenchContract.Query.class));
         if("workbench-receipt".equals(kind)) return workbench.receipt(read(raw,WorkbenchContract.ReceiptQuery.class));
         if("branch-history".equals(kind)) return workbench.branchHistory(read(raw,WorkbenchContract.BranchQuery.class));
+        if("workbench-images".equals(kind))return workbench.images(read(raw,WorkbenchContract.BranchQuery.class));
         if("observations".equals(kind)) { read(raw,Empty.class);return configs.observations(); }
         if("model-usage".equals(kind)) return modelUsage.read(configs.currentOwner(),read(raw,me.asu.aidev.execution.pricing.ModelUsageView.Query.class));
         if("model-price-status".equals(kind)) { read(raw,Empty.class);configs.currentOwner();return Map.of("protocol","aiw.model-price-status.v1","sources",modelPriceCollection.status()); }

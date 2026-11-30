@@ -81,23 +81,29 @@
       card.append(context, links(question.source));
       if (question.decision) {
         card.append(node('p', question.decision.answer, 'question-confirmed-answer'));
+        if(question.decision.images?.length)card.append(window.aiwImageList(question.decision.images));
         card.append(node('p', `${question.decision.actor} · ${new Date(question.decision.decidedAt).toLocaleString()}`, 'small muted'));
       }
       if (root.dataset.canOperate === 'true') {
         const form = node('form', undefined, 'question-answer-form');
-        const label = node('label', 'Your decision', 'field');
-        const input = node('textarea'); input.maxLength = 2000; input.rows = 3; input.required = true;
         const draftKey = `${question.key}:${question.source.file.sha256}`;
-        input.value = drafts.has(draftKey) ? drafts.get(draftKey) : question.decision?.answer || '';
-        input.addEventListener('input', () => drafts.set(draftKey, input.value)); label.append(input);
+        let draft=drafts.get(draftKey);
+        if(!draft){
+          const editor=node('div'),label=node('label','Your decision','field'),input=node('textarea');
+          input.maxLength=2000;input.rows=3;input.value=question.decision?.answer||'';
+          label.append(input);editor.append(label);
+          const media=window.aiwImageInput(input);media.restore(question.decision?.images||[]);
+          draft={editor,input,media};drafts.set(draftKey,draft);
+        }
+        const {input,media}=draft;
         const button = node('button', question.decision ? 'Confirm updated answer' : 'Confirm answer', 'btn primary small-btn');
         button.type = 'submit'; button.disabled = !!board.blockedReason || saving;
         const localStatus = node('p'); localStatus.setAttribute('role', 'status'); localStatus.setAttribute('aria-live', 'polite');
         const feedback = (message, tone = '') => { announce(message, tone); localStatus.textContent = message; localStatus.dataset.tone = tone; };
-        form.append(label, button, localStatus);
+        form.append(draft.editor, button, localStatus);
         form.addEventListener('submit', async event => {
           event.preventDefault(); if (saving) return;
-          const answer = input.value.trim(); if (!answer) { input.focus(); feedback('Enter an answer before confirming.', 'error'); return; }
+          const answer = input.value.trim(); if (!answer&&!media.has()) { input.focus(); feedback('Enter an answer or attach an image.', 'error'); return; }
           const version = board.planVersion;
           saving = true; section.querySelectorAll('button[type="submit"]').forEach(value => { value.disabled = true; });
           let timer; const labelText = button.textContent; button.textContent = 'Waiting for confirmation…';
@@ -106,7 +112,8 @@
             button.textContent = 'Saving decision…'; feedback('Saving decision…');
             const controller = new AbortController(); timer = setTimeout(() => controller.abort(), 15000);
             await api(`${base}/answers`, { version, questionKey: question.key, sourceFileId: question.source.file.id,
-              sourceHash: question.source.file.sha256, answer, confirmed: true }, controller.signal);
+              sourceHash: question.source.file.sha256, answer, images:await media.images(), confirmed: true }, controller.signal);
+            media.clear();
             drafts.delete(draftKey);
             feedback('Answer confirmed. Use Mission Control to authorize the next repair or review.', 'success');
             root.dispatchEvent(new CustomEvent('aiw:refresh-plan'));
@@ -133,6 +140,7 @@
       const item = node('article', undefined, 'question-file-row');
       item.append(node('h3', answer.questionId), node('p', answer.questionText), node('p', answer.answer, 'question-confirmed-answer'),
         node('p', `${answer.actor} · ${new Date(answer.decidedAt).toLocaleString()} · v${answer.planVersion}`, 'small muted'));
+      if(answer.images?.length)item.append(window.aiwImageList(answer.images));
       const source = node('a', 'Download source', 'btn ghost small-btn'); source.href = `/api/r1/task-outputs/files/${encodeURIComponent(answer.sourceFileId)}`;
       item.append(source); history.append(item);
     }

@@ -211,22 +211,35 @@ class PersonalClient:
             time.sleep(0.2)
         raise PersonalError("停止请求已接受，服务仍在清理。请稍后查看状态，不要强制结束正在保存的操作。")
 
-    def chat_payload(self, work_id, text):
+    @staticmethod
+    def _chat_key(payload):
+        fields = {"workId": payload.get("workId") or "", "text": payload.get("text")}
+        if payload.get("images"):
+            fields["images"] = [(i["id"], i["mime"], i["sha256"]) for i in payload["images"]]
+        if payload.get("delegateImageIds"):
+            fields["delegateImageIds"] = payload["delegateImageIds"]
+        return json.dumps(fields, ensure_ascii=False, sort_keys=True)
+
+    def chat_payload(self, work_id, text, images=None, delegate_image_ids=None):
         payload = {"workId": work_id or "", "text": text}
-        key = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+        if images:
+            payload["images"] = images
+        if delegate_image_ids:
+            payload["delegateImageIds"] = delegate_image_ids
+        key = self._chat_key(payload)
         if key not in self.chat_submissions:
             self.chat_submissions[key] = {**payload, "requestId": str(uuid.uuid4())}
         return dict(self.chat_submissions[key])
 
     def forget_chat(self, payload):
-        key = json.dumps({"workId": payload.get("workId") or "", "text": payload.get("text")}, ensure_ascii=False, sort_keys=True)
+        key = self._chat_key(payload)
         self.chat_submissions.pop(key, None)
 
     def operate(self, route, data):
         chat_key = None
         if route == "chat":
-            data = dict(data) if data.get("requestId") else self.chat_payload(data.get("workId"), data.get("text"))
-            chat_key = json.dumps({"workId": data.get("workId") or "", "text": data.get("text")}, ensure_ascii=False, sort_keys=True)
+            data = dict(data) if data.get("requestId") else self.chat_payload(data.get("workId"), data.get("text"), data.get("images"), data.get("delegateImageIds"))
+            chat_key = self._chat_key(data)
         try:
             result = self.request(route, data)
         except PersonalError as error:

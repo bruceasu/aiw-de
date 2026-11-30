@@ -257,6 +257,7 @@ function showWorkDetails(id) {
   if (work.report) content.append(workDetailSection(work.state === "FAILED" ? "失败原因" : "最新处理结果",
     work.report, work.state === "FAILED" ? "detail-failure" : ""));
   content.append(workDetailSection("工作说明", work.body || null));
+  showAttachedImages(content,work.imageManifest,work.imageKey);
   content.append(workDetailSection("安排与结果位置", { dueMs: work.dueMs, timeZone: work.timeZone, outputPath: work.outputPath }));
   if (failures.length) content.append(workDetailSection("失败的对话", failures.map(item => ({
     createdAt: item.createdAt, text: item.text, error: item.reply || "未记录具体原因"
@@ -719,14 +720,95 @@ function wishAttachmentData(file) {
   });
 }
 
-function openWishDraft(workId, source) {
+const imageTypes = ["image/png","image/jpeg","image/gif","image/webp"];
+function imageThumbnail(src, name) {
+  const img=node("img","attachment-thumbnail");
+  img.src=src; img.alt=name; img.loading="lazy";
+  return img;
+}
+function showAttachedImages(target, images, key) {
+  for (const image of images||[]) {
+    if (!imageTypes.includes(image.mime)) continue;
+    const src=key?"/api/private-image?"+new URLSearchParams({key,id:image.id}):
+      "data:"+image.mime+";base64,"+image.base64;
+    target.append(imageThumbnail(src,"附件图片"));
+  }
+}
+
+// Keep files in this composer until its send succeeds. Pasting ordinary text follows the browser default.
+const delegatedFiles = new WeakSet();
+function attachFiles(area, field, options={}) {
+  const input=options.input||document.createElement("input");
+  const mixed=Boolean(options.input);
+  const files=[];
+  const list=node("div","attachment-selection"), error=node("p","help");
+  error.setAttribute("role","status");
+  input.type="file"; input.multiple=true;
+  if (!mixed) {
+    input.accept=imageTypes.join(",");
+    const label=node("label","field full","粘贴图片或选择图片文件（最多 4 张，共 512 KiB）");
+    label.append(input);
+    (field.closest("label")||field).after(label);
+    label.after(list,error);
+  } else input.closest("label").after(list,error);
+  const draw=()=>{
+    list.replaceChildren();
+    for (const file of files) {
+      const row=node("span","attachment-choice");
+      if(imageTypes.includes(file.type)) {
+        const url=URL.createObjectURL(file), img=imageThumbnail(url,file.name);
+        img.loading="eager";
+        img.onload=img.onerror=()=>URL.revokeObjectURL(url);
+        row.append(img);
+      }
+      row.append(document.createTextNode(file.name+" "),button("移除",()=>{
+        if(input.disabled)return;
+        files.splice(files.indexOf(file),1); draw(); area.dispatchEvent(new Event("input",{bubbles:true}));
+      }));
+      if (options.delegate) {
+        const label=node("label","help","如需派工，允许把这张图片交给员工");
+        const check=node("input");check.type="checkbox";check.checked=delegatedFiles.has(file);
+        check.onchange=()=>check.checked ? delegatedFiles.add(file) : delegatedFiles.delete(file);
+        label.prepend(check);row.append(label);
+      }
+      list.append(row);
+    }
+    if (!mixed&&field.dataset.requiredText) field.required=!files.length;
+  };
+  if(field.required&&!mixed)field.dataset.requiredText="1";
+  function add(incoming) {
+    if(input.disabled)return;
+    const all=[...files,...incoming];
+    if(all.length>(mixed?5:4)||all.some(f=>!f.size||!mixed&&!imageTypes.includes(f.type))||
+       all.reduce((n,f)=>n+f.size,0)>(mixed?2*1024*1024:512*1024)) {
+      error.textContent=mixed?"最多五个非空附件，合计 2 MiB。":"请选择 PNG、JPEG、GIF 或 WebP 图片，最多四张，合计 512 KiB。";
+      return;
+    }
+    files.push(...incoming);error.textContent="";draw();area.dispatchEvent(new Event("input",{bubbles:true}));
+  }
+  area.addEventListener("paste",event=>{
+    const pasted=[...(event.clipboardData?.items||[])].filter(i=>i.kind==="file").map(i=>i.getAsFile()).filter(Boolean);
+    if(pasted.length){event.preventDefault();add(pasted);}
+  });
+  input.onchange=()=>{add([...input.files]);input.value="";};
+  return {files,add,set(values){files.splice(0,files.length,...values);error.textContent="";draw();},
+    async images(onlyDelegated=false){
+      return Promise.all(files.filter(f=>!onlyDelegated || delegatedFiles.has(f)).map(async f=>{
+        const bytes=await f.arrayBuffer();
+        const sha256=[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(b=>b.toString(16).padStart(2,"0")).join("");
+        return {id:sha256,mime:f.type,sha256,base64:await wishAttachmentData(f)};
+      })).then(rows=>Array.from(new Map(rows.map(i=>[i.id,i])).values()));
+    }};
+}
+
+function openWishDraft(workId, source, originalMessage) {
   delete chatWishDialog.dataset.requestId;
   const form = node("form", "form-grid");
   const goal = wishField(form, "selectedGoal", "希望达到的结果", source, 8000);
   const context = wishField(form, "necessaryContext", "必要背景或重现步骤", "", 8000);
   const acceptance = wishField(form, "acceptance", "验收条件", "", 8000);
   goal.required = true;
-  const hint = node("p", "help full", "只提交你确认的文字和附件。附件保存在平台愿望中。");
+  const hint = node("p", "help full", "提交后附件保存在愿望中。本次选中的图片会交给经理评估，并可随任务交给员工。");
   const attachmentField = node("label", "field full", "附件（最多五个，合计 2 MiB）");
   const attachmentInput = node("input");
   attachmentInput.type = "file";
@@ -735,10 +817,22 @@ function openWishDraft(workId, source) {
   const manifest = node("ul", "full");
   manifest.hidden = true;
   form.append(attachmentField, manifest);
+  const picker=attachFiles(form,goal,{input:attachmentInput});
+  if(originalMessage?.imageManifest?.length) {
+    const reuse=wishButton("选择这条消息的图片",async()=>{
+      const files=await Promise.all(originalMessage.imageManifest.map(async image=>{
+        const res=await fetch("/api/private-image?"+new URLSearchParams({key:originalMessage.imageKey,id:image.id}));
+        if(!res.ok)throw new Error("无法读取原消息图片。");
+        return new File([await res.blob()],image.sha256.slice(0,12)+"."+image.mime.split("/")[1],{type:image.mime});
+      })); picker.add(files);
+    });
+    form.append(reuse);
+  }
   const actions = node("div", "record-actions full");
   const preview = wishButton("预览要送出的愿望", async () => {
+    if (!goal.value.trim() && picker.files.some(file => imageTypes.includes(file.type))) goal.value = "请根据所附图片整理目标。";
     if (!form.reportValidity() || !goal.value.trim()) return;
-    const selected = [...attachmentInput.files];
+    const selected = [...picker.files];
     if (selected.length > 5 || selected.some(file => !file.size) || selected.reduce((total, file) => total + file.size, 0) > 2 * 1024 * 1024)
       throw new Error("请选择非空附件，最多五个，合计不超过 2 MiB。");
     const attachments = await Promise.all(selected.map(async file => ({
@@ -770,7 +864,13 @@ function openWishDraft(workId, source) {
       if (submission.state !== "RECORDED") return;
       const { result: progress } = await post("goal-progress", { requestId: submission.requestId }, false);
       showWishReceipt(submission, progress);
-      if (!progress.deleted && !progress.advice && !progress.question) void reviewWish(submission, progress);
+      const chosen=new Set(attachments.filter((a,n)=>imageTypes.includes(selected[n].type)).map(a=>a.sha256));
+      const reviewFiles=selected.filter(f=>imageTypes.includes(f.type));
+      if (!progress.deleted && !progress.advice && !progress.question) {
+        if(reviewFiles.length>4||reviewFiles.reduce((n,f)=>n+f.size,0)>512*1024)
+          chatWishStatus.textContent="附件已保存。请勾选本次交给经理的图片（最多 4 张，共 512 KiB）。";
+        else void reviewWish(submission, progress, (progress.availableImages||[]).filter(i=>chosen.has(i.sha256)).map(i=>i.id));
+      }
     }), button("返回编辑", () => {
       for (const input of [goal, context, acceptance]) input.readOnly = false;
       attachmentInput.disabled = false;
@@ -789,7 +889,7 @@ function openWishDraft(workId, source) {
   chatWishDialog.showModal();
 }
 
-async function reviewWish(record, progress) {
+async function reviewWish(record, progress, imageIds=[]) {
   const id = record.requestId;
   if (reviewingWishes.has(id)) return;
   reviewingWishes.add(id);
@@ -797,7 +897,7 @@ async function reviewWish(record, progress) {
   chatWishStatus.textContent = "愿望已保存。正在等经理评估…";
   try {
     const { result } = await post("goal-review", {
-      requestId: id, revision: progress.revision,
+      requestId: id, revision: progress.revision, imageIds,
       language: window.aiwI18n?.locale?.startsWith("en") ? "en" : "zh"
     }, false);
     reviewingWishes.delete(id);
@@ -859,14 +959,17 @@ function showWishReceipt(record, progress, assignment) {
     chatWishContent.append(node("h4", "", "经理的问题"), markdownContent(question.question));
     if (question.answer !== null) {
       chatWishContent.append(node("h4", "", "已回传的答复"), node("p", "", question.answer));
+      showAttachedImages(chatWishContent,question.answerImages);
     } else {
       const fields = node("div", "form-grid");
       const answer = wishField(fields, "answer", "补充资料", "", 4000);
+      const picker=attachFiles(fields,answer);
       let lastReply;
       fields.append(wishButton("确认并回传答复", async () => {
         const body = answer.value.trim();
-        if (!body) { chatWishStatus.textContent = "请填写答复。"; return; }
-        if (lastReply?.body !== body) lastReply = { body, replyId: crypto.randomUUID() };
+        const images=await picker.images();
+        if (!body&&!images.length) { chatWishStatus.textContent = "请填写答复或选择图片。"; return; }
+        if (lastReply?.body !== body||JSON.stringify(lastReply.images)!==JSON.stringify(images)) lastReply = { body, images, replyId: crypto.randomUUID() };
         const { result } = await post("goal-answer", {
           requestId: record.requestId, revision: progress.revision, questionId: question.questionId, ...lastReply
         }, false);
@@ -932,7 +1035,12 @@ function showWishReceipt(record, progress, assignment) {
   }
   if (!progress.advice || progress.advice.kind === "NEEDS_CLARIFICATION") {
     if (!question || question.answer !== null) {
-      actions.append(wishButton("请经理评估", () => { void reviewWish(record, progress); }));
+      const choices=[];
+      for(const image of progress.availableImages||[]) {
+        const label=node("label","check-field"), check=document.createElement("input");check.type="checkbox";check.value=image.id;
+        label.append(check,document.createTextNode("本次交给经理和员工："+image.filename));chatWishContent.append(label);choices.push(check);
+      }
+      actions.append(wishButton("请经理评估", () => { void reviewWish(record, progress, choices.filter(c=>c.checked).map(c=>c.value)); }));
     }
   }
   chatWishContent.append(actions);
@@ -1179,6 +1287,8 @@ function renderChat() {
   if (chatDraftWork !== workId) {
     const composer = formFor("chat").elements.text;
     chatDrafts.set(chatDraftWork, composer.value);
+    chatFileDrafts.set(chatDraftWork,[...chatImages.files]);
+    chatImages.set(chatFileDrafts.get(workId)||[]);
     composer.value = chatDrafts.get(workId) || "";
     chatDraftWork = workId;
   }
@@ -1232,7 +1342,8 @@ function renderChat() {
       bubble.dataset.i18nSkip = "";
       if (kind === "assistant") bubble.append(markdownContent(text)); else bubble.textContent = text;
       item.append(node("small", "", label + (message.createdAt ? " · " + dateLabel(message.createdAt) : "")), bubble);
-      item.append(button("整理成愿望", () => openWishDraft(workId, text)));
+      if(kind==="user")showAttachedImages(bubble,message.imageManifest,message.imageKey);
+      item.append(button("整理成愿望", () => openWishDraft(workId, text, kind==="user"?message:null)));
       if (kind === "assistant") {
         item.append(button("查看这条回复的过程", () => showMessageRuns(message.id)));
         const draftId = "requirement-" + message.id;
@@ -1465,6 +1576,8 @@ async function assistantOperation(route, data, message) {
 
 let bbsPage = null, bbsSelected = null, bbsReceipt = null, bbsBusy = false;
 const bbsSearch = byId("bbs-search"), bbsAnswer = byId("bbs-answer");
+const bbsFacts=attachFiles(bbsAnswer.elements.notes,bbsAnswer.elements.notes);
+const bbsImages=attachFiles(bbsAnswer.elements.body,bbsAnswer.elements.body);
 function bbsStatus(message) { byId("bbs-status").textContent = message; }
 async function bbsAction(action) {
   if (bbsBusy) return;
@@ -1498,18 +1611,26 @@ async function openBbs(threadId) {
   const delegationId = result.topic.closed || item?.answerId ? null : item?.delegationId;
   if (bbsSelected?.threadId !== threadId || bbsSelected?.delegationId !== delegationId) {
     bbsAnswer.reset();
+    bbsFacts.set([]);bbsImages.set([]);
     bbsReceipt = null;
   }
   bbsSelected = {threadId, delegationId};
   byId("bbs-title").textContent = result.topic.title;
   byId("bbs-title").dataset.i18nSkip = "";
   const roles = {USER:"用户",MANAGER:"经理",EMPLOYEE:"员工",SECRETARY:"秘书"};
-  byId("bbs-posts").replaceChildren(...result.posts.map(post => {
+  byId("bbs-posts").replaceChildren(...result.posts.map(message => {
     const entry = node("article", "card");
-    const body = node("pre", "help", post.body);
+    const body = node("pre", "help", message.body);
     body.style.whiteSpace = "pre-wrap";
     body.dataset.i18nSkip = "";
-    entry.append(node("h3", "", roles[post.role] || post.role),body);
+    entry.append(node("h3", "", roles[message.role] || message.role),body);
+    if(message.imageCount) {
+      const open=button("查看图片（"+message.imageCount+"）",()=>bbsAction(async()=>{
+        const {result:attached}=await post("bbs-detail",{threadId,postImages:message.id},false);
+        showAttachedImages(entry,attached.images);open.remove();
+      }));
+      entry.append(open);
+    }
     return entry;
   }));
   byId("bbs-detail").hidden = false;
@@ -1522,7 +1643,7 @@ byId("bbs-draft").onclick = () => bbsAction(async () => {
   if (!bbsSelected?.delegationId) return;
   bbsStatus("秘书正在起草答复…");
   const existing = bbsAnswer.elements.body.value;
-  const {result} = await post("bbs-draft", {...bbsSelected,notes:bbsAnswer.elements.notes.value}, false);
+  const {result} = await post("bbs-draft", {...bbsSelected,notes:bbsAnswer.elements.notes.value,images:await bbsFacts.images()}, false);
   if (bbsAnswer.elements.body.value === existing) {
     bbsAnswer.elements.body.value = result.draft;
     bbsStatus("请核对答复，确认后回传。");
@@ -1533,9 +1654,10 @@ bbsAnswer.onsubmit = event => {
   bbsAction(async () => {
     if (!bbsSelected?.delegationId) return;
     const body = bbsAnswer.elements.body.value.trim();
-    if (!body) throw new Error("请填写澄清答复。");
-    if (bbsReceipt && bbsReceipt.body !== body) throw new Error("原答复结果待核对，请重新打开主题刷新状态。");
-    bbsReceipt ||= {requestId:crypto.randomUUID(),body};
+    const images=await bbsImages.images();
+    if (!body&&!images.length) throw new Error("请填写澄清答复或选择图片。");
+    if (bbsReceipt && (bbsReceipt.body !== body||JSON.stringify(images)!==JSON.stringify(bbsReceipt.images))) throw new Error("原答复结果待核对，请重新打开主题刷新状态。");
+    bbsReceipt ||= {requestId:crypto.randomUUID(),body,images};
     await post("bbs-answer", {...bbsSelected,...bbsReceipt}, false);
     await openBbs(bbsSelected.threadId);
     await renderBbs(bbsPage || 0);
@@ -1546,6 +1668,7 @@ bbsAnswer.onsubmit = event => {
 let modelLoginBusy = false;
 let modelAuthorizationUrl = "";
 const secretaryRunDrafts = new Map();
+const secretaryRunImages = new Map();
 const secretaryRunDetails = new Map();
 const secretaryControlRequests = new Map();
 let modelCatalogGeneration = 0;
@@ -1746,16 +1869,19 @@ function renderSecretaryRuns() {
       }));
     }
     const actions = node("div", "record-actions");
-    const send = async (control, text = "") => {
+    const send = async (control, text = "", picker=null) => {
       const current = visibleSecretaryRuns().find(item => item.id === run.id);
       if (!current) return;
-      const key = JSON.stringify([run.id, control, text]);
+      const images=picker ? await picker.images() : [];
+      const delegateImageIds=picker ? (await picker.images(true)).map(i=>i.id) : [];
+      const key = JSON.stringify([run.id, control, text,images.map(i=>i.sha256),delegateImageIds]);
       let requestId = secretaryControlRequests.get(key);
       if (!requestId) { requestId = crypto.randomUUID(); secretaryControlRequests.set(key, requestId); }
       try {
-        const { result } = await post("run/control", { runId: run.id, revision: current.revision, control, text, requestId });
+        const { result } = await post("run/control", { runId: run.id, revision: current.revision, control, text, requestId, images, delegateImageIds });
         secretaryControlRequests.delete(key);
         secretaryRunDrafts.delete(run.id);
+        secretaryRunImages.delete(run.id);
         feedback(result.note || "控制已记录，将在安全边界处理。");
       } catch (error) {
         if (error.httpStatus >= 400 && error.httpStatus < 500) secretaryControlRequests.delete(key);
@@ -1801,9 +1927,11 @@ function renderSecretaryRuns() {
       text.value = secretaryRunDrafts.get(run.id) || "";
       text.addEventListener("input", () => secretaryRunDrafts.set(run.id, text.value));
       section.append(text);
+      const picker=attachFiles(text,text,{delegate:true});picker.set(secretaryRunImages.get(run.id)||[]);
+      text.addEventListener("input",()=>secretaryRunImages.set(run.id,[...picker.files]));
       const commands = node("div", "record-actions");
-      if (run.state !== "WAITING_USER") commands.append(button("调整当前工作", () => send("steer", text.value)));
-      commands.append(button("完成后再处理", () => send("follow-up", text.value)));
+      if (run.state !== "WAITING_USER") commands.append(button("调整当前工作", () => send("steer", text.value,picker)));
+      commands.append(button("完成后再处理", () => send("follow-up", text.value,picker)));
       section.append(commands, node("p", "help", "调整在安全边界生效。暂停或取消不会撤销已完成或已受理的操作。"));
     }
     if (secretaryRunDetails.has(run.id)) {
@@ -2046,12 +2174,30 @@ function applyResult(route, result, version) {
       target.append(link);
     }
   }
-  if (route === "questions") byId("questions").textContent = JSON.stringify(result, null, 2);
+  if (route === "questions") {
+    const output=byId("questions"), planId=formFor("questions").elements.planId.value;
+    output.textContent=JSON.stringify(result,null,2);
+    for (const q of Array.isArray(result) ? result : []) {
+      if (!q.answer?.images?.length) continue;
+      const action=button("查看回答图片 · "+q.questionId,async()=>{
+        try {
+          const {result: attached}=await post("questions",{planId,answerImages:q.questionId},false);
+          showAttachedImages(output,attached.images);action.remove();
+        } catch (error) { feedback(errorMessage(error),"error"); }
+      });
+      output.append(action);
+    }
+  }
   if (route === "question-preview" || route === "goal-preview") {
     if (version !== previewVersions[route]) return false;
     const question = route === "question-preview";
     const target = formFor(question ? "question-reply" : "goal-submit");
-    byId(question ? "question-projection" : "goal-projection").textContent = result.projectionJson;
+    const preview=byId(question ? "question-projection" : "goal-projection");
+    const projection=JSON.parse(result.projectionJson);
+    if(question&&projection.reply?.images?.length){
+      preview.textContent=JSON.stringify(projection,(k,v)=>k==="base64"?undefined:v,2);
+      showAttachedImages(preview,projection.reply.images);
+    } else preview.textContent=result.projectionJson;
     for (const key of question ? ["projectionJson", "digest"] : ["requestId", "projectionJson", "digest"]) target.elements[key].value = result[key];
     target.querySelector("[data-projection-submit]").disabled = false;
     if (!question) formFor("goal-receipt").elements.requestId.value = result.requestId;
@@ -2298,7 +2444,9 @@ for (const route of Object.keys(previewVersions)) formFor(route).addEventListene
 
 // Keep only IDs and request digests across reloads, never private chat text.
 async function chatSubmission(data) {
-  const bytes = new TextEncoder().encode(JSON.stringify({ workId: data.workId || "", text: data.text }));
+  const bytes = new TextEncoder().encode(JSON.stringify({ workId: data.workId || "", text: data.text,
+    ...(data.delegateImageIds?.length?{delegateImageIds:data.delegateImageIds}:{}),
+    ...(data.images?.length?{images:data.images.map(i=>i.sha256)}:{}) }));
   const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), b => b.toString(16).padStart(2, "0")).join("");
   const key = "secretary-chat-submit:" + digest;
   const id = sessionStorage.getItem(key) || crypto.randomUUID();
@@ -2309,6 +2457,10 @@ async function chatSubmission(data) {
 
 const chatComposerForm = formFor("chat");
 const chatComposer = chatComposerForm.elements.text;
+const chatFileDrafts=new Map(), chatImages=attachFiles(chatComposerForm,chatComposer,{delegate:true});
+const workImages=attachFiles(formFor("work"),formFor("work").elements.body,{delegate:true});
+const questionImages=attachFiles(formFor("question-preview"),formFor("question-preview").elements.rawAnswer);
+const goalImages=attachFiles(formFor("goal-preview"),formFor("goal-preview").elements.selectedGoal);
 const chatShortcutHint = node("span", "help", "Ctrl+Enter / ⌘+Enter 发送，Enter 换行");
 chatShortcutHint.id = "chat-shortcut-hint";
 chatComposer.insertAdjacentElement("afterend", chatShortcutHint);
@@ -2332,6 +2484,19 @@ document.querySelectorAll("form[data-route]").forEach(form => form.addEventListe
   const version = previewVersions[route];
   let chatSubmissionKey;
   try {
+    const imagePicker={chat:chatImages,work:workImages,"question-preview":questionImages}[route];
+    if(imagePicker?.files.length){
+      data.images=await imagePicker.images();
+      if(route==="work"||route==="chat")data.delegateImageIds=(await imagePicker.images(true)).map(i=>i.id);
+    }
+    if(route==="goal-preview"&&goalImages.files.length){
+      if(!data.selectedGoal.trim())data.selectedGoal="请根据所附图片整理目标。";
+      const images=await goalImages.images();
+      data.attachments=goalImages.files.map((f,n)=>({filename:f.name,size:f.size,
+        sha256:images[n]?.sha256}));
+      if(images.length!==data.attachments.length)throw new Error("同一张图片只需选择一次。");
+    }
+    if(route==="goal-submit"&&goalImages.files.length)data.files=await Promise.all(goalImages.files.map(wishAttachmentData));
     if (route === "chat") chatSubmissionKey = await chatSubmission(data);
     let requestRoute = route;
     if (route === "schedule") {
@@ -2370,9 +2535,11 @@ document.querySelectorAll("form[data-route]").forEach(form => form.addEventListe
     const current = applyResult(route, result, version);
     updateSavedEditor(route, data, refreshed);
     if (route === "login") form.reset();
+    if(route==="work")workImages.set([]);
     if (route === "chat" && result.state !== "UNKNOWN") {
       if (chatDrafts.get(data.workId || "") === data.text) chatDrafts.delete(data.workId || "");
       if (form.elements.workId.value === (data.workId || "")) {
+        chatImages.set([]);chatFileDrafts.delete(data.workId||"");
         if (form.elements.text.value === data.text) form.elements.text.value = "";
         if (result.workId) {
           chatDrafts.set(result.workId, form.elements.text.value);

@@ -3,6 +3,7 @@ package me.asu.aidev.goal.application;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.UUID;
+import me.asu.aidev.goal.application.GoalImages.Image;
 import me.asu.aidev.authority.AuthorityBoundary;
 import me.asu.aidev.authority.AuthorityRepository;
 import me.asu.aidev.goal.domain.GoalData.Draft;
@@ -14,11 +15,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class DiscussionBoard {
     public record Topic(String id,String wishId,String title,boolean closed,long updatedMs) {}
-    public record Post(String id,String role,String body,long createdMs) {}
+    public record Post(String id,String role,String body,long createdMs,int imageCount) {}
     public record Clarification(String questionId,String answerId,String secretaryId,String delegationId) {}
     public record Detail(Topic topic,List<Post> posts,Clarification clarification) {}
     public record SecretaryWork(String threadId,String title,String question,String delegationId) {}
-    public record WishQuestion(String questionId,String question,String answer) {}
+    public record WishQuestion(String questionId,String question,String answer,List<Image> answerImages) {}
     private final AuthorityRepository repo;
     private final AuthorityBoundary boundary;
 
@@ -42,21 +43,39 @@ public class DiscussionBoard {
 
     private Detail read(Topic topic) {
         return new Detail(topic,repo.jdbc().query("""
-            SELECT id,author_role,body,created_ms FROM discussion_post WHERE thread_id=?
+            SELECT id,author_role,body,created_ms,image_count FROM discussion_post WHERE thread_id=?
              ORDER BY created_ms,id
-            """,(rs,n)->new Post(rs.getString(1),rs.getString(2),rs.getString(3),rs.getLong(4)),topic.id()),clarification(topic.id()));
+            """,(rs,n)->new Post(rs.getString(1),rs.getString(2),rs.getString(3),rs.getLong(4),rs.getInt(5)),topic.id()),clarification(topic.id()));
+    }
+
+    public List<Image> postImages(String actor,String thread,String post) {
+        var images=repo.jdbc().queryForList("""
+            SELECT p.images_json FROM discussion_post p JOIN discussion_thread t ON t.id=p.thread_id
+             WHERE t.actor=? AND t.id=? AND p.id=?
+            """,String.class,actor,thread,post);
+        return storedImages(images.stream().findFirst().orElseThrow(NoSuchElementException::new));
+    }
+
+    public List<Image> secretaryPostImages(AuthorityBoundary.Principal principal,String thread,String post) {
+        return postImages(secretaryActor(principal),thread,post);
     }
 
     @Transactional public Topic create(String actor,String title,String body) {
+        return create(actor,title,body,List.of());
+    }
+    @Transactional public Topic create(String actor,String title,String body,List<Image> images) {
         String id=UUID.randomUUID().toString();
         repo.jdbc().update("INSERT INTO discussion_thread(id,actor,title,updated_ms) VALUES(?,?,?,?)",
                 id,actor,text(title,160),System.currentTimeMillis());
-        add(actor,id,UUID.randomUUID().toString(),"USER",body);
+        add(actor,id,UUID.randomUUID().toString(),"USER",body,GoalImages.checked(images));
         return find(actor,id);
     }
 
     @Transactional public void reply(String actor,String id,String body) {
-        if(!add(actor,id,UUID.randomUUID().toString(),"USER",body)) {
+        reply(actor,id,body,List.of());
+    }
+    @Transactional public void reply(String actor,String id,String body,List<Image> images) {
+        if(!add(actor,id,UUID.randomUUID().toString(),"USER",body,GoalImages.checked(images))) {
             find(actor,id);
             throw new IllegalStateException("This discussion is closed.");
         }
@@ -98,9 +117,12 @@ public class DiscussionBoard {
     }
 
     @Transactional public void answer(String actor,String id,String question,String body) {
+        answer(actor,id,question,body,List.of());
+    }
+    @Transactional public void answer(String actor,String id,String question,String body,List<Image> images) {
         lockOpen(actor,id);
         requirePending(id,question);
-        recordAnswer(actor,id,question,UUID.randomUUID().toString(),"USER",body);
+        recordAnswer(actor,id,question,UUID.randomUUID().toString(),"USER",body,GoalImages.checked(images));
     }
 
     public List<SecretaryWork> secretaryTopics(AuthorityBoundary.Principal principal) {
@@ -126,6 +148,10 @@ public class DiscussionBoard {
     }
 
     @Transactional public void secretaryReply(AuthorityBoundary.Principal principal,String id,UUID delegation,UUID requestId,String body) {
+        secretaryReply(principal,id,delegation,requestId,body,List.of());
+    }
+    @Transactional public void secretaryReply(AuthorityBoundary.Principal principal,String id,UUID delegation,UUID requestId,String body,List<Image> images) {
+        images=GoalImages.checked(images);
         String actor=secretaryActor(principal);
         if(delegation==null||requestId==null)throw new IllegalArgumentException("Missing reply request ID.");
         lockOpen(actor,id);
@@ -134,16 +160,23 @@ public class DiscussionBoard {
             throw new NoSuchElementException();
         String answerId="secretary-"+delegation+"-"+requestId;
         if(answerId.equals(item.answerId())) {
-            String saved=repo.jdbc().queryForObject("SELECT body FROM discussion_post WHERE thread_id=? AND id=?",String.class,id,answerId);
-            if(!text(body,4000).equals(saved))throw new IllegalArgumentException("The reply request already has a different answer.");
+            requireSameAnswer(id,answerId,body,images);
             return;
         }
         requirePending(id,item.questionId());
-        recordAnswer(actor,id,item.questionId(),answerId,"SECRETARY",body);
+        recordAnswer(actor,id,item.questionId(),answerId,"SECRETARY",body,images);
     }
 
-    private void recordAnswer(String actor,String id,String question,String post,String role,String body) {
-        add(actor,id,post,role,text(body,4000));
+    private void requireSameAnswer(String thread,String post,String body,List<Image> images) {
+        var saved=repo.jdbc().queryForMap("SELECT body,images_json FROM discussion_post WHERE thread_id=? AND id=?",thread,post);
+        if(!message(body,4000,images).equals(saved.get("body"))||!images.equals(storedImages((String)saved.get("images_json"))))
+            throw new IllegalArgumentException("The reply request already has a different answer.");
+    }
+    private List<Image> storedImages(String json) {
+        return json==null?List.of():List.of(repo.decode(json,Image[].class));
+    }
+    private void recordAnswer(String actor,String id,String question,String post,String role,String body,List<Image> images) {
+        add(actor,id,post,role,message(body,4000,images),images);
         repo.jdbc().update("UPDATE discussion_clarification SET answer_id=? WHERE thread_id=? AND question_id=?",
                 post,id,question);
     }
@@ -180,20 +213,29 @@ public class DiscussionBoard {
     public WishQuestion wishQuestion(Draft wish) {
         String question="manager-"+wish.revision();
         return repo.jdbc().query("""
-            SELECT q.id,q.body,a.body FROM discussion_thread t
+            SELECT q.id,q.body,a.body,a.images_json FROM discussion_thread t
               JOIN discussion_clarification c ON c.thread_id=t.id
               JOIN discussion_post q ON q.thread_id=c.thread_id AND q.id=c.question_id
               LEFT JOIN discussion_post a ON a.thread_id=c.thread_id AND a.id=c.answer_id
              WHERE t.actor=? AND t.wish_id=? AND t.closed=FALSE AND (q.id=? OR q.id LIKE ?)
              ORDER BY q.created_ms DESC,q.id DESC LIMIT 1
-            """,(rs,n)->new WishQuestion(rs.getString(1),rs.getString(2),rs.getString(3)),
+            """,(rs,n)->new WishQuestion(rs.getString(1),rs.getString(2),rs.getString(3),storedImages(rs.getString(4))),
             wish.actor(),wish.id(),question,question+"-%").stream().findFirst().orElse(null);
     }
 
-    @Transactional public void answerSecretaryWish(GoalRepository goals,Draft wish,String worker,String question,UUID request,String body) {
+    @Transactional public void answerWish(Draft wish,String question,String body) {
+        answerWish(wish,question,body,List.of());
+    }
+    @Transactional public void answerWish(Draft wish,String question,String body,List<Image> images) {
+        String thread=wishTopics(wish.actor(),wish.id()).stream().findFirst().orElseThrow();
+        answer(wish.actor(),thread,question,body,images);
+    }
+
+    @Transactional public void answerSecretaryWish(GoalRepository goals,Draft wish,String worker,String question,UUID request,String body,List<Image> images) {
         goals.lock(wish);
         String id=wishTopics(wish.actor(),wish.id()).stream().findFirst().orElseThrow(NoSuchElementException::new);
-        String content=text(body,4000);
+        images=GoalImages.checked(images);
+        String content=message(body,4000,images);
         lockOpen(wish.actor(),id);
         var fromRevision=wishQuestion(wish);
         if(fromRevision==null||!question.equals(fromRevision.questionId()))
@@ -203,14 +245,13 @@ public class DiscussionBoard {
             throw new SecurityException("The current clarification is assigned to another secretary.");
         String post="secretary-wish-"+request;
         if(current!=null&&question.equals(current.questionId())&&post.equals(current.answerId())) {
-            String saved=repo.jdbc().queryForObject("SELECT body FROM discussion_post WHERE thread_id=? AND id=?",String.class,id,post);
-            if(!content.equals(saved))throw new IllegalArgumentException("The reply request already has a different answer.");
+            requireSameAnswer(id,post,content,images);
             return;
         }
         requirePending(id,question);
         if(!repo.jdbc().queryForList("SELECT id FROM discussion_post WHERE thread_id=? AND id=?",String.class,id,post).isEmpty())
             throw new IllegalStateException("This reply request was already used for another question.");
-        recordAnswer(wish.actor(),id,question,post,"SECRETARY",content);
+        recordAnswer(wish.actor(),id,question,post,"SECRETARY",content,images);
     }
 
     @Transactional public void managerClarification(GoalRepository goals,Draft wish,String advice,String knownAnswers) {
@@ -229,7 +270,7 @@ public class DiscussionBoard {
                     &&(previous.questionId().equals(question)||previous.questionId().startsWith(question+"-")))continue;
             if(previous!=null&&previous.answerId()!=null)
                 question+="-"+AuthorityRepository.hash(previous.answerId()).substring(0,16);
-            if(!add(wish.actor(),id,question,"MANAGER",advice))continue;
+            if(!add(wish.actor(),id,question,"MANAGER",advice,List.of()))continue;
             if(repo.jdbc().update("INSERT INTO discussion_clarification(thread_id,question_id) VALUES(?,?) ON CONFLICT DO NOTHING",id,question)==1)
                 repo.jdbc().update("""
                     UPDATE discussion_clarification SET secretary_id=NULL,delegation_id=NULL
@@ -240,11 +281,12 @@ public class DiscussionBoard {
 
     public String answers(String actor,String wish) {
         var replies=repo.jdbc().query("""
-            SELECT q.body,a.body FROM discussion_thread t JOIN discussion_clarification c ON c.thread_id=t.id
+            SELECT q.body,a.body,a.image_count FROM discussion_thread t JOIN discussion_clarification c ON c.thread_id=t.id
               JOIN discussion_post q ON q.thread_id=c.thread_id AND q.id=c.question_id
               JOIN discussion_post a ON a.thread_id=c.thread_id AND a.id=c.answer_id
              WHERE t.actor=? AND t.wish_id=? ORDER BY a.created_ms DESC,a.id DESC LIMIT 3
-            """,(rs,n)->"Question:\n"+rs.getString(1)+"\nAnswer:\n"+rs.getString(2),actor,wish);
+            """,(rs,n)->"Question:\n"+rs.getString(1)+"\nAnswer:\n"+rs.getString(2)
+                    +(rs.getInt(3)>0?"\nAttached images: "+rs.getInt(3):""),actor,wish);
         if(replies.isEmpty())return "";
         String context=replies.getFirst();
         for(String older:replies.subList(1,replies.size())) {
@@ -255,23 +297,23 @@ public class DiscussionBoard {
     }
 
     @Transactional public void employeeReply(String actor,String wish,String request,String body) {
-        for(String id:wishTopics(actor,wish))add(actor,id,request,"EMPLOYEE",body);
+        for(String id:wishTopics(actor,wish))add(actor,id,request,"EMPLOYEE",body,List.of());
     }
 
     private List<String> wishTopics(String actor,String wish) {
         return repo.jdbc().queryForList("SELECT id FROM discussion_thread WHERE actor=? AND wish_id=?",String.class,actor,wish);
     }
 
-    private boolean add(String actor,String id,String post,String role,String body) {
+    private boolean add(String actor,String id,String post,String role,String body,List<Image> images) {
         long now=System.currentTimeMillis();
-        String content=text(body,16000);
+        String content=message(body,16000,images);
         if(repo.jdbc().update("""
             UPDATE discussion_thread SET updated_ms=? WHERE id=? AND actor=? AND closed=FALSE
             """,now,id,actor)==0)return false;
         repo.jdbc().update("""
-            INSERT INTO discussion_post(thread_id,id,author_role,body,created_ms) VALUES(?,?,?,?,?)
+            INSERT INTO discussion_post(thread_id,id,author_role,body,created_ms,images_json,image_count) VALUES(?,?,?,?,?,?,?)
              ON CONFLICT (thread_id,id) DO NOTHING
-            """,id,post,role,content,now);
+            """,id,post,role,content,now,repo.encode(images),images.size());
         return true;
     }
 
@@ -289,5 +331,8 @@ public class DiscussionBoard {
         if(value==null||value.isBlank()||value.length()>limit||value.indexOf(0)>=0)
             throw new IllegalArgumentException("Enter valid discussion content.");
         return value.strip();
+    }
+    private static String message(String value,int limit,List<Image> images) {
+        return !images.isEmpty()&&(value==null||value.isBlank())?"":text(value,limit);
     }
 }

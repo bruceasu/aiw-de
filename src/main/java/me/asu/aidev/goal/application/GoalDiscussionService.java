@@ -36,7 +36,10 @@ public class GoalDiscussionService {
         this.repo = repo; this.files = files; this.policy = policy; this.taskService = taskService;
         this.tasks = tasks; this.attempts = attempts; this.fleet = fleet; this.knowledge = knowledge;
     }
-    public record Send(String key, long revision, String text, List<String> attachments, String memberId) {
+    public record Send(String key, long revision, String text, List<String> attachments, String memberId,
+                       @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+                       List<GoalImages.Image> images) {
+        public Send(String key,long revision,String text,List<String> attachments,String memberId) {this(key,revision,text,attachments,memberId,null);}
         public Send(String key,long revision,String text,List<String> attachments) {this(key,revision,text,attachments,null);}
     }
     public Object participants(String actor) {return team.list(actor,false);}
@@ -61,6 +64,10 @@ public class GoalDiscussionService {
     @Transactional public Draft create(String actor) { return repo.create(actor); }
     @Transactional public Draft edit(String id, String actor, Edit edit) {
         Draft draft = expected(id, actor, edit.revision());
+        if(edit.images()!=null&&!edit.images().isEmpty()){
+            repo.lock(draft);
+            files.storeImages(draft,edit.images());
+        }
         String backend = bounded(edit.backend(), "Backend", 20, false);
         if (!Set.of("openai", "deepseek", "codex").contains(backend)) throw new IllegalArgumentException("Choose openai, deepseek or codex");
         List<String> ids = edit.knowledgeIds() == null ? List.of() : List.copyOf(new LinkedHashSet<>(edit.knowledgeIds()));
@@ -102,7 +109,8 @@ public class GoalDiscussionService {
         String text = bounded(Objects.toString(send.text(),""), "Message", 4000, true);
         List<String> selected = send.attachments() == null ? List.of() : List.copyOf(new LinkedHashSet<>(send.attachments()));
         if (selected.size() > 20) throw new IllegalArgumentException("At most 20 attachments");
-        if(text.isBlank()&&selected.isEmpty())throw new IllegalArgumentException("Write a note or select an attachment as the original requirement.");
+        var inlineImages=GoalImages.checked(send.images());
+        if(text.isBlank()&&selected.isEmpty()&&inlineImages.isEmpty())throw new IllegalArgumentException("Write a note or select an attachment as the original requirement.");
         if(text.isBlank())text="Use the selected attachments as the original requirement. Clarify the goal, scope, users and acceptance criteria.";
         String hash = GoalAttachments.hash(repo.encode(send).getBytes(StandardCharsets.UTF_8));
         var existing = request(requestId);
@@ -116,7 +124,8 @@ public class GoalDiscussionService {
         repo.lock(draft);
         if (draft.content().messages().size() >= 100) throw new IllegalStateException("Goal has 100 messages; create a new goal for more discussion");
         var member=send.memberId()==null||send.memberId().isBlank()?null:team.forRun(actor,send.memberId(),List.of());
-        var frozen = policy.member(policy.images(policy.freeze(draft.content().backend()),GoalImages.selected(files,draft,selected)),member);
+        var images=GoalImages.merge(GoalImages.selected(files,draft,selected),inlineImages);
+        var frozen = policy.member(policy.images(policy.freeze(draft.content().backend()),images),member);
         boolean online = fleet.online(Instant.now().minus(WorkerLiveness.HEARTBEAT_WINDOW)).stream()
             .anyMatch(w -> w.supports(frozen.images().isEmpty()?Set.of("goal-discussion"):Set.of("goal-discussion",GoalImages.CAPABILITY)) && policy.matches(frozen, w.runtimeType()));
         var context=new LinkedHashMap<String,Object>(Map.of("title", draft.title(), "body", draft.content().body(), "missing", draft.content().missing(),
@@ -141,7 +150,7 @@ public class GoalDiscussionService {
         repo.jdbc().update("INSERT INTO goal_request VALUES (?,?,?,?,?,?,?,FALSE)", requestId, id, actor, draft.revision(), draft.epoch(), hash, repo.encode(frozen));
         if(member!=null)team.attachSkills(requestId,member.skills());
         var messages = new ArrayList<>(draft.content().messages());
-        messages.add(new Message(requestId+"-user", "user", text, draft.revision(), false));
+        messages.add(new Message(requestId+"-user", "user", text, draft.revision(), false,files.storeImages(draft,images)));
         repo.save(draft, draft.title(), new Content(draft.content().body(), draft.content().missing(), draft.content().backend(), draft.content().knowledgeIds(), List.copyOf(messages)), false, false);
         return new Reply(requestId, "QUEUED", "Discussion input frozen; generated tasks are visible to existing operators");
     }

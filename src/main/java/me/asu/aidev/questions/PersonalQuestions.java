@@ -17,7 +17,13 @@ public class PersonalQuestions {
     public PersonalQuestions(AuthorityRepository repo,AuthorityBoundary boundary,ActionAdmissionService admission,FormalQuestions questions,PlatformTransactionManager manager) {
         this.repo=repo;this.boundary=boundary;this.admission=admission;this.questions=questions;this.tx=new TransactionTemplate(manager);
     }
-    public Object list(AuthorityBoundary.Principal principal,String plan) { return tx.execute(s->{boundary.lock();admission.readable(principal,"PLAN:"+plan);return questions.list(plan);}); }
+    public Object list(AuthorityBoundary.Principal principal,String plan,String answerImages) {
+        return tx.execute(s->{
+            boundary.lock();admission.readable(principal,"PLAN:"+plan);
+            if(answerImages==null)return questions.list(plan,false);
+            return questions.answerImages(principal.owner(),plan,answerImages);
+        });
+    }
     /** Called inside admission, including the first-execution window after inert staging commits. */
     public void validateEnvelope(AuthorityBoundary.Principal principal,ActionAdmissionService.Envelope input) {
         var rows=repo.jdbc().queryForList("SELECT * FROM formal_question_proposal WHERE owner_id=? AND request_id=?",principal.owner(),input.requestId());
@@ -33,6 +39,7 @@ public class PersonalQuestions {
     public ActionAdmissionService.Receipt submit(AuthorityBoundary.Principal principal,PersonalReply input) {
         tx.executeWithoutResult(status->{
             boundary.lock();var e=input.envelope();uuid(e.requestId());var projection=repo.decode(input.projectionJson(),Projection.class);var q=questions.get(projection.reply().questionId());
+            if(q.kind()==Kind.AUTHORIZATION&&!projection.reply().images().isEmpty())throw new IllegalArgumentException("Budget decisions require an exact approval choice.");
             if(!permissionPreparer.getObject().questionRead(principal,input,q))admission.readable(principal,"PLAN:"+q.source().planId());
             if(!q.ownerId().equals(principal.owner())||!e.targetId().equals(q.source().planId())||e.taskId()!=null||e.step()!=null
                     ||!Set.of(ActionScope.Action.A19_ANSWER,ActionScope.Action.A18_BUDGET).contains(e.action())) throw new SecurityException("Exact question action required");

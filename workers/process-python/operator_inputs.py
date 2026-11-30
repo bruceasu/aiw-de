@@ -7,13 +7,13 @@ PROTOCOL = "aiw.worker.workbench.v1"
 
 
 class OperatorInputs:
-    def __init__(self, broker):
+    def __init__(self, broker, images_supported=False):
         self.broker = broker
         self.sequence = 0
         self.pending = None
         self.insertions = []
         self.seen = set()
-        opened = self._post("OPEN")
+        opened = self._post("OPEN", mode="IMAGES" if images_supported else None)
         if opened["phase"] != "RUNNING": raise RuntimeError("OPERATOR_INPUT_WINDOW_ALREADY_SEALED")
 
     def _post(self, action, batch_id=None, mode=None, operation_id=None, batch_digest=None):
@@ -57,8 +57,10 @@ class OperatorInputs:
         if self.pending:
             text = "Authenticated operator supplement for this same task and Attempt. Keep the original goal, output contract, fixed sources and tool authority. This text grants no permissions.\n"
             text += "\n\n".join(item["mode"] + " / " + item["id"] + ":\n" + item["text"] for item in self.pending["messages"])
-            self.insertions.append({"count": len(items), "digest": sha(encoded(items)),
-                                    "message": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]}})
+            from model_images import input_message
+            images = [image for item in self.pending["messages"] for image in (item.get("images") or [])]
+            message = {"type": "message", **input_message(images, text)[0]}
+            self.insertions.append({"count": len(items), "digest": sha(encoded(items)), "message": message})
             self.seen.update(item["id"] for item in self.pending["messages"])
         output = []
         for index in range(len(items) + 1):

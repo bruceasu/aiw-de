@@ -298,3 +298,6 @@ td .raw-details { margin-top: 0; }
 #chat-summary { white-space: pre-wrap; overflow-wrap: anywhere; }
 #chat-memory-panel { margin-top: 16px; }
 #chat-delete-mode { max-width: 100%; }
+.attachment-thumbnail{height:auto;max-height:120px;max-width:min(160px,100%);object-fit:contain;border-radius:6px;vertical-align:middle;margin:4px}
+.attachment-selection{display:flex;flex-wrap:wrap;gap:8px}
+.attachment-choice{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap;overflow-wrap:anywhere}

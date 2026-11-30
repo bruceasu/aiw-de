@@ -108,8 +108,8 @@ public class WorkflowPlanService {
         this.questionDecisions = questionDecisions;
     }
 
-    private String questionContext(String instruction, String planId) {
-        return questionDecisions == null ? instruction : questionDecisions.withContext(instruction, planId);
+    private String questionContext(String instruction, String planId,TaskId taskId) {
+        return questionDecisions == null ? instruction : questionDecisions.withContext(instruction, planId,taskId.value());
     }
     private me.asu.aidev.output.jdbc.JdbcTaskOutputRepository taskOutputs;
 
@@ -311,6 +311,12 @@ public class WorkflowPlanService {
     @Transactional
     public java.util.Optional<TaskId> continueAuthorizedRepair(String id, String sourceReview, long planVersion,
             long taskVersion, String actor, String reason, String scope) {
+        return continueAuthorizedRepair(id, sourceReview, planVersion, taskVersion, actor, reason, scope, false);
+    }
+
+    @Transactional
+    public java.util.Optional<TaskId> continueAuthorizedRepair(String id, String sourceReview, long planVersion,
+            long taskVersion, String actor, String reason, String scope, boolean hasImages) {
         humanChange(id);
         managedAdmission(id);
         get(id);
@@ -332,7 +338,8 @@ public class WorkflowPlanService {
         TaskId next = executionId(plan, position.step(), position.round() + 1);
         createExecution(plan, position.step(), position.round() + 1, Set.copyOf(inputs),
                 "\nManager-authorized correction scope:\n" + scope
-                + "\nAuthorization permits this one execution and its independent review only. Do not extend the scope or start another round.");
+                + "\nAuthorization permits this one execution and its independent review only. Do not extend the scope or start another round."
+                + (hasImages ? "\nUse the attached images as references within the written scope." : ""), hasImages);
         tasks.linkCorrection(previous, next, actor, reason, now);
         tasks.recordControlEvent(UUID.randomUUID().toString(), next, null, "CONTINUE_REPAIR", actor, reason, true, now);
         return java.util.Optional.of(next);
@@ -367,7 +374,7 @@ public class WorkflowPlanService {
                 actor, auditReason.substring(0, Math.min(2000, auditReason.length())), now)) {
             throw new IllegalStateException("Plan or task changed. Reload before retrying.");
         }
-        String instruction = questionContext(task.instruction(), id);
+        String instruction = questionContext(task.instruction(), id,task.id());
         if (!instruction.equals(task.instruction()) && !tasks.reviseInstruction(task.id(), TaskState.FAILED,
                 task.version(), task.instructionRevision(), instruction, actor, "Apply confirmed question decisions", now)) {
             throw new IllegalStateException("Task instruction changed. Reload before retrying.");
@@ -715,7 +722,7 @@ public class WorkflowPlanService {
     }
 
     void createExecution(WorkflowPlan plan, int stepIndex, int attempt, Set<TaskId> dependencies) {
-        createExecution(plan, stepIndex, attempt, dependencies, "");
+        createExecution(plan, stepIndex, attempt, dependencies, "", false);
     }
 
     /** The unified workflow router supplies the frozen business input for this existing task slot. */
@@ -728,7 +735,7 @@ public class WorkflowPlanService {
         if(delegation!=null)delegation.allowHumanTask(id.value());
     }
 
-    private void createExecution(WorkflowPlan plan, int stepIndex, int attempt, Set<TaskId> dependencies, String authorization) {
+    private void createExecution(WorkflowPlan plan, int stepIndex, int attempt, Set<TaskId> dependencies, String authorization, boolean hasImages) {
         managedAdmission(plan.id());
         var step = plan.spec().steps().get(stepIndex);
         String revision = revisionFor(plan, stepIndex, attempt);
@@ -743,11 +750,13 @@ public class WorkflowPlanService {
             feedback = "\nPrevious "+(requiresReview(plan,stepIndex,attempt-1)?"independent review":"self-check")+" (attempt " + (attempt - 1) + "):\n"
                     + review.summary() + "\nAddress these findings and affected behavior only. Preserve accepted outputs, explain the changes, and do not rerun unrelated work or the whole Plan.";
         }
+        var capabilities = new java.util.HashSet<>(step.requiredSkills());
+        if (hasImages) capabilities.add(me.asu.aidev.goal.application.GoalImages.CAPABILITY);
         taskService.createIfAbsent(new CreateWorkTaskCommand(id, TaskType.EXTERNAL_WORK, SUBJECT, plan.id(),
-                step.requiredSkills(), step.skillRef(),
+                capabilities, step.skillRef(),
                 "Goal: " + plan.spec().goal() + "\nStep: " + step.key()
                         + "\nFixed review mode: "+step.effectiveReviewMode()+"; declared risk: "+step.effectiveReviewRisk()+". This policy grants no tool authority and cannot be changed by this report."
-                        + "\nExecute this step and address its acceptance criteria:\n" + questionContext(step.instruction(), plan.id()) + feedback + authorization,
+                        + "\nExecute this step and address its acceptance criteria:\n" + questionContext(step.instruction(), plan.id(),id) + feedback + authorization,
                 step.repositoryRef(), revision, TaskPriority.NORMAL, dependencies));
         plans.savePreferences(id, step.preferredSkills());
         if(delegation!=null) delegation.allowHumanTask(id.value());
@@ -795,7 +804,7 @@ public class WorkflowPlanService {
         taskService.createIfAbsent(new CreateWorkTaskCommand(id, TaskType.EXTERNAL_WORK, SUBJECT, plan.id(),
                 Set.copyOf(reviewSkills), "workflow-stage-reviewer",
                 "Independently review the authoritative output of step '" + step.key() + "' against this goal and step instruction. "
-                        + "Goal: " + plan.spec().goal() + "\nStep instruction and acceptance criteria: " + questionContext(step.instruction(), plan.id()) + authorization
+                        + "Goal: " + plan.spec().goal() + "\nStep instruction and acceptance criteria: " + questionContext(step.instruction(), plan.id(),id) + authorization
                         + "\nFixed review mode: "+step.effectiveReviewMode()+". Review these covered deliverables and their original acceptance criteria:\n"+scope
                         + "\nFor corrections, focus on concrete prior findings and affected behavior; do not request a whole-Plan rerun or expand tool authority."
                         + (recoveryContext.isBlank() ? "" : "\nHuman review recovery context:\n" + recoveryContext)

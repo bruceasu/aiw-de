@@ -200,7 +200,7 @@ def response_events(response, check):
                     raise ValueError("模型事件超过上限。")
 
 
-def oauth_text(token, model, instruction, history, check, on_completed=None, reasoning_effort=""):
+def oauth_text(token, model, instruction, history, check, on_completed=None, reasoning_effort="", images=None):
     """Public Responses text transport, not a second agent loop or native tools."""
     from secretary_oauth import NoRedirect
     payload = {"model": model, "instructions": instruction, "input": [{"role": "user", "content": json.dumps(history, ensure_ascii=False)}],
@@ -210,6 +210,10 @@ def oauth_text(token, model, instruction, history, check, on_completed=None, rea
     raw = json.dumps(payload, ensure_ascii=False).encode()
     if len(raw) > MAX_INPUT:
         raise ValueError("模型输入超过上限。")
+    if images:
+        from secretary_images import with_images
+        payload["input"] = with_images(payload["input"], images)
+        raw = json.dumps(payload, ensure_ascii=False).encode()
     request = urllib.request.Request("https://api.openai.com/v1/responses", raw,
         headers={"Authorization": "Bearer " + token, "Content-Type": "application/json", "Accept": "text/event-stream"})
     try:
@@ -238,11 +242,11 @@ def oauth_text(token, model, instruction, history, check, on_completed=None, rea
         raise ValueError("模型请求被拒绝（HTTP " + str(status) + "）。请检查登录、组织许可、模型和额度；未切换账户。") from None
 
 
-def run(settings, instructions, context, execute, journal, identity, after_tool=None, on_confirmation=None):
-    return asyncio.run(_run(settings, instructions, context, execute, journal, identity, after_tool, on_confirmation))
+def run(settings, instructions, context, execute, journal, identity, after_tool=None, on_confirmation=None, images=None):
+    return asyncio.run(_run(settings, instructions, context, execute, journal, identity, after_tool, on_confirmation, images))
 
 
-async def _run(settings, instructions, context, execute, journal, identity, after_tool, on_confirmation):
+async def _run(settings, instructions, context, execute, journal, identity, after_tool, on_confirmation, images=None):
     os.environ.setdefault("OPENAI_AGENTS_DONT_LOG_MODEL_DATA", "1")
     os.environ.setdefault("OPENAI_AGENTS_DONT_LOG_TOOL_DATA", "1")
     try:
@@ -304,7 +308,7 @@ async def _run(settings, instructions, context, execute, journal, identity, afte
                          "sequence": journal.get(identity).get("modelCalls"),
                          "createdAt": int(time.time() * 1000), "response": actual}, 0)
                 text, usage, response_id = await asyncio.to_thread(oauth_text, access["token"], config["model"], header, history,
-                    lambda: journal.check(identity), completed, config.get("effort", ""))
+                    lambda: journal.check(identity), completed, config.get("effort", ""), *([images] if images else []))
                 action = object_json(text)
                 if action.get("action") == "tool":
                     name, arguments = action.get("name"), action.get("arguments")
@@ -341,10 +345,12 @@ async def _run(settings, instructions, context, execute, journal, identity, afte
                 elif binding != client_binding:
                     raise ModelAuthRequired("运行中的连接凭据发生变化，未自动替换；请重新安排。")
                 try:
+                    from secretary_images import with_images
+                    model_input = with_images(history, images)
                     if config.get("apiProtocol", "responses") == "chat-completions":
-                        response, known = await asyncio.wait_for(chat_completion(client, config, system_instructions, history, schemas), timeout=120)
+                        response, known = await asyncio.wait_for(chat_completion(client, config, system_instructions, model_input, schemas), timeout=120)
                     else:
-                        parameters = {"model": config["model"], "instructions": system_instructions, "input": history,
+                        parameters = {"model": config["model"], "instructions": system_instructions, "input": model_input,
                             "tools": [{"type": "function", "name": name, "description": "Use the declared secretary tool within the current request.",
                                        "parameters": schema, "strict": False} for name, schema in schemas.items()],
                             "store": False, "stream": False}

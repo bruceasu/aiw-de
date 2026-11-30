@@ -5,6 +5,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import me.asu.aidev.goal.application.GoalImages;
+import me.asu.aidev.goal.application.GoalImages.Image;
 import me.asu.aidev.execution.application.TaskCompletionContext;
 import me.asu.aidev.execution.domain.CompletionVerdict;
 import me.asu.aidev.work.application.CreateWorkTaskCommand;
@@ -49,6 +51,11 @@ public class WorkflowRepairAuthorizationService {
     }
 
     public List<Authorization> list(String planId) { return authorizations.list(planId); }
+    public List<Image> images(String planId, String authorizationId) {
+        var grant = authorizations.find(authorizationId).filter(g -> g.planId().equals(planId)).orElseThrow();
+        String taskId = grant.decisionTaskId() == null ? grant.repairTaskId() : grant.decisionTaskId();
+        return taskId == null ? List.of() : authorizations.images(taskId);
+    }
     public java.util.Map<String, String> decisionReports(String planId) { return authorizations.decisionReports(planId); }
 
     public List<String> decisionWorkers(String planId) {
@@ -59,6 +66,13 @@ public class WorkflowRepairAuthorizationService {
     @Transactional
     public Authorization authorize(String planId, String sourceReview, long planVersion, long taskVersion,
             String scope, String reason, String delegateWorkerId, boolean confirmed, String actor) {
+        return authorize(planId, sourceReview, planVersion, taskVersion, scope, reason, delegateWorkerId, confirmed, actor, List.of());
+    }
+
+    @Transactional
+    public Authorization authorize(String planId, String sourceReview, long planVersion, long taskVersion,
+            String scope, String reason, String delegateWorkerId, boolean confirmed, String actor, List<Image> suppliedImages) {
+        var images = GoalImages.checked(suppliedImages);
         if (delegation != null) {
             delegation.changing("PLAN:" + planId);
             if (delegateWorkerId != null && !delegateWorkerId.isBlank() && delegation.managedPlan(planId))
@@ -81,6 +95,8 @@ public class WorkflowRepairAuthorizationService {
         String delegate = delegateWorkerId == null || delegateWorkerId.isBlank() ? null : delegateWorkerId.strip();
         if (delegate != null) {
             var worker = workers.find(new WorkerId(delegate)).orElseThrow(() -> new IllegalArgumentException("Decision Worker not found."));
+            if (!images.isEmpty() && !worker.capabilities().contains(GoalImages.CAPABILITY))
+                throw new IllegalArgumentException("Select a decision worker that supports images.");
             if (worker.status() != WorkerStatus.ACTIVE || !worker.capabilities().contains(CAPABILITY)
                     || worker.lastHeartbeatAt().isBefore(now.minus(WorkerLiveness.HEARTBEAT_WINDOW))) {
                 throw new IllegalArgumentException("Decision Worker must be active with workflow-recovery-decision capability.");
@@ -95,27 +111,29 @@ public class WorkflowRepairAuthorizationService {
         var grant = new Authorization(grantId, planId, snapshot.planVersion(), sourceReview, taskVersion,
                 scope.strip(), reason.strip(), actor, delegate, decisionId, null, "PENDING", now, now.plus(Duration.ofHours(1)));
         authorizations.insert(grant);
-        if (delegate == null) consume(grant, actor);
+        if (delegate == null) consume(grant, actor, images);
         else {
             var inputs = new java.util.LinkedHashSet<TaskId>(plans.acceptedInputs(plan, position.step() - 1));
             inputs.add(new TaskId(sourceReview));
             inputs.add(WorkflowPlanService.executionId(plan, position.step(), position.round()));
             var step = plan.spec().steps().get(position.step());
             taskService.createIfAbsent(new CreateWorkTaskCommand(new TaskId(decisionId), TaskType.EXTERNAL_WORK, SUBJECT,
-                    grantId, Set.of(CAPABILITY, "task-outputs-v1"), "workflow-recovery-decider",
+                    grantId, images.isEmpty() ? Set.of(CAPABILITY, "task-outputs-v1") : Set.of(CAPABILITY, "task-outputs-v1", GoalImages.CAPABILITY), "workflow-recovery-decider",
                     "Decide whether to use this human-approved one-round repair authorization. Do not modify files, change requirements, expand scope, renew the grant or approve your own work. "
                     + "Return PASS only if the supplied review findings can be addressed within the exact scope below. Otherwise return REPAIR_REQUIRED with the reason. "
                     + "Grant: " + grantId + "\nSource review: " + sourceReview + "\nHuman authority: " + actor
                     + "\nFixed scope:\n" + scope.strip() + "\nExpires: " + grant.expiresAt()
-                    + (questionDecisions == null ? "" : questionDecisions.withContext("", planId))
+                    + (images.isEmpty() ? "" : "\nUse the attached images as references within the written scope.")
+                    + (questionDecisions == null ? "" : questionDecisions.withContext("", planId,decisionId))
                     + "\nEnd with AIW_VERDICT: PASS or AIW_VERDICT: REPAIR_REQUIRED.",
                     step.repositoryRef(), plans.completedRevision(WorkflowPlanService.executionId(plan, position.step(), position.round()),
                             step.baseRevision()), TaskPriority.NORMAL, Set.copyOf(inputs)));
+            authorizations.bindImages(decisionId, images);
         }
         return authorizations.find(grantId).orElseThrow();
     }
 
-    private List<TaskId> consume(Authorization grant, String actor) {
+    private List<TaskId> consume(Authorization grant, String actor, List<Image> images) {
         if (delegation != null && grant.delegateWorkerId() != null && delegation.managedPlan(grant.planId())) {
             authorizations.finish(grant.id(), "STALE", null, Instant.now());
             return List.of();
@@ -124,13 +142,15 @@ public class WorkflowRepairAuthorizationService {
             authorizations.finish(grant.id(), grant.expiresAt().isAfter(Instant.now()) ? "STALE" : "EXPIRED", null, Instant.now());
             return List.of();
         }
-        java.util.function.Supplier<java.util.Optional<TaskId>> continuation = () -> plans.continueAuthorizedRepair(
-                grant.planId(), grant.sourceReviewId(), grant.planVersion(), grant.sourceTaskVersion(), actor, grant.reason(), grant.scope());
+        java.util.function.Supplier<java.util.Optional<TaskId>> continuation = () -> images.isEmpty()
+                ? plans.continueAuthorizedRepair(grant.planId(), grant.sourceReviewId(), grant.planVersion(), grant.sourceTaskVersion(), actor, grant.reason(), grant.scope())
+                : plans.continueAuthorizedRepair(grant.planId(), grant.sourceReviewId(), grant.planVersion(), grant.sourceTaskVersion(), actor, grant.reason(), grant.scope(), true);
         var task = delegation == null ? continuation.get() : delegation.completionScope(continuation);
         if (!authorizations.finish(grant.id(), task.isPresent() ? "CONSUMED" : "STALE",
                 task.map(TaskId::value).orElse(null), Instant.now())) {
             throw new IllegalStateException("Repair authorization was already consumed or revoked.");
         }
+        task.ifPresent(id -> authorizations.bindImages(id.value(), images));
         return task.map(List::of).orElseGet(List::of);
     }
 
@@ -144,7 +164,7 @@ public class WorkflowRepairAuthorizationService {
             authorizations.finish(grant.id(), "DENIED", null, Instant.now());
             return List.of();
         }
-        return consume(grant, "worker:" + worker);
+        return consume(grant, "worker:" + worker, authorizations.images(grant.decisionTaskId()));
     }
 
     @Transactional

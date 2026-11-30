@@ -1,6 +1,8 @@
 package me.asu.aidev.questions;
 
 import java.util.*;
+import me.asu.aidev.goal.application.GoalImages;
+import me.asu.aidev.goal.application.GoalImages.Image;
 import me.asu.aidev.authority.ActionAdmissionService.Envelope;
 import me.asu.aidev.execution.guard.GuardContract.*;
 import static me.asu.aidev.execution.guard.GuardContract.text;
@@ -58,16 +60,28 @@ public final class QuestionContract {
                            Kind kind,String question,String context,List<String> options,String answerRequirements,
                            long requestVersion,State state,long answerRevision,Answer answer,Checkpoint checkpoint,
                            Authorization authorization,String successorTaskId,String blockedReason) {}
-    public record Answer(String rawAnswer,String actor,String channel,String messageId,long revision,boolean delegated,String overrideReason) {}
-    public record Reply(String questionId,long requestVersion,String rawAnswer,String messageId,Long expectedAnswerRevision,String overrideReason) {
-        public Reply { text(questionId,128);text(rawAnswer,8000);text(messageId,128);if(requestVersion<1) throw new IllegalArgumentException("Request version required");
+    public record Answer(String rawAnswer,String actor,String channel,String messageId,long revision,boolean delegated,String overrideReason,
+                         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY) List<Image> images) {
+        public Answer {images=images==null?List.of():List.copyOf(images);}
+        public Answer(String rawAnswer,String actor,String channel,String messageId,long revision,boolean delegated,String overrideReason) {
+            this(rawAnswer,actor,channel,messageId,revision,delegated,overrideReason,List.of());
+        }
+    }
+    public record Reply(String questionId,long requestVersion,String rawAnswer,String messageId,Long expectedAnswerRevision,String overrideReason,
+                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY) List<Image> images) {
+        public Reply(String questionId,long requestVersion,String rawAnswer,String messageId,Long expectedAnswerRevision,String overrideReason) {
+            this(questionId,requestVersion,rawAnswer,messageId,expectedAnswerRevision,overrideReason,List.of());
+        }
+        public Reply { images=GoalImages.checked(images);
+            if(!images.isEmpty()&&(rawAnswer==null||rawAnswer.isBlank()))rawAnswer="";else text(rawAnswer,8000);
+            text(questionId,128);text(messageId,128);if(requestVersion<1) throw new IllegalArgumentException("Request version required");
             if(overrideReason!=null) text(overrideReason,2000); }
     }
     public record Projection(Reply reply,String selectedGoal,String necessaryContext) {
         public Projection { Objects.requireNonNull(reply);selectedGoal=selectedGoal==null?"":selectedGoal;necessaryContext=necessaryContext==null?"":necessaryContext;
             if(selectedGoal.length()>8000||necessaryContext.length()>8000) throw new IllegalArgumentException("Projection limit"); }
     }
-    public record PersonalReply(Envelope envelope,String projectionJson) { public PersonalReply { Objects.requireNonNull(envelope);text(projectionJson,28000); } }
+    public record PersonalReply(Envelope envelope,String projectionJson) { public PersonalReply { Objects.requireNonNull(envelope);text(projectionJson,760000); } }
     public record Binding(String userId,String privateChatId) { public Binding { positiveId(userId);positiveId(privateChatId); } }
     public record BudgetQuestion(String planId,long policyRevision,String question,Authorization authorization) {
         public BudgetQuestion { text(planId,128);text(question,8000);Objects.requireNonNull(authorization);if(policyRevision<1) throw new IllegalArgumentException("Policy revision required"); }

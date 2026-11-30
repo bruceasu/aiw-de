@@ -28,6 +28,9 @@
 #goal-discussion-status:empty,#goal-formalize-status:empty {display:none}
 .goal-version {scroll-margin-top:90px}
 .goal-message {border-left:2px solid var(--accent,#60e6dc);padding:12px;margin:12px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+#goal-manager-turns .goal-message {max-width:88%;background:var(--panel);line-height:1.55}
+#goal-manager-turns .goal-user-message {margin-left:auto;background:var(--nav);border-color:var(--line)}
+#goal-manager-turns p {margin:.4em 0}
 .goal-source,.goal-attachment,.goal-version {padding:12px 0;border-bottom:1px solid var(--border,rgba(255,255,255,.12))}
 .goal-step {margin:16px 0;padding:14px;border:1px solid var(--border,rgba(255,255,255,.12));border-radius:10px}
 .goal-version pre {white-space:pre-wrap;overflow-wrap:anywhere}.goal-layout .form-actions {display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}

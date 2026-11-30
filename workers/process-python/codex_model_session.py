@@ -94,7 +94,8 @@ class CodexModelSession:
             "instructions": HOST_ACTION_INSTRUCTIONS, "messages": [{"type": "text", "text": instruction}],
             "tools": [], "historyMode": "SERVER_CONTINUATION" if self.turns else "INITIAL",
         }, request_scope="BACKEND_TURN")
-        params = {"threadId": self.thread_id, "input": [{"type": "text", "text": instruction}], "cwd": self.cwd,
+        from model_images import codex_input
+        params = {"threadId": self.thread_id, "input": codex_input(() if self.turns else request.model_images, instruction), "cwd": self.cwd,
                   "serviceTierForTurn": "default", "approvalPolicy": "never",
                   "sandboxPolicy": {"type": "readOnly", "networkAccess": False}}
         if request.reasoning_effort:
