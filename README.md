@@ -61,13 +61,17 @@ bash scripts/startup.sh
 - [Go 流程 Worker](workers/process-go/README.md)。
 - [Worker 总览](workers/README.md)：其他语言示例与协议入口。
 
+Agent 工厂优先复用在线员工，按需启动本机员工。默认模型、运行环境和外部员工接入方式见 [Agent Factory 与外部 Worker](docs/AGENT-FACTORY.md)。
+
 Python 依赖与 Runtime 须事先准备好。私人秘书可通过 `personal-secretary/scripts/start.ps1` 或 `start.sh` 独立启动；连接本机 Plane 自动登记，远程连接须配对与确认。
 
 ### 3. 提出需求并监督执行
 
-在 Web Console 创建运行，观察任务、Worker、时间线和结果；按需暂停、恢复、取消或处理人类审批。功能与操作步骤见 [Web Console 指南](docs/current-zh/15-WEB-CONSOLE.md)。
+打开控制台的「许愿池」（`/ui/goals`），新建愿望，写下期望结果，也可以粘贴截图。「保存草稿」会把图片保存在当前愿望下。「交给经理」前可核对本次要发送的图片，每次最多 4 张 PNG、JPEG、GIF 或 WebP，原图合计最多 512 KiB。经理需要更多信息时，在同一愿望里回复。经理派工后，点「查看员工任务」跟进结果。详见[许愿池操作指南](docs/current-zh/GOAL-WORKSHOP.md)。
 
-以上是使用说明，本次文档更新未执行启动命令或验证端到端流程。
+如需放弃尚未保存的正文和草稿图片，点「重新拾起已保存的愿望」。愿望详情读取失败时，草稿仍可继续编辑。确认放弃并关闭愿望窗口会清除该窗口中待发送的文字和图片。
+
+在 Web Console 可查看任务、员工、时间线和结果，按需暂停、恢复、取消运行或处理人工审批。详见 [Web Console 指南](docs/current-zh/15-WEB-CONSOLE.md)。
 
 ## 技术基础与运行边界
 
@@ -109,10 +113,12 @@ AIW_WEB_CONSOLE_ROLE=ADMIN
 
 `docs/current/` 与 `docs/current-zh/` 是当前正式文档入口。其他阶段文档保留设计背景与变更历史；R8、R9、R10 等标记表示演进阶段，不属于项目名称。
 
-## Personal secretary
+## 私人秘书
 
-Agent Factory 支持集中设置默认模型、优先复用在线 Worker，以及在执行范围检查通过后按需启动本机 Worker。外部自定义 Worker 继续按原协议接入。入口、运行环境要求和兼容边界见 [Agent Factory 与外部 Worker](docs/AGENT-FACTORY.md)。
+秘书在用户自己的设备上运行，使用独立的 SQLite 私库。按[私人秘书使用指南](personal-secretary/README.md)启动服务并配置模型后，即可在浏览器里开始私人对话。
 
-FD-024 separates private secretary work into a user-owned process and SQLite store. Platform identity, minimal authority and receipts are managed at /ui/authority. See [operations](personal-secretary/README.md) and [offline migration planning](scripts/secretary_migration/README.md). Old secretary APIs/modes are removed; actual data migration and cutover remain disabled.
+聊天支持纯文字、纯图片或图文一起发送。每条消息最多 4 张 PNG、JPEG、GIF 或 WebP，原图合计最多 512 KiB。秘书直接委派任务时，只转交发送时勾选了「允许把这张图片交给员工」的图片。等回复时可以切换会话或添加下一条消息的图片，草稿按会话保留。
 
-秘书连接与授权页面保存后会保留同一计划下的文件范围勾选，并在保存按钮旁持续显示实际保存结果；修改设置或重新检查状态后，提示会更新。勾选状态表示本次提交选择，不代表后台已经保存成功。
+如果秘书提示正忙，等一项工作结束后可再次发送。愿望已提交但结果尚未确认时，打开愿望回执，点「核对原请求」。秘书会向原平台查询该请求并核对愿望编号。
+
+平台身份、授权和回执可在控制台的 `/ui/authority` 查看。保存文件范围后，以保存按钮旁的结果为准。旧版秘书数据迁移与切换仍处于停用状态，详见[离线迁移说明](scripts/secretary_migration/README.md)。

@@ -129,6 +129,12 @@
     current = null; data = null; dirty = false;
     $('goal-detail').hidden = true; $('goal-catalogue').hidden = false;
     updateGoalLocation();
+    clearComposers();
+  }
+  function clearComposers() {
+    draftImages.clear();
+    managerImages.clear();
+    discussionImages.clear();
     $('goal-message').value = '';
     $('goal-manager-message').value = '';
   }
@@ -223,19 +229,20 @@
     $('goal-deletion-state').textContent = `已读取“${target.title}”的当前状态：${draft.deleted ? '已删除，可在“已删除”中恢复。' : '未删除，可在“当前目标”中打开。'}没有待确认的删除审批。${current?.id === draft.id ? ' 当前详情保留原有内容；请先复制未保存的编辑，再重新加载已保存版本。' : ''}`;
     status('目标状态核对完成，未重复提交任何操作。');
   });
-  async function load(id, preserveEdits = false) {
+  async function load(id, {preserveEdits = false, discardDraft = false} = {}) {
     clearTimeout(replyTimer);
     const latest = await api(`/${encodeURIComponent(id)}`);
     if (preserveEdits && (dirty || current?.id !== id)) { scheduleReplies(); return; }
     if(current?.id!==latest.draft.id){
-      draftImages.clear(); managerImages.clear(); discussionImages.clear();
+      clearComposers();
+      replyPolls = 0;
       const last=latest.managerChat.turns.at(-1);
       managerFileIds=new Set(last?.executionId?[]:last?.imageIds||[]);
       resetAdviceHistory();
-      $('goal-message').value='';
-      $('goal-manager-message').value='';
       $('goal-project-enabled').checked=false;
       $('goal-manager-status').textContent='';
+    } else if (discardDraft) {
+      draftImages.clear();
     }
     data = latest; current = data.draft; dirty = false;
     showDeleted = current.deleted;
@@ -293,7 +300,7 @@
         for (const request of data.requests) results.push(await api(`/${id}/replies/${request}`, {}));
         if (current?.id !== id) return;
         const terminal = results.some(r => ['FAILED','CANCELLED','INVALID','UNAVAILABLE'].includes(r.state));
-        await load(id, true);
+        await load(id, {preserveEdits:true});
         if (terminal) clearTimeout(replyTimer);
         status(results.map(r => `${text(r.state)}: ${text(r.detail)}`).join(' · '));
         if (replyPolls >= 40) status('Automatic reply checks paused. Use Check replies to continue.');
@@ -313,8 +320,12 @@
   });
   $('goal-reload').onclick = () => run(async () => {
     if ((dirty||draftImages.has()) && !await window.aiwConfirm('放弃尚未保存的目标和计划编辑，重新加载已保存版本？', {title:'重新加载目标', danger:true})) return;
-    draftImages.clear();
-    await load(current.id); status('Your saved wish is back in the pool.');
+    const title = $('goal-title'), body = $('goal-body');
+    title.readOnly = body.readOnly = true;
+    try {
+      await load(current.id, {discardDraft:true});
+      status('Your saved wish is back in the pool.');
+    } finally { title.readOnly = body.readOnly = false; }
   });
   async function saveWish() {
     const title=$('goal-title'),body=$('goal-body'),{id,revision,content}=current;
@@ -325,7 +336,13 @@
         backend:content.backend,knowledgeIds:[...selectedSources],images});
       draftImages.clear();
       await load(id);
-      for(const file of data.attachments)if(images.some(img=>img.sha256===file.sha256))managerFileIds.add(file.id);
+      const toSelect = new Set(images.map(image => image.sha256));
+      for (const file of data.attachments) {
+        if (managerFileIds.has(file.id)) toSelect.delete(file.sha256);
+      }
+      for (const file of data.attachments) {
+        if (file.status === 'IMAGE_READY' && toSelect.delete(file.sha256)) managerFileIds.add(file.id);
+      }
       renderManagerFiles();
     } finally { title.readOnly=body.readOnly=false; }
   }

@@ -84,6 +84,31 @@ class ReviewCase(unittest.TestCase):
         self.assertEqual(wishes.follow(request, "review", {"revision": 1}), {"goalId": "original-goal"})
         self.assertEqual(calls, ["/identity", "/goal-proposals/" + request + "/review"])
 
+    def test_wish_query_keeps_original_connection_and_verified_goal(self):
+        identity = {"ownerId": "owner", "agentId": "secretary", "platformInstanceId": "plane"}
+        preview = SelectedGoals(self.store, None, lambda: True).preview("Check the wish")
+        request = preview["requestId"]
+        receipt = {**identity, "requestId": request, "digest": preview["digest"], "state": "RECORDED"}
+        calls = []
+        def original(path):
+            calls.append(path)
+            if path == "/identity":
+                platform.backend = SimpleNamespace(request=lambda *_: self.fail("Queried another platform"))
+                return identity
+            return dict(receipt)
+        backend = SimpleNamespace(request=original)
+        platform = PlatformConnection(backend)
+        wishes = SelectedGoals(self.store, platform, lambda: True)
+        wishes._save(wishes._record(request), "SENDING", platformInstanceId="plane")
+        self.assertEqual(wishes.query(request)["state"], "UNKNOWN")
+        self.assertEqual(calls, ["/identity", "/goal-proposals/" + request])
+        platform.backend = backend
+        receipt["goalId"] = "first"
+        self.assertEqual(wishes.query(request)["receipt"]["goalId"], "first")
+        platform.backend = backend
+        receipt["goalId"] = "replacement"
+        self.assertEqual(wishes.query(request)["receipt"]["goalId"], "first")
+
     def test_source_only_memory_is_filtered_and_remains_scoped_after_restore(self):
         self.daily()
         conversations = Conversations(self.runtime)
@@ -228,13 +253,41 @@ class ReviewCase(unittest.TestCase):
 
     def test_crash_after_acceptance_does_not_restart_submission(self):
         runtime = self.runtime_chat()
-        with patch.object(runtime.daily, "chat", side_effect=OSError("interrupted before enqueue")):
+        with patch.object(runtime.daily, "start_reserved_chat", side_effect=OSError("interrupted before enqueue")):
             with self.assertRaises(OSError):
                 runtime.chat(None, "request", "submission-2")
-        with patch.object(runtime.daily, "chat") as enqueue:
+        with patch.object(runtime.daily, "start_reserved_chat") as enqueue:
             result = runtime.chat(None, "request", "submission-2")
         self.assertEqual(result["state"], "UNKNOWN")
         enqueue.assert_not_called()
+
+    def test_chat_at_capacity_can_retry_same_request_without_an_empty_conversation(self):
+        runtime = self.runtime_chat()
+        runtime.daily.busy.update({"one", "two"})
+        with self.assertRaises(PersonalChatError) as failure:
+            runtime.chat(None, "A new conversation", "retry-after-busy")
+        self.assertEqual(failure.exception.code, "CHAT_NOT_READY")
+        self.assertEqual([row["id"] for row in self.store.list("work")], ["work"])
+        self.assertFalse(self.store.runtime_records("SECRETARY_SUBMISSION"))
+        runtime.daily.busy.remove("one")
+        with patch("daily_assistant.threading.Thread") as thread:
+            message = runtime.chat(None, "A new conversation", "retry-after-busy")
+            replay = runtime.chat(None, "A new conversation", "retry-after-busy")
+        self.assertEqual(message["state"], "PENDING")
+        self.assertEqual(replay["id"], message["id"])
+        thread.return_value.start.assert_called_once()
+
+    def test_failed_thread_start_releases_capacity_and_replays_the_failure(self):
+        runtime = self.runtime_chat()
+        with patch("daily_assistant.threading.Thread") as thread:
+            thread.return_value.start.side_effect = RuntimeError("cannot start thread")
+            message = runtime.chat("work", "Process this", "start-failure")
+            self.assertEqual(message["state"], "FAILED")
+            self.assertEqual(runtime.chat("work", "Process this", "start-failure"), message)
+            thread.return_value.start.assert_called_once()
+            with self.assertRaises(RuntimeError):
+                runtime.daily._start("scheduled", lambda: None)
+        self.assertFalse(runtime.daily.busy)
 
     def test_platform_receipt_finishes_run_and_releases_followup(self):
         daily = self.daily()

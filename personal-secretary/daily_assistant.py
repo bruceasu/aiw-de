@@ -6,6 +6,7 @@ import re
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 from assistant_tools import ConfirmationRequired, DailyTools, explicit_paths
@@ -141,7 +142,7 @@ class DailyAssistant:
         row = self.store.get("message", identity)
         if row:
             value = {key: value for key, value in row.items() if key not in {"id", "revision"}}
-            self.store.put("message", identity, {**value, "reply": reply, "state": state}, row["revision"])
+            return self.store.put("message", identity, {**value, "reply": reply, "state": state}, row["revision"])
 
     def _decision(self, row, **changes):
         current = self.store.get("decision", row["id"])
@@ -162,35 +163,53 @@ class DailyAssistant:
             finally:
                 with self.lock:
                     self.busy.discard(work_id)
-        threading.Thread(target=run, daemon=True).start()
+        try:
+            threading.Thread(target=run, daemon=True).start()
+        except RuntimeError:
+            with self.lock: self.busy.discard(work_id)
+            raise
         return True
 
-    def chat(self, work, text, message_id=None, binding=None, request_id=None, image_record=None):
-        if self.runtime.authorizations.pending(work["id"]):
+    @contextmanager
+    def chat_slot(self, work_id):
+        """Reserve capacity before accepting a message. The started thread releases it on exit."""
+        if self.runtime.authorizations.pending(work_id):
             raise ValueError("这项工作正在等待授权，请先到“待你确认”处理原申请；授权后会继续，无需重复提交。")
-        if self.runtime.professional.pending(work["id"]):
+        if self.runtime.professional.pending(work_id):
             raise ValueError("这项工作已有专业任务正在处理或核对，进度和结果会自动更新。请先查看工作报告，避免重复安排。")
         if not self.settings.configured():
             raise ValueError("还没有连接模型。请打开“设置”完成首次连接，保存后即可直接聊天。")
         with self.lock:
-            if work["id"] in self.busy:
+            if work_id in self.busy:
                 raise ValueError("正在处理这项工作的上一条请求，请等回复后再发送。")
             if len(self.busy) >= 2:
                 raise ValueError("秘书正在处理其他工作，请等其中一项完成后再发送。")
-            self.busy.add(work["id"])
+            self.busy.add(work_id)
         try:
-            message = self.store.put("message", message_id or str(uuid.uuid4()), {"workId": work["id"], "text": text,
-                **({"imageKey": image_record["id"], "imageManifest": image_record["payload"]["images"]} if image_record else {}),
-                "acceptedBinding": binding, "requestId": request_id,
-                "reply": "已收到，正在处理……", "createdAt": now_ms(), "state": "PENDING"}, 0)
+            yield
         except Exception:
-            with self.lock: self.busy.discard(work["id"])
+            with self.lock: self.busy.discard(work_id)
             raise
+
+    def chat(self, work, text, message_id=None, binding=None, request_id=None, image_record=None):
+        with self.chat_slot(work["id"]):
+            return self.start_reserved_chat(work, text, message_id, binding, request_id, image_record)
+
+    def start_reserved_chat(self, work, text, message_id, binding, request_id, image_record):
+        message = self.store.put("message", message_id or str(uuid.uuid4()), {"workId": work["id"], "text": text,
+            **({"imageKey": image_record["id"], "imageManifest": image_record["payload"]["images"]} if image_record else {}),
+            "acceptedBinding": binding, "requestId": request_id,
+            "reply": "已收到，正在处理……", "createdAt": now_ms(), "state": "PENDING"}, 0)
         def run():
             try: self.run(work, text, message["id"])
             finally:
                 with self.lock: self.busy.discard(work["id"])
-        threading.Thread(target=run, daemon=True).start()
+        try:
+            threading.Thread(target=run, daemon=True).start()
+        except RuntimeError:
+            failed = self._message(message["id"], "本机未能启动本次处理。请稍后重新发送。", "FAILED")
+            with self.lock: self.busy.discard(work["id"])
+            return failed
         return message
 
     def _hold_schedule(self, work, recovering=False):

@@ -78,7 +78,9 @@ class SelectedGoals:
     def _confirm(self, row, receipt):
         expected = {"requestId": row["requestId"], "digest": row["digest"], "ownerId": self.store.owner,
                     "agentId": self.store.worker, "platformInstanceId": row["platformInstanceId"], "state": "RECORDED"}
-        if not isinstance(receipt, dict) or any(receipt.get(k) != v for k, v in expected.items()):
+        if (not isinstance(receipt, dict) or any(receipt.get(k) != v for k, v in expected.items())
+                or not isinstance(receipt.get("goalId"), str) or not receipt["goalId"].strip()
+                or row.get("receipt", {}).get("goalId") not in (None, receipt["goalId"])):
             raise ValueError("Selected goal receipt does not match the original source")
         return self._save(row, "RECORDED", receipt=receipt)
 
@@ -124,13 +126,14 @@ class SelectedGoals:
         row = self._record(request)
         if row["state"] == "PREVIEWED":
             raise ValueError("This selected projection has not been sent")
-        identity = self._identity()
+        send = self.platform.request
+        identity = self._identity(send)
         if row.get("platformInstanceId") != identity["platformInstanceId"]:
             raise ValueError("Original platform instance changed; keep the original outcome unresolved")
         if row["state"] == "SENDING":
             row = self._save(row, "UNKNOWN", note="Interrupted send requires receipt lookup")
         try:
-            receipt = self.platform.request("/goal-proposals/" + request)
+            receipt = send("/goal-proposals/" + request)
             return self._confirm(row, receipt)
         except (PlatformError, ValueError, KeyError, TypeError):
             # A 404 is not permission to POST again. It can be a different/stale source.

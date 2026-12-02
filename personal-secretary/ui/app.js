@@ -786,19 +786,36 @@ function attachFiles(area, field, options={}) {
     }
     files.push(...incoming);error.textContent="";draw();area.dispatchEvent(new Event("input",{bubbles:true}));
   }
-  area.addEventListener("paste",event=>{
-    const pasted=[...(event.clipboardData?.items||[])].filter(i=>i.kind==="file").map(i=>i.getAsFile()).filter(Boolean);
-    if(pasted.length){event.preventDefault();add(pasted);}
+  area.addEventListener("paste", event => {
+    const target = event.target;
+    if (input.disabled || target.disabled || target.readOnly) return;
+    const clipboard = event.clipboardData;
+    const pasted = [...(clipboard?.files || [])];
+    if (!pasted.length) {
+      for (const item of clipboard?.items || []) {
+        const file = item.kind === "file" && item.getAsFile();
+        if (file) pasted.push(file);
+      }
+    }
+    if (!pasted.length) return;
+    add(pasted);
+    // Let the browser insert accompanying text at the caret of the actual paste target.
+    if (!clipboard.getData("text/plain")) event.preventDefault();
   });
   input.onchange=()=>{add([...input.files]);input.value="";};
-  return {files,add,set(values){files.splice(0,files.length,...values);error.textContent="";draw();},
-    async images(onlyDelegated=false){
-      return Promise.all(files.filter(f=>!onlyDelegated || delegatedFiles.has(f)).map(async f=>{
-        const bytes=await f.arrayBuffer();
-        const sha256=[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(b=>b.toString(16).padStart(2,"0")).join("");
-        return {id:sha256,mime:f.type,sha256,base64:await wishAttachmentData(f)};
-      })).then(rows=>Array.from(new Map(rows.map(i=>[i.id,i])).values()));
-    }};
+  async function selection(selected = files) {
+    const share = selected.map(file => delegatedFiles.has(file));
+    const rows = await Promise.all(selected.map(async file => {
+      const bytes = await file.arrayBuffer();
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      const sha256 = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
+      return {id:sha256, mime:file.type, sha256, base64:await wishAttachmentData(file)};
+    }));
+    return {images:Array.from(new Map(rows.map(image => [image.id, image])).values()),
+      delegateImageIds:[...new Set(rows.filter((_, index) => share[index]).map(image => image.id))]};
+  }
+  return {files, add, selection, async images() { return (await selection()).images; },
+    set(values){files.splice(0,files.length,...values);error.textContent="";draw();}};
 }
 
 function openWishDraft(workId, source, originalMessage) {
@@ -1872,16 +1889,22 @@ function renderSecretaryRuns() {
     const send = async (control, text = "", picker=null) => {
       const current = visibleSecretaryRuns().find(item => item.id === run.id);
       if (!current) return;
-      const images=picker ? await picker.images() : [];
-      const delegateImageIds=picker ? (await picker.images(true)).map(i=>i.id) : [];
-      const key = JSON.stringify([run.id, control, text,images.map(i=>i.sha256),delegateImageIds]);
-      let requestId = secretaryControlRequests.get(key);
-      if (!requestId) { requestId = crypto.randomUUID(); secretaryControlRequests.set(key, requestId); }
+      const sent = picker ? [...picker.files] : [];
+      let key;
       try {
+        const {images, delegateImageIds} = picker ? await picker.selection(sent) : {images:[], delegateImageIds:[]};
+        key = JSON.stringify([run.id, control, text, images.map(i => i.sha256), delegateImageIds]);
+        let requestId = secretaryControlRequests.get(key);
+        if (!requestId) { requestId = crypto.randomUUID(); secretaryControlRequests.set(key, requestId); }
         const { result } = await post("run/control", { runId: run.id, revision: current.revision, control, text, requestId, images, delegateImageIds });
         secretaryControlRequests.delete(key);
-        secretaryRunDrafts.delete(run.id);
-        secretaryRunImages.delete(run.id);
+        if (picker) {
+          if (secretaryRunDrafts.get(run.id) === text) secretaryRunDrafts.delete(run.id);
+          const remaining = (secretaryRunImages.get(run.id) || []).filter(file => !sent.includes(file));
+          if (remaining.length) secretaryRunImages.set(run.id, remaining);
+          else secretaryRunImages.delete(run.id);
+          renderSecretaryRuns();
+        }
         feedback(result.note || "控制已记录，将在安全边界处理。");
       } catch (error) {
         if (error.httpStatus >= 400 && error.httpStatus < 500) secretaryControlRequests.delete(key);
@@ -2483,11 +2506,13 @@ document.querySelectorAll("form[data-route]").forEach(form => form.addEventListe
   form.setAttribute("aria-busy", "true"); submit.disabled = true;
   const version = previewVersions[route];
   let chatSubmissionKey;
+  const imagePicker = {chat:chatImages, work:workImages, "question-preview":questionImages}[route];
+  const sentFiles = imagePicker ? [...imagePicker.files] : [];
   try {
-    const imagePicker={chat:chatImages,work:workImages,"question-preview":questionImages}[route];
-    if(imagePicker?.files.length){
-      data.images=await imagePicker.images();
-      if(route==="work"||route==="chat")data.delegateImageIds=(await imagePicker.images(true)).map(i=>i.id);
+    if (sentFiles.length) {
+      const selection = await imagePicker.selection(sentFiles);
+      data.images = selection.images;
+      if (route === "work" || route === "chat") data.delegateImageIds = selection.delegateImageIds;
     }
     if(route==="goal-preview"&&goalImages.files.length){
       if(!data.selectedGoal.trim())data.selectedGoal="请根据所附图片整理目标。";
@@ -2535,11 +2560,13 @@ document.querySelectorAll("form[data-route]").forEach(form => form.addEventListe
     const current = applyResult(route, result, version);
     updateSavedEditor(route, data, refreshed);
     if (route === "login") form.reset();
-    if(route==="work")workImages.set([]);
+    if (route === "work") workImages.set(workImages.files.filter(file => !sentFiles.includes(file)));
     if (route === "chat" && result.state !== "UNKNOWN") {
       if (chatDrafts.get(data.workId || "") === data.text) chatDrafts.delete(data.workId || "");
-      if (form.elements.workId.value === (data.workId || "")) {
-        chatImages.set([]);chatFileDrafts.delete(data.workId||"");
+      const source = data.workId || "";
+      if (form.elements.workId.value === source) {
+        chatImages.set(chatImages.files.filter(file => !sentFiles.includes(file)));
+        chatFileDrafts.delete(source);
         if (form.elements.text.value === data.text) form.elements.text.value = "";
         if (result.workId) {
           chatDrafts.set(result.workId, form.elements.text.value);
@@ -2547,12 +2574,14 @@ document.querySelectorAll("form[data-route]").forEach(form => form.addEventListe
           form.elements.workId.value = result.workId;
         }
         renderChat();
+      } else if (chatFileDrafts.has(source)) {
+        chatFileDrafts.set(source, chatFileDrafts.get(source).filter(file => !sentFiles.includes(file)));
       }
     }
     let message = route === "login" ? "个人服务已接受配对。" : (refreshed ? "操作已记录，状态已更新。" : "操作已返回结果。");
     if (route === "schedule" && result.report) message = result.report.message;
     if (immediate && result.state === "SCHEDULED") message = "已提交马上执行；自动处理暂停时，请先恢复自动处理。当前对话仍可使用。";
-    if (route === "chat") message = result.state === "UNKNOWN" ? result.reply : "请求已记录，回复会自动显示；重发的原请求未重复排队。";
+    if (route === "chat") message = ["UNKNOWN", "FAILED"].includes(result.state) ? result.reply : "请求已记录，回复会自动显示；重发的原请求未重复排队。";
     if (route === "work") message = "工作已保存，并已选入安排列表。";
     if (route === "settings") message = "设置已保存，可以直接聊天或安排工作。";
     if (route === "question-preview" || route === "goal-preview") message = current ? "本地预览已生成，请核对精确内容后确认提交。" : "内容已变化，请重新生成本地预览。";

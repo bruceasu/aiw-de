@@ -185,32 +185,29 @@ class Runtime:
                     "reply": "原请求已记录，但开始处理的结果尚未确认；未重复排队。请核对原对话或运行记录。"}
             if not self.settings.configured():
                 raise PersonalChatError("CHAT_NOT_READY", "请先连接模型，再开始对话。")
-            if work_id and not self.store.get("work", work_id):
-                raise PersonalChatError("CHAT_INVALID_INPUT", "原工作不存在，请重新选择。")
             target = work_id or "conversation:" + key.split(":", 1)[1]
-            submission = self.store.put("runtime", key, {"kind": "SECRETARY_SUBMISSION", "payload": payload,
-                **({"images": images, "delegateImageIds": selected} if images else {}),
-                "workId": target, "messageId": "chat:" + key.split(":", 1)[1], "state": "ACCEPTED",
-                "binding": self.runs.binding(self.settings.value), "createdAt": int(time.time() * 1000)}, 0)
-            if not work_id:
-                self.store.put("work", target, {"title": text.strip().splitlines()[0][:60], "body": "",
-                    "state": "DRAFT", "conversationOnly": True}, 0)
-            return self._chat_accepted(target, text, submission, request_id)
-
-    def _chat_accepted(self, work_id, text, submission, request_id):
-        work = self.store.get("work", work_id)
-        if work is None or not isinstance(text, str) or not text.strip() or len(text) > 4000:
-            raise PersonalChatError("CHAT_INVALID_INPUT", "请选择仍然存在的工作，并输入 1–4000 字的消息；若工作已变化，请刷新后重新选择。")
-        if work.get("state") in {"CANCELLED", "TRASHED"}:
-            raise PersonalChatError("CHAT_INVALID_INPUT", "这项工作已取消或移除，请新建对话或先恢复工作。")
-        if work.get("conversationHidden"):
-            work = self.store.put("work", work_id, {**content(work), "conversationHidden": False}, work["revision"])
-        try:
-            return self.daily.chat(work, text, message_id=submission["messageId"],
-                                   binding=submission["binding"], request_id=request_id,
-                                   **({"image_record": submission} if submission.get("images") else {}))
-        except ValueError as error:
-            raise PersonalChatError("CHAT_NOT_READY", str(error)) from None
+            try:
+                with self.daily.chat_slot(target):
+                    work = self.store.get("work", target) if work_id else None
+                    if work_id and not work:
+                        raise PersonalChatError("CHAT_INVALID_INPUT", "原工作不存在，请重新选择。")
+                    if work and work.get("state") in {"CANCELLED", "TRASHED"}:
+                        raise PersonalChatError("CHAT_INVALID_INPUT", "这项工作已取消或移除，请新建对话或先恢复工作。")
+                    submission = self.store.put("runtime", key, {"kind": "SECRETARY_SUBMISSION", "payload": payload,
+                        **({"images": images, "delegateImageIds": selected} if images else {}),
+                        "workId": target, "messageId": "chat:" + key.split(":", 1)[1], "state": "ACCEPTED",
+                        "binding": self.runs.binding(self.settings.value), "createdAt": int(time.time() * 1000)}, 0)
+                    if not work_id:
+                        work = self.store.put("work", target, {"title": text.strip().splitlines()[0][:60], "body": "",
+                            "state": "DRAFT", "conversationOnly": True}, 0)
+                    elif work.get("conversationHidden"):
+                        work = self.store.put("work", target, {**content(work), "conversationHidden": False}, work["revision"])
+                    return self.daily.start_reserved_chat(work, text, submission["messageId"], submission["binding"],
+                                                          request_id, submission if images else None)
+            except PersonalChatError:
+                raise
+            except ValueError as error:
+                raise PersonalChatError("CHAT_NOT_READY", str(error)) from None
 
     def enable(self, enabled):
         self.enabled = False
