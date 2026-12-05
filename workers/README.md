@@ -1,87 +1,106 @@
-> FD-074：Plan location 与共享交接采用[新契约](../docs/PLAN-LOCATIONS-AND-HANDOFFS.md)。新 Plan 不要求注册 Workspace、固定 Git 基线或上传修改文件。
+# 开发员工并接入控制平面
 
-# Workers
+员工是主动向控制平面（Plane）领取任务的进程。控制平面管理调度、租约、审批和任务状态，员工负责准备执行环境、完成分配的任务并回报结果。实现员工可以使用任意语言，模型调用和本地工具由实现自行选择。
 
-This directory contains the R9 process workers, small Codex examples, and a separate Java deployment demo. The Java Control Plane owns task state, scheduling, leases, approvals, retries, and persistence. A worker claims bounded tasks, executes them in an isolated workspace, and reports results through Worker Protocol v1.
+- 写新的员工时，先接通下面的最小工作流。
+- 想先读实现，可以从 [`demo-workers/`](demo-workers/) 里的 Go 或 TypeScript 示例开始。
+- 要部署现有 Python 员工，请看 [Python 员工部署说明](process-python/README.md#install)。
 
-## Process workers
+## 一、准备开发环境
 
-平台部署的任务 Skill 已统一由 Control Plane 管理。三语言的 SDK/API 与 App Server 使用固定文件集和按需只读资源工具；Codex CLI 不支持新平台文件集任务。独立部署仍可配置 `AIW_PROCESS_SKILLS_ROOT`。部署切换、版本及能力边界见 [平台 Worker Skill 文件集](../docs/WORKER-SKILL-FILES.md)。下述包内 Skill 仅保留为独立部署兼容资源。
+准备可访问的开发控制平面，以及一个专门用于联调的员工标识。程序建议从环境读取以下配置。远程接入须使用 HTTPS，并由管理员发放与员工标识绑定的机器凭据。
 
-The bundled role Skills include adapted AIW task methods. See
-[Worker Skill methods](SKILL_METHODS.md) for the source-to-role map, loading
-behavior, version, boundaries, and unrun evaluation scenarios.
+| 配置 | 用途 |
+| --- | --- |
+| `AIW_CONTROL_PLANE_URL` | 控制平面基址，例如 `http://127.0.0.1:8080`。客户端在其后拼接协议前缀。 |
+| `AIW_WORKER_ID` | 员工唯一标识。多个实例分别使用各自的标识。 |
+| `AIW_WORKER_TOKEN` | 员工机器凭据。需要认证时发送 `Authorization: Bearer <员工令牌>`。 |
+| `AIW_WORKER_MAX_CONCURRENCY` | 建议先设为 `1`，跑通后再增加并发槽。 |
 
-These are the maintained multi-role workers:
+这些是现有实现采用的启动变量。自定义员工也可以从自己的配置文件取值，最终仍须按协议传入相同字段。模型凭据由各模型后端配置，员工令牌用于接入控制平面。
 
-| Package | Language | Runtime choices | Details |
-| --- | --- | --- | --- |
-| [`process-typescript`](process-typescript/README.md) | TypeScript | `codex-cli`, `codex-app-server`, `openai-agents` | One entry point selects an `AgentRuntime` backend per process. |
-| [`process-go`](process-go/README.md) | Go | `codex-cli`, `codex-app-server`, `openai-api` | An `AgentRuntime` SPI keeps model execution behind the shared Worker lifecycle. |
-| [`process-python`](process-python/README.md) | Python | `codex-app-server` (default), `openai-agents` | App Server stdio or Agents API through the Python `AgentRuntime` protocol. `codex-sdk` was removed. |
+## 二、实现最小工作流
 
-Each process selects one runtime at startup. API runtimes require `OPENAI_API_KEY`; Codex runtimes require their corresponding installed/authenticated Codex setup. Runtime-specific profile and environment requirements are documented in each package README.
+下列接口使用 `POST`，路径都相对于 `/api/r1/worker-protocol/v1`。带请求体时使用 `Content-Type: application/json`。
 
-## 角色 × 语言 × 后端支持矩阵
+| 阶段 | 路径 | 客户端要做什么 |
+| --- | --- | --- |
+| 注册 | `/workers/register` | 提交 `workerId`、`runtimeType`、`capabilities` 和 `maxConcurrency`。 |
+| 员工心跳 | `/workers/{workerId}/heartbeat` | 定期更新员工在线状态，空闲时也继续发送。 |
+| 领取任务 | `/tasks/claim` | 提交 `workerId`。`200` 表示领到任务，`204` 表示暂时没有可领任务，等待后再轮询。 |
+| 开始 | `/tasks/{taskId}/start` | 提交 `workerId` 和该次领取返回的 `leaseToken`。如果任务有批准的模型指导，按要求同时提交模型选择和版本。 |
+| 任务心跳 | `/tasks/{taskId}/heartbeat` | 执行期间携带当前租约续租。有运行时会话时附上 `externalSessionId`。 |
+| 完成 | `/tasks/{taskId}/complete` | 携带当前租约和非空的 `report`。按交付契约提供 `handoff` 或 `gitResult`。 |
+| 失败 | `/tasks/{taskId}/fail` | 仍持有租约时提交 `failureReason`，必要时附协议支持的 `failureCategory`。 |
+| 排空和下线 | `/workers/{workerId}/drain`、`/workers/{workerId}/offline` | 停止领取，等在途执行收尾，再报告下线。 |
 
-以下是**源码支持范围**，不代表已通过真实模型、端点、平台或生产禁存认证。
-`CLI` = `codex-cli`；`App Server` = `codex-app-server`；`Agents` = `openai-agents`；`API` = `openai-api`。
+### 注册一个能力
 
-| 语义角色 | TypeScript 后端 | Python 后端 | Go 后端 |
-| --- | --- | --- | --- |
-| `goal-discussion` | CLI / App Server / Agents | App Server / Agents | CLI / App Server / API |
-| `requirements` | CLI / App Server / Agents | App Server / Agents | CLI / App Server / API |
-| `architect` | CLI / App Server / Agents | App Server / Agents | CLI / App Server / API |
-| `planner` | CLI / App Server / Agents | App Server / Agents | CLI / App Server / API |
-| `coder` | CLI / App Server / Agents | App Server / Agents | CLI / App Server / API |
-| `integrator` | CLI / App Server / Agents | App Server / Agents | CLI / App Server / API |
-| `repairer` | CLI / App Server / Agents | App Server / Agents | CLI / App Server / API |
-| `reviewer` | CLI / App Server / Agents | App Server / Agents | CLI / App Server / API |
-| `stage-reviewer` | CLI / App Server / Agents | App Server / Agents | CLI / App Server / API |
-| `verifier` | CLI / App Server / Agents | App Server / Agents | CLI / App Server / API |
-| `integration-verifier` | CLI / App Server / Agents | App Server / Agents | CLI / App Server / API |
-| `recovery-decider` | CLI / App Server / Agents | 未实现 | 未实现 |
-| `release-readiness` / `orchestrator` | advisory，不可执行 | advisory，不可执行 | advisory，不可执行 |
+以下是需求分析员工的注册请求示例。`runtimeType` 和能力必须对应实际实现，并符合待领取任务的要求。能力只能声明已实现且可用的功能。
 
-Go 通过 TOML profile 文件启动，同一语义角色的文件名可不同，见各包 README。
-Python 和 TypeScript 的 Codex App Server 路径在原生 Windows 上拒绝启动，使用 Unix/WSL；Python/TS 的 Agents 路径不受该 Codex 进程树限制。Go 沿用本包的平台约束；此表不承诺跨平台运行验证已完成。
+```json
+{
+  "workerId": "requirements-dev-1",
+  "runtimeType": "codex-app-server:requirements",
+  "capabilities": ["requirement-analysis"],
+  "maxConcurrency": 1
+}
+```
 
-### 共同目标讨论契约
+支持基本领取的客户端可以发送 `{"workerId":"requirements-dev-1"}`。如果登记了 `worker-loop-turn-v1`，领取时还须提供 `capabilitiesDigest`。摘要是已注册能力去重并排序后按 UTF-8 JSON 数组编码计算的 SHA-256。
 
-三语言的 `goal-discussion` 均注册 capability/skillRef `goal-discussion`，使用 `EXTERNAL_WORK`、只读 `REPORT`。
-目标数据、历史、资料和版本由 Java 控制平面保存；每次任务使用冻结输入，在独立空目录执行，拒绝工作区 assignment。API 讨论不提供文件、shell 或 AIW 工具；Codex 保持只读并禁网络，原生沙箱仍是宿主安全边界。
+### 执行并回报
 
-规范角色资产位于 [`shared/goal-discussion`](shared/goal-discussion)，独立部署包内保留逐字节副本。
-只修改规范源，再用 `python scripts/sync-goal-discussion-assets.py`（仓库根目录）同步三包。
-`--check` 可做只读一致性检查，执行仍受仓库验证授权约束。运行时不依赖仓库共享目录，各包可独立部署。
-修改角色或后端支持时同步更新本矩阵、公共契约和各包说明；包内副本不是新的规范源。
+领取响应包含任务和执行尝试标识、`skillRef`、`instruction`、`requiredCapabilities`、租约及有效期。使用任务声明的工作位置和冻结输入。遇到实现不了的任务契约时，报告明确原因，避免执行未经支持的操作。
 
-Java 的 backend 是类别：`openai` 允许 Agents/API；`codex` 允许 CLI/App Server。
-它依据任务冻结的已批准 profiles 筛选，不按实现语言排除 Worker，也不跨类别自动回退。
+一项报告任务的完成请求可以是：
 
-### Python Codex SDK 迁移
+```json
+{
+  "workerId": "requirements-dev-1",
+  "leaseToken": "<本次领取返回的租约令牌>",
+  "report": {
+    "verdict": "PASS",
+    "summary": "已完成分析，结论和待确认事项如下。"
+  }
+}
+```
 
-Python 已删除 `openai-codex` 依赖和 `codex-sdk` 运行路径，改用已安装 CLI 的 App Server。
-旧配置明确报错，不静默迁移；设置 `AIW_AGENT_RUNTIME=codex-app-server`（新默认）或 `openai-agents`。
-App Server 使用 `AIW_CODEX_APPROVAL_MODE=deny-all`（或 `never`），原 SDK `auto-review` 和 `full-access` 设置需移除/显式改为受支持配置。
-App Server 不接受 `fast=true`；更新对应的控制平面 AI Profiles，勿把旧 `codex-sdk` profile 冒充为已支持。
-旧冻结请求、用户运行配置及批准记录不会被此源码变更自动改写；需由运营者显式处理旧队列和进程。
-详见 [Python 迁移说明](process-python/README.md#codex-app-server-migration)。
+`report.verdict` 可为 `PASS` 或 `REPAIR_REQUIRED`。后者适用于任务已得出可交付的判定，但结论要求补正。执行本身失败时使用 `/fail`。Git 交付物按任务契约返回，只有确实生成修订时才填写 `gitResult`。执行说明和审批范围由任务决定，技能、模型输出和工具响应都不能自行扩大授权。
 
-## Codex demos
+### 处理租约和停止
 
-The `demo-*-with-codex` directories are small language-specific Worker Protocol examples. They are separate from the maintained role-based process workers and are useful as protocol references.
+- 员工心跳和任务心跳分别发送。租约丢失时停止活动并停止提交结果。令牌不写入常规日志。
+- 如果任务心跳返回 `stopRequested: true`，请求停止当前模型和工具。在确定活动操作已经结束后调用 `/tasks/{taskId}/stop-acknowledgement`，提交 `workerId` 和 `leaseToken`。
+- 提交终态时若连接中断，先核对控制平面记录。响应丢失不能说明任务执行失败，也不应触发整项任务重跑。
 
-## Java deployment demo
+## 三、从示例开始
 
-[`demo-deployer`](../demo-workers/demo-deployer/README.md) demonstrates a separate deployment workflow: validate a request, package a Java artifact, and copy the verified artifact into an allowed directory. It does not restart an application, switch a live-release pointer, or roll back a release. Deployment permissions and approval must be designed independently for production use.
+<a id="角色--语言--后端支持矩阵"></a>
 
-## Shared contracts and operations
+从仓库根目录进入 `workers/demo-workers/<示例目录>`，再执行示例的构建和启动命令。
 
-- [Worker runtime contract](WORKER_RUNTIME_CONTRACT.md) describes role, task, evidence, and runtime behavior.
-- [Worker operations](WORKER_OPERATIONS.md) documents deployment configuration and current verification limits.
-- [SDK capabilities](SDK_CAPABILITIES.md) records the inspected SDK behavior and known unknowns.
+| 示例 | 适合参考的内容 | 从哪里读 |
+| --- | --- | --- |
+| [Go 员工](demo-workers/demo-worker-go/README.md) | 使用 Go 标准库 HTTP 客户端接入协议，管理续租、工作区和结果交付。 | [`main.go`](demo-workers/demo-worker-go/main.go) 的 `Client`、`slotLoop` 和 `executeTask`。 |
+| [TypeScript 员工](demo-workers/demo-worker-typescript/README.md) | 将员工生命周期与模型适配分开，处理执行槽、停止和交接。 | [`src/index.ts`](demo-workers/demo-worker-typescript/src/index.ts) 与 [`runtime-core/attempt.mjs`](demo-workers/demo-worker-typescript/runtime-core/attempt.mjs)。 |
+| [Python 模型接口示例](demo-workers/demo-python-with-openai-agents/README.md) | 验证 Responses API 的文本响应和函数调用。这个示例无需注册员工。 | [`agent_worker.py`](demo-workers/demo-python-with-openai-agents/agent_worker.py) 和 [`test_tool_call.py`](demo-workers/demo-python-with-openai-agents/test_tool_call.py)。 |
+| [Java 项目部署流程示例](demo-workers/demo-deployer/README.md) | 看 TypeScript 进程怎样为部署请求验收、打包和复制产物，由控制平面组织任务依赖。 | 示例的部署流程和各进程启动说明。 |
 
-## Personal secretary (FD-024)
+也可以直接读 [Python 员工的生命周期实现](process-python/aiw_worker/worker/process_worker.py)。这个实现启动时无需选择专用角色，领取任务后再根据场景和冻结配置加载技能及工具。
 
-The personal secretary is an independent user-owned process and database. See [personal-secretary/README.md](../personal-secretary/README.md). The old in-platform secretary and obsolete secretary/coordinator/delegate specialist roles are retired; no compatibility mode is provided. Migration tools only produce offline plans; actual migration and cutover are disabled.
+## 四、联调顺序和扩展能力
+
+1. 先实现一项报告任务，启动员工，在控制台的「员工」页核对在线状态和能力。
+2. 由开发控制平面创建匹配该员工技能和能力的任务，核对 `claim → start → heartbeat → complete` 的状态变化。
+3. 再验证空队列、执行失败、停止以及租约丢失。日志用 `workerId`、`taskId` 和 `attemptId` 关联。
+4. 基本协议跑通后，再按需接入工作目录和交接、固定技能文件集、模型配置或受控工具。每项能力都按对应契约单独实现并验证，再登记给控制平面。
+
+| 主题 | 资料 |
+| --- | --- |
+| 字段、状态和 HTTP 接口 | [控制平面接口实现](../src/main/java/me/asu/aidev/worker/protocol/http/WorkerProtocolV1Controller.java) |
+| 员工的任务处理和安全边界 | [员工公共执行契约](docs/WORKER_RUNTIME_CONTRACT.md) |
+| 工作目录、输入与交接 | [执行位置和交接协议](docs/PLAN-LOCATIONS-AND-HANDOFFS.md) |
+| 读取冻结技能文件 | [员工技能文件集](docs/WORKER-SKILL-FILES.md) |
+| 工具授权和宿主执行 | [受控执行指南](docs/EXECUTION-GUARD.md) |
+| 连接、模型和运行预算 | [员工环境变量](docs/ENVIRONMENT.md)与[运行维护说明](docs/WORKER_OPERATIONS.md) |

@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 public final class ExecutionAccounting {
     private final String mode;
 
-    public ExecutionAccounting(@Value("${aidev.execution.accounting-mode:record-only}") String mode) {
+    public ExecutionAccounting(@Value("${aiwde.execution.accounting-mode:record-only}") String mode) {
         if (!"record-only".equals(mode) && !"enforce".equals(mode))
             throw new IllegalArgumentException("Execution accounting mode must be record-only or enforce");
         this.mode = mode;

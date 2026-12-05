@@ -189,7 +189,7 @@ TODO：由 PM 按第 2 轮真实通过结论继续本地交付/归档。G1～G3 
 
 实现说明：`execution/guard` 拥有合同、固定依据、账本、回执、挂起及续行端口；TaskClaim/TaskExecution/WorkTaskService 实际消费它们。终态事实和消耗先提交，推进从持久待办在提交后另开事务执行；预算或业务推进失败不会回滚已确认事实。后台恢复只处理已确认终态事实，不重试工具或模型。后续 FD 在正式问题 APPLIED 的同一事务调用续行端口，并更新自己的计划/图有效绑定；本 FD 不复制其状态。
 
-已准备 [部署与核对说明](../../../EXECUTION-GUARD.md)。V11/V12 是新增、仅新运行库适用的迁移；未执行真实迁移。两种后端按所需协议和实际有效功能判定兼容，未固定版本；不满足严格 Profile/cgroup 前提的部署拒绝广告和领取相应能力。实际运行兼容性仍未验证，不以编译替代隔离证据。
+已准备 [部署与核对说明](../../../../workers/docs/EXECUTION-GUARD.md)。V11/V12 是新增、仅新运行库适用的迁移；未执行真实迁移。两种后端按所需协议和实际有效功能判定兼容，未固定版本；不满足严格 Profile/cgroup 前提的部署拒绝广告和领取相应能力。实际运行兼容性仍未验证，不以编译替代隔离证据。
 
 独立实现审查第 1 / 3 轮：**changes-requested**。Reviewer Session `fd029-independent-review-20261023-0141-design-agent` 已领取源事件 `FD-029-000004-implementation-ready`，实际比较 `31abb1b..c104a49`（源实现 a8856f4），发现 R029-01：claim 未预留且 start 重复检查暂停/额度，破坏已领取在途与并发准入；R029-02：Codex schema 预检将顶层公共类型错查到 v2，错误阻断必需后端。详见 [独立审查报告](reviews/FD-029-review-20261023-08211700-r1.md) 及同名 JSON、[阻断反馈](reports/FD-029-blocker-review-20261023-08211700-r1.md) 及同名 JSON。已按真实结论交还 Worker，修复前不得本地交付或标记 Complete。Reviewer 只作静态检查，未运行测试、编译、模型、App Server、数据库/迁移、沙箱/cgroup、项目命令或网络；Worker 编译证据不变成 Reviewer 运行通过。
 

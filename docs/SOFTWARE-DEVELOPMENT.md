@@ -48,4 +48,4 @@ WAITING_FINAL_EXIT 表示尚无最终出口；NO_SOFTWARE_DELIVERY 表示没有�
 
 V11～V16 使用用户决定的新 DB，不迁移旧运行数据；不删除用户 DB。Go/TypeScript 保留原协议，不声明支持本期动态配置及执行边界。市场业务、安全处置、长期记忆、Worker Leader、常驻回收、远程发布等仍延期。
 
-实际并发、断电/重启、Flyway、两后端、Telegram、真实停止、cgroup 和浏览器尚未运行验证；静态阅读与编译不等于运行通过。详见 [图计划](WORKFLOW-GRAPHS.md)、[专业配置](EXECUTION-CONFIGURATION.md)、[正式问题](FORMAL-QUESTIONS.md) 和 [执行许可](EXECUTION-GUARD.md)。
+实际并发、断电/重启、Flyway、两后端、Telegram、真实停止、cgroup 和浏览器尚未运行验证；静态阅读与编译不等于运行通过。详见 [图计划](WORKFLOW-GRAPHS.md)、[专业配置](../workers/docs/EXECUTION-CONFIGURATION.md)、[正式问题](../workers/docs/FORMAL-QUESTIONS.md) 和 [执行许可](../workers/docs/EXECUTION-GUARD.md)。

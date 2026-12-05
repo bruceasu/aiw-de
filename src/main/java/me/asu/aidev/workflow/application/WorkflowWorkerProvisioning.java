@@ -23,9 +23,9 @@ public class WorkflowWorkerProvisioning {
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.config.FactoryTaskProfiles runtimeProfiles;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.modelauth.ModelConnections modelConnections;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.config.ManagerProfileSelection managerProfiles;
-    @org.springframework.beans.factory.annotation.Value("${aidev.manager.automatic-diagnosis:true}")
+    @org.springframework.beans.factory.annotation.Value("${aiwde.manager.automatic-diagnosis:true}")
     private boolean managerAutomaticDiagnosis = true;
-    @org.springframework.beans.factory.annotation.Value("${aidev.manager.automatic-rate-limit-retry:false}")
+    @org.springframework.beans.factory.annotation.Value("${aiwde.manager.automatic-rate-limit-retry:false}")
     private boolean automaticRateLimitRetry;
     public record Preparation(String taskId,String planId,String state,String message) {}
     private final Map<String,Preparation> pending=new java.util.concurrent.ConcurrentHashMap<>();
@@ -72,7 +72,7 @@ public class WorkflowWorkerProvisioning {
             }
         }
     }
-    @org.springframework.scheduling.annotation.Scheduled(fixedDelayString="${aidev.workflow.worker-poll-ms:5000}")
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelayString="${aiwde.workflow.worker-poll-ms:5000}")
     public void supply() {
         if(automaticRateLimitRetry)recoverRateLimits();
         if(managerAutomaticDiagnosis) diagnoseFailedTasks();

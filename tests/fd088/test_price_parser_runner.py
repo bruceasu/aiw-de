@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest import mock
 from test_deepseek_collector import PAGE
 
-MODULE = Path(__file__).resolve().parents[2] / "workers" / "price-collectors" / "runner.py"
+MODULE = Path(__file__).resolve().parents[2] / "plugins" / "price-collectors" / "runner.py"
 spec = importlib.util.spec_from_file_location("price_parser_runner", MODULE)
 runner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runner)

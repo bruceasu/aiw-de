@@ -48,10 +48,10 @@ class R9WebConsoleSecurityIT {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> "jdbc:sqlite:" + DB.toAbsolutePath());
-        registry.add("aidev.web-console.auth.enabled", () -> "false"); // Legacy false must not bypass login.
-        registry.add("aidev.web-console.auth.username", () -> "viewer");
-        registry.add("aidev.web-console.auth.password", () -> "test-secret");
-        registry.add("aidev.remote-access", () -> "true");
+        registry.add("aiwde.web-console.auth.enabled", () -> "false"); // Legacy false must not bypass login.
+        registry.add("aiwde.web-console.auth.username", () -> "viewer");
+        registry.add("aiwde.web-console.auth.password", () -> "test-secret");
+        registry.add("aiwde.remote-access", () -> "true");
         registry.add("spring.thymeleaf.cache", () -> "false");
     }
 

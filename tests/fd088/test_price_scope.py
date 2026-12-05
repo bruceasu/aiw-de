@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "workers" / "process-python"))
-from api_connection import pricing_scope, effective_service_tier
+from aiw_worker.models.api_connection import pricing_scope, effective_service_tier
 
 
 class PriceScopeCases(unittest.TestCase):

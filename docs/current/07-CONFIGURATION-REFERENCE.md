@@ -58,7 +58,7 @@ The exact set varies slightly by language implementation.
 | `AIW_WORKER_MAX_CONCURRENCY` | `1` | Parallel slots in one worker process |
 | `AIW_REPOSITORY_REF` | empty | Optional legacy YAML repository identity; UI-managed targets arrive in the claim response |
 | `AIW_REPOSITORY_ROOT` | empty | Optional legacy local repository path; UI-managed targets arrive in the claim response |
-| `aidev.workspaces.<workspace>.repositories.<repositoryRef>` | unset | Optional legacy local target; new Workspaces are stored through `/ui/workspaces`. Legacy refs remain usable without import; conflicting managed refs at another path are rejected. |
+| `aiwde.workspaces.<workspace>.repositories.<repositoryRef>` | unset | Optional legacy local target; new Workspaces are stored through `/ui/workspaces`. Legacy refs remain usable without import; conflicting managed refs at another path are rejected. |
 | `AIW_WORKSPACE` | repository root/current directory | Fallback workspace for non-repository tasks |
 | `AIW_WORKTREE_ROOT` | sibling `.aidev-worktrees` | Attempt worktree parent |
 | `AIW_GIT_PUBLISH_REMOTE` | empty | Optional remote used to publish result branches |

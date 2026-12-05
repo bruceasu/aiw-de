@@ -24,7 +24,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@SpringBootTest(properties = {"aidev.external-workflow.enabled=true", "AIW_EXTERNAL_WORKFLOW_TOKEN=test-token",
+@SpringBootTest(properties = {"aiwde.external-workflow.enabled=true", "AIW_EXTERNAL_WORKFLOW_TOKEN=test-token",
         "AIW_EXTERNAL_WORKFLOW_REQUEST_TOKEN=request-token"})
 @ActiveProfiles("sqlite")
 class ExternalWorkflowIntakeIT {

@@ -17,10 +17,10 @@ public class ApprovalPolicy {
     private final String channelRef;
 
     public ApprovalPolicy(
-            @Value("${aidev.approval.policy.mode:MANUAL}") String mode,
-            @Value("${aidev.approval.policy.requested-by:control-plane:approval-policy}") String requestedBy,
-            @Value("${aidev.approval.policy.channel:API}") String channel,
-            @Value("${aidev.approval.policy.channel-ref:}") String channelRef) {
+            @Value("${aiwde.approval.policy.mode:MANUAL}") String mode,
+            @Value("${aiwde.approval.policy.requested-by:control-plane:approval-policy}") String requestedBy,
+            @Value("${aiwde.approval.policy.channel:API}") String channel,
+            @Value("${aiwde.approval.policy.channel-ref:}") String channelRef) {
         this.mode = parseMode(mode);
         this.requestedBy = requireText(requestedBy, "approval policy requested-by");
         this.channel = parseChannel(channel);

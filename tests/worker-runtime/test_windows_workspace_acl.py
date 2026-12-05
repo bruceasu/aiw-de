@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "workers/process-python"))
-import windows_workspace_acl as policy
+import aiw_worker.workspace.windows_workspace_acl as policy
 
 
 class WindowsWorkspaceAclTest(unittest.TestCase):

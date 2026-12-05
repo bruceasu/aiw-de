@@ -31,10 +31,10 @@ public class SecretaryWishWorkspace {
     private final String actor,location,name;
     private final List<Command> commands;
     public SecretaryWishWorkspace(AuthorityRepository repo,
-            @Value("${aidev.secretary.wish-actor:}") String actor,
-            @Value("${aidev.secretary.wish-directory:}") String location,
-            @Value("${aidev.secretary.wish-project-name:}") String name,
-            @Value("${aidev.secretary.wish-check-argv:[]}") String check) {
+            @Value("${aiwde.secretary.wish-actor:}") String actor,
+            @Value("${aiwde.secretary.wish-directory:}") String location,
+            @Value("${aiwde.secretary.wish-project-name:}") String name,
+            @Value("${aiwde.secretary.wish-check-argv:[]}") String check) {
         this.repo=repo;this.actor=actor;this.location=location;this.name=name;
         var argv=List.of(repo.decode(check,String[].class));
         commands=argv.isEmpty()?List.of():List.of(new Command("verify-project",argv,".","workspace",60_000,32_768,268_435_456,12));

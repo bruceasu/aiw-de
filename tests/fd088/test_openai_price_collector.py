@@ -3,7 +3,7 @@ import importlib.util
 from pathlib import Path
 import unittest
 
-MODULE = Path(__file__).resolve().parents[2] / "workers" / "price-collectors" / "openai.py"
+MODULE = Path(__file__).resolve().parents[2] / "plugins" / "price-collectors" / "openai.py"
 spec = importlib.util.spec_from_file_location("openai_price_collector", MODULE)
 openai = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(openai)

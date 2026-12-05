@@ -8,6 +8,20 @@
 
 旧平台秘书实现和双模式已移除。旧 API 不兼容；V8/V9 历史迁移和数据保留封存。数据库存在旧私人数据时，平台的新委托启用会拒绝；本次不执行实际迁移、切换或数据清理。
 
+## 代码结构
+
+从 [启动入口](main.py) 读取参数、加载程序目录的 `.env` 并装配本地服务。[HTTP 服务](secretary/web.py) 处理浏览器会话、静态界面和请求路由，[应用运行时](secretary/runtime.py) 负责协调不同模块。
+
+| 目录 | 职责 |
+| --- | --- |
+| [secretary/assistant](secretary/assistant/) | 日常助手、技能加载、工具、执行记录和文件操作 |
+| [secretary/models](secretary/models/) | 模型目录、模型运行时、凭据与登录 |
+| [secretary/platform](secretary/platform/) | 控制平面连接、授权请求和通知 |
+| [secretary/work](secretary/work/) | 会话、讨论、目标、计划和专业任务 |
+| [secretary/storage](secretary/storage/) | 本地 SQLite、私有文件和进程锁 |
+| [knowledge](knowledge/) | 可选知识库连接与工具 |
+| [pet](pet/) 和 [ui](ui/) | 桌面入口和网页界面 |
+
 ## 日常使用（默认）
 
 委派回执受阻后，`POST /api/professional/recheck` 按原记录 `id` 与 `revision` 只读查询，不新建或重发提交，也不继续已取消或移除的工作。只有统一执行结束且有正式结果报告才显示完成；失败和中断保留原记录，是否重做由用户决定。“查看平台执行”直接打开同一个任务执行。
@@ -39,13 +53,13 @@ Linux / WSL 可运行 `./scripts/setup-uv.sh`；需要桌面依赖时运行 `./s
 
 桌面人物尺寸可在托盘或人物右键菜单的“人物大小”滑块中调整，也可在桌面工作台网页的“外观设置”中使用 25%–125% 滑块调整；选择会保存在本机，重启后继续生效。
 
-暂时不安装 PySide6 时，可以运行 `.\scripts\start.ps1` 使用浏览器界面。缺少 PySide6 只影响新版桌面启动，不影响浏览器使用。Linux 的图形运行库要求与当前验证范围见 [双主题说明](../../docs/APPEARANCE.md)。
+暂时不安装 PySide6 时，可以运行 `.\scripts\start.ps1` 使用浏览器界面。缺少 PySide6 只影响新版桌面启动，不影响浏览器使用。Linux 的图形运行库要求与当前验证范围见 [双主题说明](../docs/APPEARANCE.md)。
 
 ### 界面与工作方式
 
 Qt 工作台默认仅保留轻微透明感：完整工作区底色约 94% 不透明，卡片和侧栏叠加后更实，空白区域也遮挡桌面内容；文字和按钮保持清晰。`-Opaque` 为工作台和人物提供不透明回退；浏览器页面保持原背景。托盘与人物右键菜单共用中英日翻译，启动时先恢复上次保存的语言，再同步网页语言。更新后须重新打开 Qt 桌面；这些行为尚未实际运行验收。
 
-Web 和 Qt 内嵌工作台不再显示悬浮人物或大幅人物插画。秘书改用圆形 Q 版头像：左上角品牌区显示约 40px 头像，秘书回复旁显示 32px 头像；HUD 使用银蓝发智能助理，RPG 使用棕发卡通伙伴，切换主题时同步替换。头像使用独立透明素材，不播放全身人物动作。独立桌面 PET 仍由托盘入口控制，其主题和透明背景沿用原实现。重要状态保留在页面状态栏与工作计数中。主题与素材详见 [双主题说明](../../docs/APPEARANCE.md)。这些是源码实现说明，实际桌面显示效果尚未运行验收。
+Web 和 Qt 内嵌工作台不再显示悬浮人物或大幅人物插画。秘书改用圆形 Q 版头像：左上角品牌区显示约 40px 头像，秘书回复旁显示 32px 头像；HUD 使用银蓝发智能助理，RPG 使用棕发卡通伙伴，切换主题时同步替换。头像使用独立透明素材，不播放全身人物动作。独立桌面 PET 仍由托盘入口控制，其主题和透明背景沿用原实现。重要状态保留在页面状态栏与工作计数中。主题与素材详见 [双主题说明](../docs/APPEARANCE.md)。这些是源码实现说明，实际桌面显示效果尚未运行验收。
 
 秘书 Web 的“设置 → 外观与语言”中可切换 HUD / RPG / 自动，以及简体中文和 English；右上角不再放置这些偏好控件。Qt 桌面菜单跟随页面语言。日期与排序也使用所选语言。用户输入、模型回复和原始记录保留原文。首次使用按浏览器语言选择，之后使用已保存的偏好；不同服务地址分别保存。
 
@@ -55,9 +69,9 @@ Qt PET 托盘菜单提供“启动本地服务”和“停止本地服务”：�
 
 “退出桌面界面（服务继续运行）”只退出 Qt，服务保持运行；退出会停止 UI 刷新、收起托盘，并允许窗口真正关闭，无需再次点击。关闭工作台的 × 仍只隐藏窗口。若要全部关闭，先选“停止本地服务”，再退出桌面。当前仅进行了编译和静态检查，未运行托盘或服务启停验收。
 
-升级后若国际化没有效果，需要重启**个人服务和 Qt 桌面**，不能只刷新页面或只重启桌面。旧 Python 服务可能读取新版页面，却无法提供新增的 `/i18n.js` 资源。页面会明确提示语言组件加载或初始化失败；详情见 [升级排查说明](../../docs/APPEARANCE.md#升级后语言没有变化)。
+升级后若国际化没有效果，需要重启**个人服务和 Qt 桌面**，不能只刷新页面或只重启桌面。旧 Python 服务可能读取新版页面，却无法提供新增的 `/i18n.js` 资源。页面会明确提示语言组件加载或初始化失败；详情见 [升级排查说明](../docs/APPEARANCE.md#升级后语言没有变化)。
 
-Web 与新的 Qt 桌面工作台提供 **HUD / RPG / 自动** 双主题，页面顶部可随时切换。自动默认白天 08:00 使用 HUD、夜间 19:00 使用 RPG，“时间设置”可以调整。Windows 运行 `./scripts/setup-uv.ps1 -Desktop` 后再运行 `./scripts/start-desktop.ps1`；Linux 使用 `./scripts/setup-uv.sh --desktop` 后运行 `bash ./scripts/start-desktop.sh`。Qt 人物悬浮窗与工作台复用 Web 功能、提供托盘和真实工作计数。透明效果异常可使用 `-Opaque` / `--opaque`。安装和平台限制见 [双主题说明](../../docs/APPEARANCE.md)。
+Web 与新的 Qt 桌面工作台提供 **HUD / RPG / 自动** 双主题，页面顶部可随时切换。自动默认白天 08:00 使用 HUD、夜间 19:00 使用 RPG，“时间设置”可以调整。Windows 运行 `./scripts/setup-uv.ps1 -Desktop` 后再运行 `./scripts/start-desktop.ps1`；Linux 使用 `./scripts/setup-uv.sh --desktop` 后运行 `bash ./scripts/start-desktop.sh`。Qt 人物悬浮窗与工作台复用 Web 功能、提供托盘和真实工作计数。透明效果异常可使用 `-Opaque` / `--opaque`。安装和平台限制见 [双主题说明](../docs/APPEARANCE.md)。
 
 Web 与桌面聊天会将模型回复中的常用 Markdown 显示为格式化文本：标题、加粗、斜体、列表、引用与代码块；Web 还提供表格和 HTTP/HTTPS 链接，桌面表格以等宽文本展示，链接显示来源地址。用户输入仍按原文展示。不会解释原始 HTML、执行代码或自动加载图片。支持常用语法子集，不保证完整 CommonMark 或复杂嵌套。内容不变时自动刷新不会重建聊天；阅读旧消息时新回复不会强制滚到底部。
 
@@ -167,7 +181,7 @@ SDK 最终文本只用于结果校验，不执行其中的工具动作；工具�
 
 Windows 设置和连接凭据使用当前系统账号的 DPAPI 保护；其他系统使用仅当前用户可读写的文件。模型密钥、平台凭证和 UI 会话不进入私人 JSON 备份。本机通过 `localhost`、`127.0.0.0/8`（包括 `127.0.0.*`）或 `::1` 直连回环服务时，Web 和 GUI 自动建立会话，不需要输入临时 token 或配对码；会话过期后读取状态即可自动恢复。此策略信任本机其他进程，并同时核对实际连接来源、Host 和 Origin，保留内部 Cookie 与 CSRF 校验。公开 HTTPS 反向代理及其他设备仍须临时配对，不依据转发头授予本机信任。旧 GUI 的本机连接文件仍兼容。
 
-新模块为 `assistant_settings`、`assistant_model`、`assistant_tools`、`daily_assistant` 和 `private_config`。业务记录、版本历史和确认记录仍在原 SQLite 私库，不变更表结构。新设置及会话文件单独保存；回退前应先暂停日常处理并核对在途工作和已保存文件，再恢复旧程序，保留私库及文件备份，不自动恢复旧的待执行安排。
+日常助手及工具位于 `secretary/assistant/`，模型配置和调用位于 `secretary/models/`，私有配置读写位于 `secretary/storage/private.py`。业务记录、版本历史和确认记录仍在原 SQLite 私库，设置及会话文件单独保存。回退前应先暂停日常处理并核对在途工作和已保存文件，再恢复旧程序并保留私库及文件备份。
 
 使用 `scripts/compile-secretary-desktop.ps1` 可进行本子目录 Python 内存编译、JavaScript 语法编译、PowerShell 解析及可用时的 Bash 语法编译，不调用模型、网页、服务、桌面窗口或测试。Windows 用 `./scripts/package-windows.ps1`、Linux 用 `bash ./scripts/package-linux.sh` 调用本机已安装的 PyInstaller，生成包含服务和 Qt 桌面的一目录包；不会安装或下载依赖。编译不能证明真实模型、网页访问、DPAPI、桌面自动连接或文件操作已在运行中验证。
 
@@ -349,7 +363,7 @@ The Worker attempts to open the private UI in the default browser after binding 
 
 Check the original receipt after transport failure. Resend only the exact pending envelope when the server confirms that no receipt exists. Never replay UNKNOWN. Human takeover and revocation block new starts; truthful running results may still be recorded. A new credential, grant, Worker, process or private backup cannot reset platform consumption or deduplication.
 
-Migration planning is documented in [the offline tool](../../scripts/secretary_migration/README.md). Actual migration, imports, cutover and cleanup remain disabled. No old secretary mode or compatibility bridge is provided.
+Migration planning is documented in [the offline tool](../scripts/secretary_migration/README.md). Actual migration, imports, cutover and cleanup remain disabled. No old secretary mode or compatibility bridge is provided.
 
 ## 验证范围
 
@@ -387,7 +401,7 @@ The conversation log searches local conversation titles and saved summaries. Ear
 
 Each reply has a processing-details button. It looks up the saved run and delegation receipts by that exact message, including runs outside the recent-run list. Events, model interactions, file requests and controls reuse the existing viewer. A platform execution link comes from the saved delegation receipt, not from a guessed current task. Viewing details does not call a model or restart work.
 
-The private UI can read platform questions within the exact PLAN read scope. Select the goal, necessary context and original answer, preview the projection locally, then explicitly queue it with a current A19_ANSWER or A18_BUDGET grant. The platform verifies the original projection digest and exact envelope; private chats, policies, templates and credentials stay local. The private outbox retains the original wrapper and request ID for receipt reconciliation. See [the formal question contract](../../docs/FORMAL-QUESTIONS.md). Ordinary answers do not grant execution or extra budget.
+The private UI can read platform questions within the exact PLAN read scope. Select the goal, necessary context and original answer, preview the projection locally, then explicitly queue it with a current A19_ANSWER or A18_BUDGET grant. The platform verifies the original projection digest and exact envelope; private chats, policies, templates and credentials stay local. The private outbox retains the original wrapper and request ID for receipt reconciliation. See [the secretary specification](../openspec/specs/secretary/spec.md). Ordinary answers do not grant execution or extra budget.
 
 ## Agent mTLS deployment reference
 

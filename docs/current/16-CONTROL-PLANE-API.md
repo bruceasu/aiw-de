@@ -17,7 +17,7 @@ This document describes the HTTP interfaces implemented by the current Spring MV
 | --- | --- |
 | Worker registration, heartbeat, task claim/start/report and output operations under `/api/r1/worker-protocol/v1/**` | When `AIW_WORKER_TOKEN` is nonempty, send `Authorization: Bearer <token>`. Enrolled delegate IDs additionally require `X-AIW-Delegate-Key`. Worker/lease checks remain in force. These machine operations do not require a browser session. |
 | Worker Drain/Offline under `/api/r1/worker-protocol/v1/workers/{workerId}` | The Worker bearer and dedicated identity checks still apply. These are administrative writes, so the persistent human-auth rule below also applies after first delegate activation. |
-| External Workflow `/api/r1/workflows/**` | Registered only when `aidev.external-workflow.enabled=true`. Send `X-Workflow-Token`; intake requests use a separate request token, and other calls use the submission token. Its writes also follow the general administrative-write rule below. |
+| External Workflow `/api/r1/workflows/**` | Registered only when `aiwde.external-workflow.enabled=true`. Send `X-Workflow-Token`; intake requests use a separate request token, and other calls use the submission token. Its writes also follow the general administrative-write rule below. |
 | Console JSON/file APIs: `/api/r1/goals`, `/api/r1/secretary`, `/api/r1/delegation`, `/api/r1/task-outputs`, `/api/r1/workflow-plans`, `/api/r1/plan-editor`, and their children | Keep the Web Console session boundary, including the existing shared local mode when login is disabled. With login enabled, use an authenticated session cookie. Non-GET/HEAD requests require `_csrf`; current action roles and ownership checks remain in force. First delegate activation requires configured human login, and this persistent requirement cannot be removed by disabling delegates or restarting. |
 | Other `/api/r1/` administrative writes, including Fleet, approval, engineering and knowledge operations | Before first delegate activation, retain their existing local trust policy. First activation permanently enables human session and CSRF checks for writes: `X-CSRF-Token` or `_csrf`, Approver for approval decisions, Admin for deletion, Operator for other writes. This does not add that write policy to ordinary legacy GET requests. |
 
@@ -114,7 +114,7 @@ Read request example: `{"workerId":"worker-east-01","leaseToken":"<lease-token>"
 
 ## External Workflow API
 
-Base path: `/api/r1/workflows/{workflowId}`. These endpoints are enabled only when `aidev.external-workflow.enabled=true`. A `workflowId` starts with a lowercase letter, contains lowercase letters/digits/hyphens, and ends with `@v<digits>` (for example, `code-review@v1`).
+Base path: `/api/r1/workflows/{workflowId}`. These endpoints are enabled only when `aiwde.external-workflow.enabled=true`. A `workflowId` starts with a lowercase letter, contains lowercase letters/digits/hyphens, and ends with `@v<digits>` (for example, `code-review@v1`).
 
 | Method and path | Purpose | Parameters/request body | Successful response |
 | --- | --- | --- | --- |

@@ -89,7 +89,7 @@ public class AuthorityPageController {
     private final AuthorityRepository repo;private final AuthorityBoundary boundary;
     private final me.asu.aidev.workflow.application.WorkflowPlanService plans;
     private final ExecutionAccounting accounting;
-    @org.springframework.beans.factory.annotation.Value("${aidev.manager.automatic-diagnosis:true}")
+    @org.springframework.beans.factory.annotation.Value("${aiwde.manager.automatic-diagnosis:true}")
     private boolean managerAutomaticDiagnosis = true;
     public AuthorityPageController(AuthorityRepository repo,AuthorityBoundary boundary,me.asu.aidev.workflow.application.WorkflowPlanService plans,ExecutionAccounting accounting) { this.repo=repo;this.boundary=boundary;this.plans=plans;this.accounting=accounting; }
     @GetMapping("/ui/agent-factory") public String agentFactory() {

@@ -5,11 +5,11 @@ from unittest.mock import Mock, patch
 
 import test_fd084_core as core
 import test_fd084_review as review
-from secretary_host import SecretaryHost
-from secretary_runs import RunYield
-from professional_tasks import ProfessionalTasks
-from platform_agent_actions import PlatformAgentActions
-from authorization_requests import AuthorizationRequests
+from secretary.assistant.host import SecretaryHost
+from secretary.assistant.runs import RunYield
+from secretary.work.tasks import ProfessionalTasks
+from secretary.platform.actions import PlatformAgentActions
+from secretary.platform.authorization import AuthorizationRequests
 from types import SimpleNamespace
 
 
@@ -42,7 +42,7 @@ class ScheduleControlsCase(unittest.TestCase):
         work = self.store.get("work", "work")
         self.store.put("work", "work", {"title": "Scheduled", "state": "SCHEDULED", "assistantMode": "daily",
             "dueMs": 100000, "executionMode": "TIMED"}, work["revision"])
-        with patch("daily_assistant.now_ms", return_value=100000):
+        with patch("secretary.assistant.daily.now_ms", return_value=100000):
             daily.tick()
         daily._start.assert_not_called()
 
@@ -65,7 +65,7 @@ class ScheduleControlsCase(unittest.TestCase):
         self.runtime.platform_actions = actions
         authorization = AuthorizationRequests(self.runtime);authorization.resume = Mock();authorization.last_poll = -100
         self.runtime.authorizations = authorization
-        with patch("authorization_requests.threading.Thread") as thread:
+        with patch("secretary.platform.authorization.threading.Thread") as thread:
             thread.return_value.start.side_effect = lambda: thread.call_args.kwargs["target"]()
             authorization.tick()
         self.runtime.platform.receipt.assert_called_once_with("original-receipt")
@@ -79,7 +79,7 @@ class ScheduleControlsCase(unittest.TestCase):
             "requestId": "request", "jobId": "job", "body": {"instruction": "Selected text"},
             "receipt": {"planId": "plan", "taskId": "task", "taskState": "WAITING_INPUT"}}, 0)
         actions = PlatformAgentActions(self.runtime)
-        with patch("platform_agent_actions.BusinessActions") as business:
+        with patch("secretary.platform.actions.BusinessActions") as business:
             business.return_value.permissions.return_value = {"permissions": [{"id": "permission", "action": "A19_ANSWER", "effectiveState": "ENABLED", "remaining": 1, "scopeKind": "ALL"}]}
             business.return_value.questions.return_value = {"questions": []}
             actions.follow_questions()

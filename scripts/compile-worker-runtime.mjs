@@ -31,8 +31,15 @@ for (const file of ["workflow-editor.js", "workflows.js", "configurations.js", "
   compile(process.execPath, ["--check", path.join(root, "src/main/resources/static/ui", file)]);
 }
 const pyDirectory = path.join(root, "workers/process-python");
-const pythonFiles = (await readdir(pyDirectory)).filter(file => file.endsWith(".py") && !file.startsWith("test_"));
-compile("python", ["-c", "import sys,pathlib; [compile(pathlib.Path(p).read_text(encoding='utf-8-sig'),p,'exec') for p in sys.argv[1:]]", ...pythonFiles.map(file => path.join(pyDirectory, file))], root, { ...process.env, PYTHONDONTWRITEBYTECODE: "1" });
+const pythonFiles = (await readdir(pyDirectory)).filter(file => file.endsWith(".py") && !file.startsWith("test_"))
+  .map(file => path.join(pyDirectory, file));
+for (const directory of ["aiw_worker", "platform_adapters"]) {
+  const pythonPackage = path.join(pyDirectory, directory);
+  for (const file of await readdir(pythonPackage, { recursive: true })) {
+    if (file.endsWith(".py")) pythonFiles.push(path.join(pythonPackage, file));
+  }
+}
+compile("python", ["-c", "import sys,pathlib; [compile(pathlib.Path(p).read_text(encoding='utf-8-sig'),p,'exec') for p in sys.argv[1:]]", ...pythonFiles], root, { ...process.env, PYTHONDONTWRITEBYTECODE: "1" });
 const temporary = await mkdtemp(path.join(os.tmpdir(), "aiw-worker-compile-"));
 const artifacts = [];
 try {

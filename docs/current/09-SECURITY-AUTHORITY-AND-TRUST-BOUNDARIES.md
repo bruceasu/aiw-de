@@ -41,7 +41,7 @@ MVC authentication applies to `/api/r1/worker-protocol/...`, including normalize
 
 The default `AIW_BIND_ADDRESS=127.0.0.1` deployment automatically trusts direct local access and creates an administrator session with CSRF. Set `AIW_REMOTE_ACCESS=true` and `AIW_WEB_CONSOLE_PASSWORD` when opening remote access or using a reverse proxy, even if that proxy connects over loopback. Non-loopback bindings require login automatically. Remote connections require HTTPS; forwarded headers never enable automatic local trust. Only the administrator role is supported in this phase.
 
-External Workers set `AIW_WORKER_ID`, `AIW_WORKER_TOKEN` and an HTTPS `AIW_CONTROL_PLANE_URL`; loopback HTTP is allowed. They manage their own model credentials. The old Plane-wide `aidev.worker-protocol.token` setting is no longer used. A TLS-enabled Plane launches local Workers with HTTPS; when its certificate needs a named host, configure `aidev.agent-factory.control-plane-url` and standard CA trust rather than disabling certificate verification.
+External Workers set `AIW_WORKER_ID`, `AIW_WORKER_TOKEN` and an HTTPS `AIW_CONTROL_PLANE_URL`; loopback HTTP is allowed. They manage their own model credentials. The old Plane-wide `aiwde.worker-protocol.token` setting is no longer used. A TLS-enabled Plane launches local Workers with HTTPS; when its certificate needs a named host, configure `aiwde.agent-factory.control-plane-url` and standard CA trust rather than disabling certificate verification.
 
 ## 4. Management API authentication limitation
 

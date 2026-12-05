@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "personal-secretary"))
 
-from model_catalog import list_models
-from assistant_settings import AssistantSettings
+from secretary.models.catalog import list_models
+from secretary.assistant.settings import AssistantSettings
 
 
 class Response:
@@ -29,7 +29,7 @@ class ModelCatalogTest(unittest.TestCase):
         rows = {"data": [{"id": "future-model", "effort": {"supported_levels": ["low", "max", "unknown", "low"]}}, {"id": "other-model"}]}
         opener = SimpleNamespace(open=lambda *_args, **_kwargs: Response())
         with patch.dict("os.environ", {"DEEPSEEK_API_KEY": "offline-key"}):
-            with patch("model_catalog.urllib.request.build_opener", return_value=opener), patch.object(Response, "read", return_value=json.dumps(rows).encode()):
+            with patch("secretary.models.catalog.urllib.request.build_opener", return_value=opener), patch.object(Response, "read", return_value=json.dumps(rows).encode()):
                 result = list_models(SimpleNamespace(value={}, connections=None), {"service": "deepseek", "endpoint": "https://api.deepseek.com", "credentialSource": "environment"})
         self.assertEqual(["future-model", "other-model"], result["models"])
         self.assertEqual({"future-model": ["low", "max"]}, result["efforts"])
@@ -39,7 +39,7 @@ class ModelCatalogTest(unittest.TestCase):
         requests = []
         opener = SimpleNamespace(open=lambda request, timeout: requests.append(request) or Response())
         with patch.dict("os.environ", {"DEEPSEEK_API_KEY": "deepseek-secret", "OPENAI_API_KEY": "wrong-secret"}):
-            with patch("model_catalog.urllib.request.build_opener", return_value=opener):
+            with patch("secretary.models.catalog.urllib.request.build_opener", return_value=opener):
                 result = list_models(settings, {"service": "deepseek", "endpoint": "https://api.deepseek.com", "credentialSource": "environment"})
         self.assertEqual(result["models"], ["deepseek-flash"])
         self.assertEqual(requests[0].full_url, "https://api.deepseek.com/models")
@@ -50,7 +50,7 @@ class ModelCatalogTest(unittest.TestCase):
         binding = {"connectionId": "selected", "connectionVersion": 2, "endpoint": "https://elsewhere.example/v1"}
         connections = SimpleNamespace(binding=lambda *_args: binding,
             access=lambda *_args: {"token": "secret", "baseUrl": "https://elsewhere.example/v1"})
-        with patch("model_catalog.urllib.request.build_opener") as opener:
+        with patch("secretary.models.catalog.urllib.request.build_opener") as opener:
             with self.assertRaises(ValueError):
                 list_models(SimpleNamespace(value={}, connections=connections), {"service": "deepseek", "connectionId": "selected"})
         opener.assert_not_called()
@@ -60,7 +60,7 @@ class ModelCatalogTest(unittest.TestCase):
         requests = []
         opener = SimpleNamespace(open=lambda request, timeout: requests.append(request) or Response())
         with patch.dict("os.environ", {"DEEPSEEK_API_KEY": "private-key"}, clear=True):
-            with patch("model_catalog.urllib.request.build_opener", return_value=opener):
+            with patch("secretary.models.catalog.urllib.request.build_opener", return_value=opener):
                 list_models(settings, {"service": "deepseek", "endpoint": "https://api.deepseek.com/v1", "credentialSource": "environment"})
         self.assertEqual(requests[0].full_url, "https://api.deepseek.com/models")
 
@@ -71,7 +71,7 @@ class ModelCatalogTest(unittest.TestCase):
     def test_environment_is_not_used_when_current_source_is_connection(self):
         settings = SimpleNamespace(value={"endpoint": "https://api.deepseek.com", "credentialSource": "environment"}, connections=None)
         with patch.dict("os.environ", {"DEEPSEEK_API_KEY": "private-key"}, clear=True):
-            with patch("model_catalog.urllib.request.build_opener") as opener:
+            with patch("secretary.models.catalog.urllib.request.build_opener") as opener:
                 with self.assertRaises(ValueError):
                     list_models(settings, {"service": "deepseek", "endpoint": "https://api.deepseek.com", "credentialSource": ""})
         opener.assert_not_called()
@@ -81,7 +81,7 @@ class ModelCatalogTest(unittest.TestCase):
         response.read = lambda _size: json.dumps({"data": [{"id": "future-model-2027"}]}).encode()
         opener = SimpleNamespace(open=lambda *_args, **_kwargs: response)
         with patch.dict("os.environ", {"DEEPSEEK_API_KEY": "private-key"}, clear=True):
-            with patch("model_catalog.urllib.request.build_opener", return_value=opener):
+            with patch("secretary.models.catalog.urllib.request.build_opener", return_value=opener):
                 result = list_models(SimpleNamespace(value={}, connections=None), {"service": "deepseek",
                     "endpoint": "https://api.deepseek.com", "credentialSource": "environment"})
         self.assertEqual(result["models"], ["future-model-2027"])

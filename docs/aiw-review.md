@@ -6,7 +6,7 @@
 - 评估方式：当前本地源码与文档的静态检查
 - 状态：能力选型报告，未实施接入或源码迁移
 
-Worker 公共执行基础、角色政策及 pi 机制的整体融合另见 [Worker 融合计划](worker-pi-integration-plan.md)。
+Worker 公共执行基础、角色政策及 pi 机制的整体融合另见 [Worker 融合计划](../workers/docs/worker-pi-integration-plan.md)。
 
 ## 1. 结论与原则
 

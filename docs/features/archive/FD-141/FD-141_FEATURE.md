@@ -42,6 +42,6 @@
 ## Sources
 
 - [改进清单](../../../AGENT-IMPROVEMENT-BACKLOG.md)
-- [对照规范](../../../WORKER-QUALITY.md)
+- [对照规范](../../../../workers/docs/WORKER-QUALITY.md)
 
 **Completed:** 2026-11-21

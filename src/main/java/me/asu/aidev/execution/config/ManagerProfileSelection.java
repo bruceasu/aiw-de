@@ -42,9 +42,9 @@ public class ManagerProfileSelection {
     private final LinkedHashSet<ProcessHandle> remainingProcesses=new LinkedHashSet<>();
 
     public ManagerProfileSelection(AgentFactorySettings factory,AuthorityRepository repo,AuthorityBoundary boundary,
-            AuthorityGrantService grants,@Value("${aidev.agent-factory.worker-root:workers/process-python}") String root) {
+            AuthorityGrantService grants,@Value("${aiwde.agent-factory.worker-root:workers/process-python}") String root) {
         this.factory=factory;this.repo=repo;this.boundary=boundary;this.grants=grants;
-        this.helper=Path.of(root).toAbsolutePath().normalize().resolve("manager_model.py");
+        this.helper=Path.of(root).toAbsolutePath().normalize().resolve("platform_adapters").resolve("manager_model.py");
     }
 
     public Result choose(Request input) {

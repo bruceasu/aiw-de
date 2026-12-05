@@ -1,5 +1,7 @@
 # 配置参考
 
+控制平面的 Spring 配置使用 `aiwde:`。从旧版本升级时，将自定义配置文件的 `aidev:` 根键、`aidev.*` 启动参数和对应的 Spring 环境变量改为新前缀。文档中独立定义的 `AIW_*` 环境变量继续使用原名。例如员工源码目录可设置为 `aiwde.agent-factory.worker-root` 或 `AIWDE_AGENTFACTORY_WORKERROOT`。
+
 ## 1. Control Plane
 
 | 环境变量 | 默认 | 说明 |
@@ -105,7 +107,7 @@ Goal Workshop（`/ui/goals`）同样要求真实登录，使用当前账号的ac
 
 「Agent 权限」分为经理权限和秘书授权。经理是 Control Plane 内置角色，自动故障诊断默认启用。设置 `AIW_MANAGER_AUTOMATIC_DIAGNOSIS=false` 并重启 Control Plane 可停用自动诊断。用户仍可在符合条件的任务详情中手动请求诊断。秘书授权按动作、范围、次数和期限管理。外部 Agent 的配对和当前进程的启停在「Agent 管理」中处理。
 
-FD-152 的工厂运行配置可指定任务默认项与经理默认项。任务和工作流节点可以另选配置，派发后固定配置与连接版本。平台 Skills 可从独立目录保存和查看历史。工厂以 `aidev.agent-factory.max-workers` 和 `aidev.agent-factory.max-workers-per-configuration` 限制 Worker 实例数。新任务使用 Plane 的执行存储标识；需要接入同一共享位置的外部通用 Worker，应配置与 Plane 一致的 `AIW_HANDOFF_STORE_ID` 并验证实际挂载。
+FD-152 的工厂运行配置可指定任务默认项与经理默认项。任务和工作流节点可以另选配置，派发后固定配置与连接版本。平台 Skills 可从独立目录保存和查看历史。工厂以 `aiwde.agent-factory.max-workers` 和 `aiwde.agent-factory.max-workers-per-configuration` 限制 Worker 实例数。新任务使用 Plane 的执行存储标识；需要接入同一共享位置的外部通用 Worker，应配置与 Plane 一致的 `AIW_HANDOFF_STORE_ID` 并验证实际挂载。
 
 在 Agent 工厂的运行 Profile 列表中可以改名或删除。改名更新显示名称，员工和工作流继续按配置标识引用原配置。删除前须解除员工、工作流、未结束的执行和未停止的调度对该配置的引用。删除默认配置时，若仍有其他配置，须先切换对应的默认项。删除最后一个配置会清除两个默认项。已派发任务保留原配置快照。
 

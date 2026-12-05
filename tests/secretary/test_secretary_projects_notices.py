@@ -7,10 +7,10 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "personal-secretary"))
 
-from conversations import Conversations
-from platform_client import PlatformError
-from store import SQLiteStore
-from wish_watch import WishWatch
+from secretary.work.conversations import Conversations
+from secretary.platform.client import PlatformError
+from secretary.storage.sqlite import SQLiteStore
+from secretary.platform.wish_watch import WishWatch
 
 
 class SecretaryProjectTest(unittest.TestCase):

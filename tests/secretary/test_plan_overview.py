@@ -6,9 +6,9 @@ import unittest
 from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "personal-secretary"))
-from platform_agent_actions import PlatformAgentActions
-from platform_client import PlatformError
-from authorization_requests import AuthorizationRequired
+from secretary.platform.actions import PlatformAgentActions
+from secretary.platform.client import PlatformError
+from secretary.platform.authorization import AuthorizationRequired
 
 
 class PlanOverviewTest(unittest.TestCase):

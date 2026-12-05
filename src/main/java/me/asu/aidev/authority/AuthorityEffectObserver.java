@@ -15,7 +15,7 @@ public class AuthorityEffectObserver {
             org.springframework.beans.factory.ObjectProvider<me.asu.aidev.workflow.application.WorkflowPlanService> plans) {
         this.repo=repo;this.boundary=boundary;transaction=new TransactionTemplate(tx);this.budgets=budgets;this.plans=plans;
     }
-    @Scheduled(fixedDelayString="${aidev.authority.observe-ms:5000}")
+    @Scheduled(fixedDelayString="${aiwde.authority.observe-ms:5000}")
     public void observe() {
         transaction.executeWithoutResult(status->{
             boundary.lock();

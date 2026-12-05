@@ -14,7 +14,7 @@ public class WorkflowPlanPurgeScheduler {
 
     public WorkflowPlanPurgeScheduler(JdbcWorkflowPlanArchiveRepository archives) { this.archives = archives; }
 
-    @Scheduled(fixedDelayString = "${aidev.web-console.plan-purge.interval-ms:3600000}")
+    @Scheduled(fixedDelayString = "${aiwde.web-console.plan-purge.interval-ms:3600000}")
     public void purgeDue() {
         Instant now = Instant.now();
         for (String id : archives.dueIds(now)) {

@@ -44,8 +44,8 @@ class R4WorkerProtocolIT {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> "jdbc:sqlite:" + DB.toAbsolutePath());
-        registry.add("aidev.remote-access", () -> "true");
-        registry.add("aidev.web-console.auth.password", () -> "test-console-password");
+        registry.add("aiwde.remote-access", () -> "true");
+        registry.add("aiwde.web-console.auth.password", () -> "test-console-password");
     }
 
     @LocalServerPort int port;

@@ -18,15 +18,15 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /** One configured bot receiver. Persist a minimal inbox before acknowledging the Telegram offset. */
 @Component
-@ConditionalOnProperty(name="aidev.questions.telegram.enabled",havingValue="true")
+@ConditionalOnProperty(name="aiwde.questions.telegram.enabled",havingValue="true")
 public class QuestionTelegramTransport implements SmartLifecycle {
     private final AuthorityRepository repo;private final AuthorityBoundary boundary;private final TelegramQuestions questions;
     private final ObjectProvider<TelegramApprovalAdapter> legacy;private final TelegramBotApiClient client;private final TransactionTemplate tx;
     private final String bot;private final boolean legacyPolling;private final AtomicBoolean running=new AtomicBoolean();
     private FileChannel lockChannel;private FileLock lock;private Thread poller;
     public QuestionTelegramTransport(AuthorityRepository repo,AuthorityBoundary boundary,TelegramQuestions questions,ObjectProvider<TelegramApprovalAdapter> legacy,
-            PlatformTransactionManager manager,@Value("${aidev.approval.telegram.token:}") String token,
-            @Value("${aidev.approval.telegram.api-base:https://api.telegram.org}") String base,@Value("${aidev.approval.telegram.enabled:false}") boolean legacyPolling) {
+            PlatformTransactionManager manager,@Value("${aiwde.approval.telegram.token:}") String token,
+            @Value("${aiwde.approval.telegram.api-base:https://api.telegram.org}") String base,@Value("${aiwde.approval.telegram.enabled:false}") boolean legacyPolling) {
         if(token.isBlank()) throw new IllegalArgumentException("Question Telegram requires an explicitly configured bot token");
         this.repo=repo;this.boundary=boundary;this.questions=questions;this.legacy=legacy;this.tx=new TransactionTemplate(manager);this.legacyPolling=legacyPolling;
         this.client=new TelegramBotApiClient(base,token);this.bot=AuthorityRepository.hash(token);
@@ -38,7 +38,7 @@ public class QuestionTelegramTransport implements SmartLifecycle {
         tx.executeWithoutResult(s->{boundary.lock();repo.jdbc().update("INSERT INTO question_telegram_update VALUES(?,?,?,'READY') ON CONFLICT(bot_id,update_id) DO NOTHING",bot,id,repo.encode(payload));
             repo.jdbc().update("UPDATE question_telegram_poll SET next_offset=CASE WHEN next_offset<? THEN ? ELSE next_offset END WHERE bot_id=?",id+1,id+1,bot);});
     }
-    @Scheduled(fixedDelayString="${aidev.questions.telegram.dispatch-ms:2000}") public void dispatch() {
+    @Scheduled(fixedDelayString="${aiwde.questions.telegram.dispatch-ms:2000}") public void dispatch() {
         if(!running.get()) return;
         for(var r:repo.jdbc().queryForList("SELECT update_id,payload_json FROM question_telegram_update WHERE bot_id=? AND state='READY' ORDER BY update_id LIMIT 64",bot)) {
             String outcome="APPLIED";long id=((Number)r.get("update_id")).longValue();

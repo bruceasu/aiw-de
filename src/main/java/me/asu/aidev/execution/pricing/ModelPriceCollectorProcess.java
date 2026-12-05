@@ -60,10 +60,10 @@ public class ModelPriceCollectorProcess {
 
     @org.springframework.beans.factory.annotation.Autowired
     public ModelPriceCollectorProcess(AuthorityRepository repo,
-            @Value("${aidev.model-pricing.python:python}") String python,
-            @Value("${aidev.model-pricing.collector-root:workers/price-collectors}") String root,
-            @Value("${aidev.model-pricing.deepseek-host:api-docs.deepseek.com}") String deepseekHost,
-            @Value("${aidev.model-pricing.openai-host:developers.openai.com}") String openaiHost) {
+            @Value("${aiwde.model-pricing.python:python}") String python,
+            @Value("${aiwde.model-pricing.collector-root:plugins/price-collectors}") String root,
+            @Value("${aiwde.model-pricing.deepseek-host:api-docs.deepseek.com}") String deepseekHost,
+            @Value("${aiwde.model-pricing.openai-host:developers.openai.com}") String openaiHost) {
         this.repo = repo;
         this.python = python;
         this.runner = Path.of(root).toAbsolutePath().normalize().resolve("runner.py");

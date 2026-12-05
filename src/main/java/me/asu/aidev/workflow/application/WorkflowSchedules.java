@@ -142,7 +142,7 @@ public class WorkflowSchedules {
         changed(row,row.get("repeat_kind").equals("ONCE")?"TRIGGERED":"ACTIVE",following,"Execution started; inspect its actual result",false);
         repo.jdbc().update("UPDATE workflow_schedule SET last_execution=? WHERE id=?",run.id,id);
     }
-    @Scheduled(fixedDelayString="${aidev.workflow.schedule-poll-ms:5000}") public void tick() {
+    @Scheduled(fixedDelayString="${aiwde.workflow.schedule-poll-ms:5000}") public void tick() {
         var ready=repo.jdbc().queryForList("SELECT id,next_ms FROM workflow_schedule WHERE state='ACTIVE' AND next_ms<=? ORDER BY next_ms LIMIT 20",System.currentTimeMillis());
         for(var row:ready) {
             String id=(String)row.get("id");long due=number(row,"next_ms");

@@ -260,7 +260,7 @@ public class WorkflowRuns {
     @org.springframework.beans.factory.annotation.Autowired private ObjectProvider<me.asu.aidev.questions.QuestionImages> questionImages;
     @org.springframework.beans.factory.annotation.Autowired private ObjectProvider<me.asu.aidev.execution.config.ExecutionWorkbench> workbench;
     @org.springframework.beans.factory.annotation.Autowired private ObjectProvider<me.asu.aidev.authority.BusinessActionPermissions> actionPermissions;
-    @org.springframework.beans.factory.annotation.Value("${aidev.agent-factory.worker-root:workers/process-python}") private String workerRoot="workers/process-python";
+    @org.springframework.beans.factory.annotation.Value("${aiwde.agent-factory.worker-root:workers/process-python}") private String workerRoot="workers/process-python";
     private final AuthorityRepository db;
     private final AuthorityBoundary boundary;
     private final WorkflowPlanRepository planStore;

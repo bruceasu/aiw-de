@@ -91,12 +91,12 @@ public class FactoryWorkerRegistry {
         return Boolean.TRUE.equals(transaction.execute(status -> {
             var queued=jdbc.queryForList("""
                     SELECT t.id FROM work_task t WHERE t.state='READY'
-                      AND (t.skill_ref=? OR (? AND t.skill_ref='workspace-work'))
-                      AND (t.repository_ref=? OR t.repository_ref IS NULL)
+                      AND (? OR t.skill_ref=? OR (? AND t.skill_ref='workspace-work'))
+                      AND (? OR t.repository_ref=? OR t.repository_ref IS NULL)
                       AND NOT EXISTS (SELECT 1 FROM worker_team_task mt
                         JOIN worker_team_assignment ma ON ma.run_id=mt.run_id AND ma.node_key=mt.node_key
                         JOIN worker_team_member tm ON tm.id=ma.member_id WHERE mt.task_id=t.id AND tm.state<>'ACTIVE')
-                    """,String.class,skill,alsoWorkspace,repository);
+                    """,String.class,skill==null,skill,alsoWorkspace,skill==null,repository);
             if(queued.stream().anyMatch(compatible))return false;
             return jdbc.update("""
                 UPDATE worker SET status='DRAINING' WHERE id=? AND status='ACTIVE' AND active_leases=0
@@ -133,7 +133,7 @@ public class FactoryWorkerRegistry {
             }
         } catch(java.io.IOException ignored) { /* Existing registrations remain visible without evidence. */ }
     }
-    @org.springframework.scheduling.annotation.Scheduled(fixedDelayString="${aidev.agent-factory.registry-poll-ms:30000}")
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelayString="${aiwde.agent-factory.registry-poll-ms:30000}")
     public void retireUnavailable() {
         long now=Instant.now().toEpochMilli();
         long since=Instant.now().minus(WorkerLiveness.HEARTBEAT_WINDOW).toEpochMilli();

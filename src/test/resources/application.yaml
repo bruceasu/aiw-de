@@ -1,4 +1,4 @@
-aidev:
+aiwde:
   lease-recovery:
     enabled: false
 server:

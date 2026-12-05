@@ -68,7 +68,7 @@
     <p class="help">Retrying keeps the same plan and task IDs and adds a new execution attempt. Check local changes left by the failed attempt before confirming. No earlier step is restarted.</p>
     <details class="top-gap"><summary>Where to find diagnostics</summary>
       <p class="help">Diagnostic JSON includes attempt IDs, Worker identity, failure codes, explanations and recovery guidance. An authenticated assistant can use this API to investigate.</p>
-      <p class="help">Attempt evidence is stored outside the working directory, under AIW_WORKER_EVIDENCE_ROOT or the default .aidev-attempt-evidence directory. Match owner.json by Attempt ID. Historical records may not include command output.</p>
+      <p class="help">Attempt evidence is stored outside the working directory, under AIW_WORKER_EVIDENCE_ROOT or the default .aiw-attempt-evidence directory. Match owner.json by Attempt ID. Historical records may not include command output.</p>
       <p class="help">New Codex failures log the tool type, call ID, exit code, diagnostic code and evidence directory. Only known error patterns are classified; unrecognized failures remain UNRESOLVED_TOOL_FAILURE. Raw command output is not retained.</p>
     </details>
     <form class="form-card top-gap" data-task-retry method="post" th:if="${canOperate and taskDetail.retry.allowed}" th:attr="data-url=@{/api/r1/plan-editor/plans/{id}/tasks/{taskId}/retry(id=${planId},taskId=${taskDetail.task.id.value})},data-plan-version=${taskDetail.retry.planVersion},data-task-version=${taskDetail.task.version},data-csrf=${csrfToken}">

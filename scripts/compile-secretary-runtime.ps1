@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 $taskRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $sources = @(
     Get-ChildItem -LiteralPath (Join-Path $taskRoot 'personal-secretary') -Filter '*.py'
+    Get-ChildItem -LiteralPath (Join-Path $taskRoot 'personal-secretary/secretary') -Recurse -File -Filter '*.py'
     Get-ChildItem -LiteralPath (Join-Path $taskRoot 'personal-secretary/knowledge') -Filter '*.py'
     Get-ChildItem -LiteralPath (Join-Path $taskRoot 'personal-secretary/pet') -Filter 'desktop*.py'
     Get-ChildItem -LiteralPath (Join-Path $taskRoot 'tests/secretary') -Filter 'test_fd084*.py' -ErrorAction SilentlyContinue

@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
 /** Bounded background passes do not alter already recorded estimates. */
 @Component
 public class ModelPricingBackfill {
-    @org.springframework.beans.factory.annotation.Value("${aidev.model-pricing.enabled:true}") private boolean enabled=true;
+    @org.springframework.beans.factory.annotation.Value("${aiwde.model-pricing.enabled:true}") private boolean enabled=true;
     private static final Logger LOG = LoggerFactory.getLogger(ModelPricingBackfill.class);
     private record Position(String snapshot, ModelPriceCatalog.Cursor cursor) {}
     private final AuthorityRepository repo;

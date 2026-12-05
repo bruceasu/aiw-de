@@ -10,10 +10,10 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "personal-secretary"))
 
 import test_fd084_core as core
-from secretary_credentials import ModelAuthRequired
-from secretary_sdk import run
-from secretary_runs import RunYield
-from assistant_tools import ConfirmationRequired
+from secretary.models.credentials import ModelAuthRequired
+from secretary.models.openai_sdk import run
+from secretary.assistant.runs import RunYield
+from secretary.assistant.tools import ConfirmationRequired
 
 
 class Item:
@@ -201,7 +201,7 @@ class SdkCase(unittest.TestCase):
         self.settings.connections = SimpleNamespace(access=lambda *args: {"token": "oauth-test-token"})
         self.journal.save(self.journal.get(identity), binding=self.journal.binding(self.settings.value))
         output = json.dumps({"action": "tool", "name": "read_file", "arguments": {"path": "C:/test/note.md"}})
-        with patch("secretary_sdk.oauth_text", return_value=(output, {"input_tokens": 3, "output_tokens": 2}, "resp")) as transport:
+        with patch("secretary.models.openai_sdk.oauth_text", return_value=(output, {"input_tokens": 3, "output_tokens": 2}, "resp")) as transport:
             run(self.settings, "instruction", {}, execute, self.journal, identity)
         self.assertEqual(transport.call_count, 1)
         self.assertEqual(len(calls), 1)
@@ -212,7 +212,7 @@ class SdkCase(unittest.TestCase):
         self.settings.value.update(authMode="chatgpt", connectionId="local", connectionVersion=1)
         self.settings.connections = SimpleNamespace(access=lambda *args: {"token": "oauth-test-token"})
         self.journal.save(self.journal.get(identity), binding=self.journal.binding(self.settings.value))
-        with patch("secretary_sdk.oauth_text", side_effect=ValueError("incomplete")), self.assertRaises(ValueError):
+        with patch("secretary.models.openai_sdk.oauth_text", side_effect=ValueError("incomplete")), self.assertRaises(ValueError):
             run(self.settings, "instruction", {}, execute, self.journal, identity)
         self.assertEqual(calls, [])
         self.assertEqual(clients, [])

@@ -4,7 +4,7 @@ from pathlib import Path
 import hashlib
 import uuid
 
-from private_config import read_private, write_private
+from secretary.storage.private import read_private, write_private
 from .client import KnowledgeClient, KnowledgeError, base_url
 
 

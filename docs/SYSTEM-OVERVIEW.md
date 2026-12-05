@@ -31,7 +31,7 @@
 
 运行方式、服务商、协议、模型和认证来源是不同设置。ChatGPT 连接与 API Key 是认证选择，Codex app-server 是另一种运行方式。登录成功、目录可见或客户端可以创建，不代表模型与工具已经实际验证。
 
-工厂本机进程、远端 Worker 和独立秘书可能运行在不同设备，不能假定环境变量、登录文件或依赖可以共用。见 [模型认证](MODEL-AUTHENTICATION.md)、[工厂](AGENT-FACTORY.md) 和 [个人秘书](../personal-secretary/README.md)。
+工厂本机进程、远端 Worker 和独立秘书可能运行在不同设备，不能假定环境变量、登录文件或依赖可以共用。见 [模型认证](MODEL-AUTHENTICATION.md)、[工厂](../workers/docs/AGENT-FACTORY.md) 和 [个人秘书](../personal-secretary/README.md)。
 
 ## 目录和任务交接
 
@@ -39,7 +39,7 @@ Plan 可声明 `location`，由平台记录并传递，Worker 解析和准备。
 
 单仓库可用时 Worker 按契约建立 worktree；不能安全隔离时串行，多仓库目录不逐仓库自动建立 worktree。不同目录可并发。结果留在工作目录，通过 `.ai/handoffs/` 中的报告和 manifest 交接，不上传整份修改文件。
 
-清理有独立条件，不是每个任务完成后的自动动作。完整约束见 [位置与交接](PLAN-LOCATIONS-AND-HANDOFFS.md)。
+清理有独立条件，不是每个任务完成后的自动动作。完整约束见 [位置与交接](../workers/docs/PLAN-LOCATIONS-AND-HANDOFFS.md)。
 
 ## 在哪里观察和控制
 
@@ -52,13 +52,13 @@ Plan 可声明 `location`，由平台记录并传递，Worker 解析和准备。
 
 Worker 的 `ACTIVE` 是管理状态，不等于正在执行。`DRAINING` 只停止领取新任务，现有租约继续；标记 `OFFLINE` 不证明远端进程已经退出。暂停和取消需要区分请求受理、Worker 确认和最终状态，不撤销已发生的修改。
 
-相关实现：[`workers.html`](../src/main/resources/templates/ui/workers.html)、[`WorkerService`](../src/main/java/me/asu/aidev/worker/application/WorkerService.java)、[`FleetDashboard`](../src/main/java/me/asu/aidev/fleet/domain/FleetDashboard.java)。工作台限制见 [使用说明](WORKER-WORKBENCH.md)。Workers 页的重设计建议尚不能作为已实现界面说明。
+相关实现：[`workers.html`](../src/main/resources/templates/ui/workers.html)、[`WorkerService`](../src/main/java/me/asu/aidev/worker/application/WorkerService.java)、[`FleetDashboard`](../src/main/java/me/asu/aidev/fleet/domain/FleetDashboard.java)。工作台限制见 [使用说明](../workers/docs/WORKER-WORKBENCH.md)。Workers 页的重设计建议尚不能作为已实现界面说明。
 
 ## 评审、授权与费用
 
 - 评审分为自检、里程碑和独立评审，不能概括为每次完成必启动 Reviewer。各 Plan 类型的门禁需分别判断，见 [评审策略](WORKFLOW-REVIEW-POLICY.md)。
-- 模型账户不授予文件、命令、计划管理或审批权限，见 [动作权限](ACTION-PERMISSIONS.md)、[受控执行](EXECUTION-GUARD.md)。
-- 已有计量和新增价格采集设计需区分。未知用量或价格不能当作零，估算费用不等于真实账单。设计中的能力结合对应 FD 判断落地范围，见 [用量与价格设计](WORKER-USAGE-AND-PRICING-DESIGN.md)。
+- 模型账户不授予文件、命令、计划管理或审批权限，见 [动作权限](ACTION-PERMISSIONS.md)、[受控执行](../workers/docs/EXECUTION-GUARD.md)。
+- 已有计量和新增价格采集设计需区分。未知用量或价格不能当作零，估算费用不等于真实账单。设计中的能力结合对应 FD 判断落地范围，见 [用量与价格设计](../workers/docs/WORKER-USAGE-AND-PRICING-DESIGN.md)。
 
 ## 已核对与未验证
 

@@ -27,7 +27,7 @@ public class ModelPriceCollectionScheduler {
 
     public ModelPriceCollectionScheduler(ModelPriceCollectorProcess collector, ModelPriceCollectionState state,
             ModelPriceObservationPublisher publisher,
-            @Value("${aidev.model-pricing.enabled:true}") boolean enabled) {
+            @Value("${aiwde.model-pricing.enabled:true}") boolean enabled) {
         this.collector = collector; this.state = state; this.publisher = publisher; this.enabled = enabled;
     }
 

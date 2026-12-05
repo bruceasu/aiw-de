@@ -7,18 +7,18 @@ import uuid
 from unittest.mock import patch
 
 import test_fd084_core as core
-from daily_assistant import DailyAssistant
-from conversations import Conversations
+from secretary.assistant.daily import DailyAssistant
+from secretary.work.conversations import Conversations
 from knowledge.client import KnowledgeError
 from knowledge.settings import KnowledgeSettings
 from knowledge.tools import KnowledgeNotExecuted
-from platform_agent_actions import PlatformAgentActions
-from professional_tasks import ProfessionalTasks
-from runtime import Runtime, PersonalChatError
-from secretary_host import SecretaryHost
-from assistant_tools import ConfirmationRequired
-from platform_setup import PlatformConnection
-from selected_goals import SelectedGoals
+from secretary.platform.actions import PlatformAgentActions
+from secretary.work.tasks import ProfessionalTasks
+from secretary.runtime import Runtime, PersonalChatError
+from secretary.assistant.host import SecretaryHost
+from secretary.assistant.tools import ConfirmationRequired
+from secretary.platform.setup import PlatformConnection
+from secretary.work.goals import SelectedGoals
 from pet.desktop_client import PersonalClient, PersonalError
 
 
@@ -183,7 +183,7 @@ class ReviewCase(unittest.TestCase):
         self.assertEqual(pending["action"], action)
         self.assertEqual(self.store.get("runtime", pending["receiptKey"])["state"], "WAITING")
         self.assertIn(action["path"], self.store.get("message", message["id"])["reply"])
-        with patch("daily_assistant.threading.Thread") as thread:
+        with patch("secretary.assistant.daily.threading.Thread") as thread:
             result = daily.confirm(pending["id"], pending["revision"], True)
         self.assertEqual(result["state"], "ACCEPTED")
         self.assertEqual(self.store.get("decision", job["id"])["approvedAction"], action)
@@ -201,7 +201,7 @@ class ReviewCase(unittest.TestCase):
 
     def test_chat_response_loss_replays_original_new_conversation(self):
         runtime = self.runtime_chat()
-        with patch("daily_assistant.threading.Thread") as thread:
+        with patch("secretary.assistant.daily.threading.Thread") as thread:
             first = runtime.chat(None, "please save this note", "submission-1")
             # A new host has no in-memory dedup cache; the durable record wins.
             runtime.chat_lock = threading.RLock()
@@ -222,7 +222,7 @@ class ReviewCase(unittest.TestCase):
         image = {"id":"selected", "mime":"image/jpeg", "sha256":hashlib.sha256(raw).hexdigest(),
                  "base64":base64.b64encode(raw).decode()}
         runtime = self.runtime_chat()
-        with patch("daily_assistant.threading.Thread") as thread:
+        with patch("secretary.assistant.daily.threading.Thread") as thread:
             first = runtime.chat(None, "", "picture-request", [image])
             repeated = runtime.chat(None, "", "picture-request", [image])
             self.assertEqual(first["id"], repeated["id"])
@@ -238,7 +238,7 @@ class ReviewCase(unittest.TestCase):
         import hashlib
         import sys
         from types import SimpleNamespace
-        from assistant_model import complete
+        from secretary.models.completion import complete
         runtime = self.runtime_chat()
         raw = b"\xff\xd8\xff\x00"
         image = {"id":"ref", "mime":"image/jpeg", "sha256":hashlib.sha256(raw).hexdigest(),
@@ -270,7 +270,7 @@ class ReviewCase(unittest.TestCase):
         self.assertEqual([row["id"] for row in self.store.list("work")], ["work"])
         self.assertFalse(self.store.runtime_records("SECRETARY_SUBMISSION"))
         runtime.daily.busy.remove("one")
-        with patch("daily_assistant.threading.Thread") as thread:
+        with patch("secretary.assistant.daily.threading.Thread") as thread:
             message = runtime.chat(None, "A new conversation", "retry-after-busy")
             replay = runtime.chat(None, "A new conversation", "retry-after-busy")
         self.assertEqual(message["state"], "PENDING")
@@ -279,7 +279,7 @@ class ReviewCase(unittest.TestCase):
 
     def test_failed_thread_start_releases_capacity_and_replays_the_failure(self):
         runtime = self.runtime_chat()
-        with patch("daily_assistant.threading.Thread") as thread:
+        with patch("secretary.assistant.daily.threading.Thread") as thread:
             thread.return_value.start.side_effect = RuntimeError("cannot start thread")
             message = runtime.chat("work", "Process this", "start-failure")
             self.assertEqual(message["state"], "FAILED")

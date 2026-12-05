@@ -8,8 +8,8 @@ import unittest
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "personal-secretary"))
-from store import SQLiteStore
-from conversations import Conversations
+from secretary.storage.sqlite import SQLiteStore
+from secretary.work.conversations import Conversations
 
 
 class PrivateRestoreTest(unittest.TestCase):

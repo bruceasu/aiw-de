@@ -40,10 +40,10 @@ class R9S1WebConsoleIT {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> "jdbc:sqlite:" + DB.toAbsolutePath());
-        registry.add("aidev.approval.policy.mode", () -> "MANUAL");
-        registry.add("aidev.web-console.auth.username", () -> "console-viewer");
-        registry.add("aidev.web-console.auth.password", () -> "test-console-secret");
-        registry.add("aidev.web-console.auth.role", () -> "VIEWER");
+        registry.add("aiwde.approval.policy.mode", () -> "MANUAL");
+        registry.add("aiwde.web-console.auth.username", () -> "console-viewer");
+        registry.add("aiwde.web-console.auth.password", () -> "test-console-secret");
+        registry.add("aiwde.web-console.auth.role", () -> "VIEWER");
         registry.add("spring.thymeleaf.cache", () -> "false");
     }
 

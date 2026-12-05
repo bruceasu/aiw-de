@@ -167,7 +167,7 @@ Telegram 解绑、消息重放、两个渠道不同答案及重启重投都必�
 
 ## 当前实施记录（2026-10-23）
 
-正式问题、回答历史、唯一续行、原投影授权、三渠道和真实停止显示已落实于 `questions/`、Python broker 及个人秘书。合同与部署前置见 [FORMAL-QUESTIONS](../../../FORMAL-QUESTIONS.md)。首轮编译于 08:37 JST 通过（Java 272 源文件、Python 12 文件、两份 JS）；之后补上 QUESTION 能力协商及 App Server 中断 schema 校验，需最终重新编译。新增接口设计反馈 I028-01～04 的修正已写入上文；实现接合另交 Reviewer，不将静态检查等同运行认证。
+正式问题、回答历史、唯一续行、原投影授权、三渠道和真实停止显示已落实于 `questions/`、Python broker 及个人秘书。合同与部署前置见 [FORMAL-QUESTIONS](../../../../workers/docs/FORMAL-QUESTIONS.md)。首轮编译于 08:37 JST 通过（Java 272 源文件、Python 12 文件、两份 JS）；之后补上 QUESTION 能力协商及 App Server 中断 schema 校验，需最终重新编译。新增接口设计反馈 I028-01～04 的修正已写入上文；实现接合另交 Reviewer，不将静态检查等同运行认证。
 
 ## 第 1 轮审查修复
 

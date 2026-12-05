@@ -7,11 +7,11 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class WorkJdbcConfiguration {
     @Bean
-    WorkDatabaseDialect workDatabaseDialect(@Value("${aidev.database.mode:postgresql}") String mode) {
+    WorkDatabaseDialect workDatabaseDialect(@Value("${aiwde.database.mode:postgresql}") String mode) {
         return switch (mode.trim().toLowerCase()) {
             case "sqlite" -> new SqliteWorkDatabaseDialect();
             case "postgresql", "postgres" -> new PostgresWorkDatabaseDialect();
-            default -> throw new IllegalArgumentException("unsupported aidev.database.mode: " + mode);
+            default -> throw new IllegalArgumentException("unsupported aiwde.database.mode: " + mode);
         };
     }
 }

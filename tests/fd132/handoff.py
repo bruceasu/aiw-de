@@ -11,10 +11,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "workers" / "proces
 
 from agents import Runner
 from agents.tool_context import ToolContext as SdkToolContext
-from agent_runtime import AgentRunRequest
-from openai_api_runtime import ApiRuntimeConfig, OpenAIApiRuntime, ToolContext
-from plan_workspace import PlanWorkspace, input_manifests
-from process_profiles import get_profile
+from aiw_worker.models.agent_runtime import AgentRunRequest
+from aiw_worker.models.openai_api_runtime import ApiRuntimeConfig, OpenAIApiRuntime, ToolContext
+from aiw_worker.workspace.plan_workspace import PlanWorkspace, input_manifests
+from aiw_worker.worker.process_profiles import get_profile
 
 
 async def check():

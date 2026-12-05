@@ -12,11 +12,11 @@
 
 | 属性 | 用途 |
 | --- | --- |
-| `aidev.jenkins.url` | Jenkins 基址，包括反向代理上下文路径，留空时关闭。使用 HTTPS，本机模拟可用环回 HTTP |
-| `aidev.jenkins.username`、`aidev.jenkins.api-token` | Jenkins API 专用服务账号和 Token。Token 通过服务的密钥配置注入 |
-| `aidev.jenkins.test-folder` | 已存在的测试资料夹，嵌套资料夹以斜杠分隔 |
-| `aidev.jenkins.repository`、`aidev.jenkins.branch` | 允许的 Git HTTPS 或 SSH 地址和 Jenkinsfile 所在分支 |
-| `aidev.jenkins.script-path`、`aidev.jenkins.git-credential-id` | Jenkinsfile 路径及 Jenkins 已有的 Git 凭据 ID，可按需设置 |
+| `aiwde.jenkins.url` | Jenkins 基址，包括反向代理上下文路径，留空时关闭。使用 HTTPS，本机模拟可用环回 HTTP |
+| `aiwde.jenkins.username`、`aiwde.jenkins.api-token` | Jenkins API 专用服务账号和 Token。Token 通过服务的密钥配置注入 |
+| `aiwde.jenkins.test-folder` | 已存在的测试资料夹，嵌套资料夹以斜杠分隔 |
+| `aiwde.jenkins.repository`、`aiwde.jenkins.branch` | 允许的 Git HTTPS 或 SSH 地址和 Jenkinsfile 所在分支 |
+| `aiwde.jenkins.script-path`、`aiwde.jenkins.git-credential-id` | Jenkinsfile 路径及 Jenkins 已有的 Git 凭据 ID，可按需设置 |
 
 建 Job 需要目标资料夹的 Create 权限，构建需要目标 Job 的 Build 权限，两者均需相应读取权限。现有 Job 和新 Job 都要保留两个字符串参数。Jenkinsfile 使用 `RELEASE_REF` 检出指定的 Git 提交，Plane 用 `AIW_OPERATION_ID` 核对构建属于本次发布。将发布范围限制在测试环境。
 
@@ -63,7 +63,7 @@
 
 ## 归档和删除
 
-已停止、已收回，或最终步骤通过独立评审且没有未结束任务的计划可以归档。归档只从默认列表隐藏，详情仍可查看。管理员可标记删除；30 天内可撤销。到期后后台每小时尝试以单个事务删除计划及其 Control Plane 数据库关联记录。若任务状态或引用阻止清理，事务回滚并在下次调度重试。工作目录与 Git 成果不清理。`aidev.web-console.plan-purge.interval-ms` 可调整检查间隔。
+已停止、已收回，或最终步骤通过独立评审且没有未结束任务的计划可以归档。归档只从默认列表隐藏，详情仍可查看。管理员可标记删除；30 天内可撤销。到期后后台每小时尝试以单个事务删除计划及其 Control Plane 数据库关联记录。若任务状态或引用阻止清理，事务回滚并在下次调度重试。工作目录与 Git 成果不清理。`aiwde.web-console.plan-purge.interval-ms` 可调整检查间隔。
 
 ## 旧固定 Run
 
@@ -82,7 +82,7 @@
 
 经理建议创建任务后，秘书可以读取预先授权的项目。用户核对项目并点「确认派给员工」，同一愿望再次确认会返回原任务。通过「刷新进度」可查看执行编号、结果报告、变更文件及检查回执。
 
-此入口默认关闭。管理员可在 Plane 配置 `aidev.secretary.wish-actor`（例如 `web:alice`）、`aidev.secretary.wish-directory`（项目绝对路径）及可选的 `aidev.secretary.wish-project-name`。账号仍须具备 A05 计划确认权限。可选的 `aidev.secretary.wish-check-argv` 是固定执行参数的 JSON 数组，目录与参数由管理员配置。Windows 主机的检查命令继续走现有执行审批。
+此入口默认关闭。管理员可在 Plane 配置 `aiwde.secretary.wish-actor`（例如 `web:alice`）、`aiwde.secretary.wish-directory`（项目绝对路径）及可选的 `aiwde.secretary.wish-project-name`。账号仍须具备 A05 计划确认权限。可选的 `aiwde.secretary.wish-check-argv` 是固定执行参数的 JSON 数组，目录与参数由管理员配置。Windows 主机的检查命令继续走现有执行审批。
 
 「讨论区」沿用 Retro BBS 的主题、回复和检索方式。经理需要用户澄清时会创建或更新关联主题，员工的澄清回复仍同步到主题。已启用的秘书在桌面端「平台讨论」可浏览同一账号的主题。用户点「委托秘书处理澄清」后，该问题进入秘书的待处理列表。秘书可根据用户提供的事实起草答复，经用户确认再回传。用户可以撤回委托，或直接回答该问题。私人对话保存在个人服务中。
 

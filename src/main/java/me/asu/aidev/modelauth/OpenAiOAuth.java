@@ -15,15 +15,15 @@ import static me.asu.aidev.modelauth.ModelAuthContract.*;
 public class OpenAiOAuth {
     private final ObjectMapper json=new ObjectMapper();
     private final AgentFactorySettings settings;
-    @Value("${aidev.agent-factory.worker-root:workers/process-python}") private String workerRoot="workers/process-python";
-    @Value("${aidev.model-auth.directory:${user.home}/.aiw/model-credentials}") private String directory;
+    @Value("${aiwde.agent-factory.worker-root:workers/process-python}") private String workerRoot="workers/process-python";
+    @Value("${aiwde.model-auth.directory:${user.home}/.aiw/model-credentials}") private String directory;
     public OpenAiOAuth(AgentFactorySettings settings){this.settings=settings;}
     JsonNode call(Map<String,Object> request){
         Process process=null;
         try{
             var input=new LinkedHashMap<>(request);input.put("directory",Path.of(directory).toAbsolutePath().normalize().toString());
             var config=settings.current();String python=config==null?"python":config.python();
-            process=new ProcessBuilder(python,"-I",Path.of(workerRoot).toAbsolutePath().resolve("model_auth_protocol.py").toString())
+            process=new ProcessBuilder(python,"-I",Path.of(workerRoot).toAbsolutePath().resolve("platform_adapters").resolve("model_auth_protocol.py").toString())
                     .redirectError(ProcessBuilder.Redirect.DISCARD).start();
             var child=process;var output=new CompletableFuture<byte[]>();
             Thread.ofVirtual().start(()->{try{output.complete(child.getInputStream().readNBytes(262145));}catch(Exception e){output.completeExceptionally(e);}});

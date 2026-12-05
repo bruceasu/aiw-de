@@ -18,12 +18,12 @@ public class WebConsoleSecurityService {
     private final String configuredUsername;
     private final String configuredPassword;
     @Value("${server.address:}") private String bindAddress="";
-    @Value("${aidev.remote-access:false}") private boolean remoteAccess;
+    @Value("${aiwde.remote-access:false}") private boolean remoteAccess;
     @Value("${server.forward-headers-strategy:none}") private String forwardedStrategy="none";
 
     public WebConsoleSecurityService(
-            @Value("${aidev.web-console.auth.username:admin}") String username,
-            @Value("${aidev.web-console.auth.password:}") String password) {
+            @Value("${aiwde.web-console.auth.username:admin}") String username,
+            @Value("${aiwde.web-console.auth.password:}") String password) {
         this.configuredUsername = normalize(username, "username");
         this.configuredPassword = password == null ? "" : password;
     }

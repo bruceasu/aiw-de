@@ -46,6 +46,6 @@ Worker 编译及 `python -m unittest test_api_connection` 的九条离线用例�
 ## Sources
 
 - [改进清单](../../../AGENT-IMPROVEMENT-BACKLOG.md)
-- [质量对照](../../../WORKER-QUALITY.md)
+- [质量对照](../../../../workers/docs/WORKER-QUALITY.md)
 
 **Completed:** 2026-11-21

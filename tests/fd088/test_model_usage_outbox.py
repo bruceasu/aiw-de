@@ -8,7 +8,7 @@ from unittest import mock
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "workers" / "process-python"))
-from model_usage_outbox import UsageOutbox
+from aiw_worker.models.model_usage_outbox import UsageOutbox
 
 
 class FakeClient:
@@ -45,7 +45,7 @@ class OutboxCases(unittest.TestCase):
         workspace.mkdir()
         self.config = SimpleNamespace(fallback_workspace=str(workspace), repository_root="", worktree_root="", worker_id="worker-a")
         self.client = FakeClient()
-        self.protection = mock.patch("model_usage_outbox._windows_protect", side_effect=fake_protection)
+        self.protection = mock.patch("aiw_worker.models.model_usage_outbox._windows_protect", side_effect=fake_protection)
         self.protection.start()
         self.addCleanup(self.protection.stop)
         self.outbox = UsageOutbox(self.config, self.client)

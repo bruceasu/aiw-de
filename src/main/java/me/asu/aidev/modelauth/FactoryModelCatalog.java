@@ -23,7 +23,7 @@ public class FactoryModelCatalog {
     private final ModelConnections connections;private final OpenAiOAuth oauth;private final AgentFactorySettings settings;private final AuthorityRepository repo;
     private final Semaphore probes=new Semaphore(2);
     private final Map<String,Catalog> cache=new LinkedHashMap<>();
-    @Value("${aidev.agent-factory.worker-root:workers/process-python}") private String workerRoot;
+    @Value("${aiwde.agent-factory.worker-root:workers/process-python}") private String workerRoot;
     public FactoryModelCatalog(ModelConnections connections,OpenAiOAuth oauth,AgentFactorySettings settings,AuthorityRepository repo) {
         this.connections=connections;this.oauth=oauth;this.settings=settings;this.repo=repo;
     }
@@ -103,14 +103,14 @@ public class FactoryModelCatalog {
         return List.copyOf(models.values());
     }
     private JsonNode codex(AgentFactorySettings.Settings config,AccessToken token) {
-        var root=Path.of(workerRoot).toAbsolutePath().normalize();var helper=root.resolve("model_catalog.py");
+        var root=Path.of(workerRoot).toAbsolutePath().normalize();var helper=root.resolve("platform_adapters").resolve("model_catalog.py");
         if(!Files.isRegularFile(helper,LinkOption.NOFOLLOW_LINKS))throw new IllegalStateException("MODEL_DIRECTORY_HELPER_NOT_FOUND");
         String executable=config==null||config.executable().isBlank()?Objects.toString(environment("AIW_CODEX_PATH"),"codex"):config.executable();
         if(executable.isBlank())executable="codex";
         var args=new ArrayList<>(List.of(config==null?"python":config.python(),helper.toString(),"--codex",executable));
         if(config!=null&&!config.guardHome().isBlank()&&token==null)args.addAll(List.of("--guard-home",config.guardHome()));
         var builder=new ProcessBuilder(args).directory(root.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
-        builder.environment().keySet().removeIf(name->name.startsWith("AIW_")||name.startsWith("AIDEV_")||name.startsWith("SPRING_")||Set.of("JAVA_TOOL_OPTIONS","JDK_JAVA_OPTIONS","JAVA_OPTS","MAVEN_OPTS").contains(name));
+        builder.environment().keySet().removeIf(name->name.startsWith("AIW_")||name.startsWith("AIDEV_")||name.toUpperCase(Locale.ROOT).startsWith("AIWDE_")||name.startsWith("SPRING_")||Set.of("JAVA_TOOL_OPTIONS","JDK_JAVA_OPTIONS","JAVA_OPTS","MAVEN_OPTS").contains(name));
         builder.environment().remove("DEEPSEEK_API_KEY");
         if(token!=null) {builder.environment().remove("OPENAI_API_KEY");builder.environment().remove("OPENAI_BASE_URL");}
         Process process=null;

@@ -42,8 +42,8 @@ Steering 的精确时机存在官方页面表述差异：首页写当前工具�
 | 技能与上下文 | [SkillFiles](../../src/main/java/me/asu/aidev/execution/skills/SkillFiles.java) 冻结完整文件与引用；[Python Reader](../../workers/process-python/skill_files.py) 校验包并按需读取附属文件，但 `load` 的 entries 和 `prompt()` 仍展开全部所选 SKILL.md；[Prepared.prompt](../../workers/process-python/execution_configuration.py) 还展开知识与固定上游输入 | 优先研究入口也按需读，保留必需工程协议、精确引用和原结果约束。完整文件冻结不等于所有正文必须首轮注入；也不能只删正文便声称语义等价或节省已验证 |
 | 消息与结果分层 | API runtime 已记录 model-request、model-terminal、tool-proposed 等事件，模型输出与执行证据有各自处理；本轮未证实跨后端存在统一的模型 content/UI details 协议 | 优先复用已有结果与证据引用，明确模型摘要、完整记录及 UI 展示边界；避免为新 UI 复制执行生命周期。实际字段及脱敏需后续有界设计 |
 | 人工输入 | 已检查的 AgentRuntime 边界只有单次 instruction/run；API 路径用一次 `Runner.run_streamed` 加 cancel，受控 app-server 用 `turn/start`。后者 `ask_question` 明确让出任务，答案通过新任务续行 | 现有问答续行不能称作实时纠偏。补充指令与后续排队应在正式任务/Owner/Attempt 和版本边界内设计；改变已冻结范围或授权不能静默注入，已发生副作用也不能回滚承诺 |
-| 角色与委派 | [组合角色](../COMPOSABLE-ROLES.md) 已支持同一 Worker 使用多项技能；[FD-043 方法](../WORKER-DELEGATION-METHODS.md) 已增加委派判断、证据交接和只读执行记录 | 复用这些能力，跨 Worker 仍由平台编排；不另建固定专家进程、技能生命周期或预算门禁 |
-| 历史规划与会话探索 | [2026-10-04 Pi 融合计划](../worker-pi-integration-plan.md) 已考虑执行边界、钩子、截断和压缩等，但明确为待评审、未整体实施的历史计划，并将会话树/消息队列排除在当时首期外 | 避免重复大计划。当前研究可提出与历史首期不同的后续候选；不把设想当完成。会话树与工作区恢复后置，分别处理上下文和真实代码状态 |
+| 角色与委派 | [组合角色](../COMPOSABLE-ROLES.md) 已支持同一 Worker 使用多项技能；[FD-043 方法](../../workers/docs/WORKER-DELEGATION-METHODS.md) 已增加委派判断、证据交接和只读执行记录 | 复用这些能力，跨 Worker 仍由平台编排；不另建固定专家进程、技能生命周期或预算门禁 |
+| 历史规划与会话探索 | [2026-10-04 Pi 融合计划](../../workers/docs/worker-pi-integration-plan.md) 已考虑执行边界、钩子、截断和压缩等，但明确为待评审、未整体实施的历史计划，并将会话树/消息队列排除在当时首期外 | 避免重复大计划。当前研究可提出与历史首期不同的后续候选；不把设想当完成。会话树与工作区恢复后置，分别处理上下文和真实代码状态 |
 
 建议第一步先限定到“任务冻结技能集合内的入口渐进加载”，这是已观察到的直接上下文改进机会。随后分别评估工具结果分层和人工输入双通道；它们涉及跨后端事件、持久化或任务合同，不宜打包成一项无边界重构。此次只是比较与建议，没有新 FD、实施验收、性能保证或运行许可。
 

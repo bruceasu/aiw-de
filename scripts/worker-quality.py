@@ -38,10 +38,10 @@ def main():
     if args.maven_repository:
         maven.append(f"-Dmaven.repo.local={args.maven_repository.resolve()}")
     cases = [
-        ("text-start", [*python, "test_plan_workspace_lock.WorkspaceLockTest.test_text_task_does_not_wait_for_shared_git_workspace_and_carries_its_location"], worker),
+        ("text-start", [*python, "test.test_plan_workspace_lock.WorkspaceLockTest.test_text_task_does_not_wait_for_shared_git_workspace_and_carries_its_location"], worker),
         ("file-delivery", [*python,
-                           "test_workspace_files.WorkspaceFilesTest.test_edit_many_applies_all_fragments_in_one_operation",
-                           "test_workspace_files.WorkspaceFilesTest.test_required_checks_use_finished_operations_and_invalidate_after_a_write"], worker),
+                           "test.test_workspace_files.WorkspaceFilesTest.test_edit_many_applies_all_fragments_in_one_operation",
+                           "test.test_workspace_files.WorkspaceFilesTest.test_required_checks_use_finished_operations_and_invalidate_after_a_write"], worker),
         ("interruption-retry", [*maven, "-Dtest=WorkflowInterruptionTest#confirmedTaskDetailRetryRestoresClaimabilityOnce", "test"], root),
     ]
     results = [run(*case) for case in cases]

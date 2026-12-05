@@ -1,3 +1,0 @@
-interface:
-  display_name: "Implementation Planner"
-  short_description: "Turn SRS and architecture into dependency-ordered, testable coding work packages."

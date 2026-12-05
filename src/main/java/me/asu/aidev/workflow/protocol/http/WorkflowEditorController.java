@@ -32,7 +32,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class WorkflowEditorController {
     @org.springframework.beans.factory.annotation.Autowired
     private me.asu.aidev.workflow.application.WorkflowGitDeliveryService gitDelivery;
-    @Value("${aidev.worker.attempt-warning-ms:${AIW_WORKER_ATTEMPT_TIMEOUT_MS:${AIW_AGENT_TASK_TIMEOUT_MS:900000}}}")
+    @Value("${aiwde.worker.attempt-warning-ms:${AIW_WORKER_ATTEMPT_TIMEOUT_MS:${AIW_AGENT_TASK_TIMEOUT_MS:900000}}}")
     private long attemptWarningMs = 900000;
     private final WorkflowEditorService editor;
     private final WorkflowPlanService plans;

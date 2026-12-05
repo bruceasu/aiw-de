@@ -13,17 +13,17 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "personal-secretary"))
 
-from assistant_tools import DailyTools
-from secretary_completion import validate_completion
-from secretary_credentials import ModelAuthRequired, ModelConnections
-from secretary_files import FileNotExecuted, operation_diff
-from secretary_oauth import SCOPES, validate, verify
-from secretary_runs import RunJournal, RunYield
-from secretary_sdk import object_json, paired_history, project, response_events
-from store import SQLiteStore
-from private_config import PrivateProcessLock
+from secretary.assistant.tools import DailyTools
+from secretary.assistant.completion import validate_completion
+from secretary.models.credentials import ModelAuthRequired, ModelConnections
+from secretary.assistant.files import FileNotExecuted, operation_diff
+from secretary.models.oauth import SCOPES, validate, verify
+from secretary.assistant.runs import RunJournal, RunYield
+from secretary.models.openai_sdk import object_json, paired_history, project, response_events
+from secretary.storage.sqlite import SQLiteStore
+from secretary.storage.private import PrivateProcessLock
 from knowledge.client import KnowledgeError
-from secretary_host import SecretaryHost
+from secretary.assistant.host import SecretaryHost
 
 
 class LocalCase(unittest.TestCase):
@@ -210,7 +210,7 @@ class LocalCase(unittest.TestCase):
         def competing_link(source, target):
             Path(target).write_bytes(b"other writer")
             return link(source, target)
-        with patch("secretary_files.os.link", competing_link), self.assertRaises(FileNotExecuted):
+        with patch("secretary.assistant.files.os.link", competing_link), self.assertRaises(FileNotExecuted):
             self.tools.perform({"action": "create_file", "path": str(path), "text": "ours"})
         self.assertEqual(path.read_bytes(), b"other writer")
         self.assertEqual([r for r in self.store.list("decision") if r.get("kind") == "FILE_OPERATION"][0]["state"], "NOT_EXECUTED")
@@ -314,7 +314,7 @@ class LocalCase(unittest.TestCase):
             process.release()
 
     def test_waiting_read_receipt_is_the_actual_original_call(self):
-        from assistant_tools import ConfirmationRequired
+        from secretary.assistant.tools import ConfirmationRequired
         identity = self.start()
         action = {"action": "read_file", "path": "unapproved"}
         def waiting(_action):
@@ -329,7 +329,7 @@ class LocalCase(unittest.TestCase):
         self.assertEqual(self.store.get("runtime", key)["result"]["text"], "approved result")
 
     def test_approved_file_result_replaces_waiting_model_output(self):
-        from assistant_tools import ConfirmationRequired
+        from secretary.assistant.tools import ConfirmationRequired
         identity = self.start()
         action = {"action": "create_file", "path": str(self.work / "approved.md"), "text": "draft"}
         self.journal.save(self.journal.get(identity), history=[
@@ -376,7 +376,7 @@ class ConnectionCase(unittest.TestCase):
         with self.connections.locked() as value:
             value["connections"] = [{"id": "test", "version": 1, "generation": 1, "kind": "chatgpt", "status": "READY", "account": "account",
                 "subject": "sub", "clientId": "issued", "accessToken": "old", "refreshToken": "old-refresh", "scope": SCOPES, "expiresAt": time.time() + 10}]
-            import secretary_credentials
+            import secretary.models.credentials as secretary_credentials
             secretary_credentials.write_private(self.connections.path, value)
 
     def test_connection_public_state_has_no_key(self):
@@ -393,14 +393,14 @@ class ConnectionCase(unittest.TestCase):
         self.oauth_record()
         def refreshed(record):
             return {**record, "accessToken": "next", "refreshToken": "next-refresh", "expiresAt": time.time() + 3600}
-        with patch("secretary_oauth.refresh", side_effect=refreshed) as refresh:
+        with patch("secretary.models.oauth.refresh", side_effect=refreshed) as refresh:
             self.assertEqual(self.connections.access("test", 1, "chatgpt")["token"], "next")
             self.assertEqual(ModelConnections(self.path).access("test", 1, "chatgpt")["token"], "next")
         self.assertEqual(refresh.call_count, 1)
 
     def test_unknown_refresh_is_not_repeated(self):
         self.oauth_record()
-        with patch("secretary_oauth.refresh", side_effect=OSError("lost response")) as refresh:
+        with patch("secretary.models.oauth.refresh", side_effect=OSError("lost response")) as refresh:
             with self.assertRaises(ModelAuthRequired):
                 self.connections.access("test", 1, "chatgpt")
             with self.assertRaises(ModelAuthRequired):
@@ -420,7 +420,7 @@ class ConnectionCase(unittest.TestCase):
                 outcome.append(self.connections.access("test", 1, "chatgpt"))
             except Exception as error:
                 outcome.append(error)
-        with patch("secretary_oauth.refresh", side_effect=refreshed) as refresh:
+        with patch("secretary.models.oauth.refresh", side_effect=refreshed) as refresh:
             thread = threading.Thread(target=first, daemon=True)
             thread.start()
             try:
@@ -436,7 +436,7 @@ class ConnectionCase(unittest.TestCase):
 
     def test_account_change_during_refresh_is_rejected(self):
         self.oauth_record()
-        with patch("secretary_oauth.refresh", side_effect=lambda record: {**record, "account": "other"}):
+        with patch("secretary.models.oauth.refresh", side_effect=lambda record: {**record, "account": "other"}):
             with self.assertRaises(ModelAuthRequired):
                 self.connections.access("test", 1, "chatgpt")
 
@@ -555,7 +555,7 @@ class ProtocolCase(unittest.TestCase):
             list(response_events(stream, lambda: None))
 
     def test_stream_deadline_includes_partial_lines(self):
-        with patch("secretary_sdk.time.monotonic", side_effect=[0, 1, 121]):
+        with patch("secretary.models.openai_sdk.time.monotonic", side_effect=[0, 1, 121]):
             with self.assertRaises(ValueError):
                 list(response_events(io.BytesIO(b"data: partial"), lambda: None))
 
@@ -585,8 +585,8 @@ class ProtocolCase(unittest.TestCase):
     def test_token_without_plan_scope_is_rejected(self):
         identity = {"sub": "sub", "nonce": "nonce"}
         access = {"sub": "sub", "client_id": "client", "scope": SCOPES, "exp": time.time() + 3600}
-        with patch("secretary_oauth.request_json", side_effect=[{"issuer": "https://auth.openai.com", "jwks_uri": "https://auth.openai.com/keys"}, {"keys": []}]), \
-             patch("secretary_oauth.verify", side_effect=[identity, access]):
+        with patch("secretary.models.oauth.request_json", side_effect=[{"issuer": "https://auth.openai.com", "jwks_uri": "https://auth.openai.com/keys"}, {"keys": []}]), \
+             patch("secretary.models.oauth.verify", side_effect=[identity, access]):
             with self.assertRaises(ValueError):
                 validate({"client_id": "client", "token_type": "Bearer", "id_token": "id", "access_token": "access", "refresh_token": "refresh", "scope": "openid"}, nonce="nonce")
 

@@ -23,7 +23,7 @@ public class CredentialVault {
     private final LocalModelKeyStore local;
     public record Status(boolean ready,String mode,String state,String revision) {}
     @org.springframework.beans.factory.annotation.Autowired
-    public CredentialVault(@Value("${aidev.model-auth.key:}") String configured,AuthorityRepository repo,PlatformTransactionManager manager) {
+    public CredentialVault(@Value("${aiwde.model-auth.key:}") String configured,AuthorityRepository repo,PlatformTransactionManager manager) {
         this(configured,repo,manager,new LocalModelKeyStore());
     }
     /** Isolated explicit-key seam; never touches a real OS key store. */

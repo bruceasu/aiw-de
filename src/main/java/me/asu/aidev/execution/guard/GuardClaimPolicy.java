@@ -28,11 +28,14 @@ public class GuardClaimPolicy implements WorkerTaskClaimPolicy {
                         ? worker.capabilities().contains("workflow-skill-bundles-v1")
                         : guard.context(task.id().value()).snapshot().references().stream().filter(ref->ref.kind().equals("skill")).allMatch(ref->
                             worker.capabilities().contains("fixed-skill:"+ref.id()+":"+ref.sha256()))
-                            && worker.capabilities().stream().filter(cap->cap.startsWith("fixed-skill:")).allMatch(cap->guard.context(task.id().value()).snapshot().references().stream().anyMatch(ref->cap.equals("fixed-skill:"+ref.id()+":"+ref.sha256()))))
+                            && (taskWorker(worker) || worker.capabilities().stream().filter(cap->cap.startsWith("fixed-skill:")).allMatch(cap->guard.context(task.id().value()).snapshot().references().stream().anyMatch(ref->cap.equals("fixed-skill:"+ref.id()+":"+ref.sha256())))))
                     && (guard.context(task.id().value()).originalPolicy().commands().isEmpty()
                         || worker.capabilities().contains("guarded-command-v1") || worker.capabilities().contains("guarded-command-linux-v1"))
                     && guard.canClaim(task.id().value());
         return true;
+    }
+    private static boolean taskWorker(Worker worker) {
+        return worker.runtimeType().endsWith(":task") && worker.capabilities().contains("workflow-runtime-profile-v1");
     }
     private boolean matchesProfile(WorkTask task,Worker worker) {
         var context=guard.context(task.id().value());

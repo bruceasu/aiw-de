@@ -44,7 +44,7 @@ class R8S9SchedulingPolicyIT {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> "jdbc:sqlite:" + DB.toAbsolutePath());
-        registry.add("aidev.approval.policy.mode", () -> "MANUAL");
+        registry.add("aiwde.approval.policy.mode", () -> "MANUAL");
     }
 
     @Autowired AutonomousRequirementService autonomous;

@@ -35,14 +35,14 @@ final class JenkinsClient {
     private final String key;
 
     JenkinsClient(AuthorityRepository json,
-            @Value("${aidev.jenkins.url:}") String url,
-            @Value("${aidev.jenkins.username:}") String username,
-            @Value("${aidev.jenkins.api-token:}") String token,
-            @Value("${aidev.jenkins.test-folder:}") String testFolder,
-            @Value("${aidev.jenkins.repository:}") String repository,
-            @Value("${aidev.jenkins.branch:main}") String branch,
-            @Value("${aidev.jenkins.script-path:Jenkinsfile}") String scriptPath,
-            @Value("${aidev.jenkins.git-credential-id:}") String gitCredentialId) {
+            @Value("${aiwde.jenkins.url:}") String url,
+            @Value("${aiwde.jenkins.username:}") String username,
+            @Value("${aiwde.jenkins.api-token:}") String token,
+            @Value("${aiwde.jenkins.test-folder:}") String testFolder,
+            @Value("${aiwde.jenkins.repository:}") String repository,
+            @Value("${aiwde.jenkins.branch:main}") String branch,
+            @Value("${aiwde.jenkins.script-path:Jenkinsfile}") String scriptPath,
+            @Value("${aiwde.jenkins.git-credential-id:}") String gitCredentialId) {
         this.json = json;
         this.repository = repository;
         this.branch = branch;

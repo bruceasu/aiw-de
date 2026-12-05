@@ -24,7 +24,7 @@ def run():
             os.environ.setdefault("AIW_CODEX_GUARD_MODE", "host-actions")
             if os.environ.get("AIW_WORKER_LOOP_CONTROL", "false").lower() == "true":
                 os.environ.setdefault("AIW_HOST_ACTION_PROTOCOL", "v2")
-        import process_worker
+        import aiw_worker.worker.process_worker as process_worker
         original = process_worker.ControlPlaneClient
 
         class ManagedClient(original):

@@ -40,6 +40,6 @@ Worker 的等待、模型表现和产物质量需要用固定输入逐项对照�
 ## Sources
 
 - [改进清单](../../../AGENT-IMPROVEMENT-BACKLOG.md)
-- [Worker 质量对照](../../../WORKER-QUALITY.md)
+- [Worker 质量对照](../../../../workers/docs/WORKER-QUALITY.md)
 
 **Completed:** 2026-11-21

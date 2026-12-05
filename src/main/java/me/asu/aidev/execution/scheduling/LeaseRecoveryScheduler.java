@@ -7,19 +7,19 @@ import org.springframework.stereotype.Component;
 
 /** Periodically requeues tasks whose external/in-process worker lease has expired. */
 @Component
-@ConditionalOnProperty(name = "aidev.lease-recovery.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "aiwde.lease-recovery.enabled", havingValue = "true", matchIfMissing = true)
 public class LeaseRecoveryScheduler {
     private final TaskExecutionService executions;
     private final int batchSize;
 
     public LeaseRecoveryScheduler(
             TaskExecutionService executions,
-            @org.springframework.beans.factory.annotation.Value("${aidev.lease-recovery.batch-size:100}") int batchSize) {
+            @org.springframework.beans.factory.annotation.Value("${aiwde.lease-recovery.batch-size:100}") int batchSize) {
         this.executions = executions;
         this.batchSize = Math.max(1, batchSize);
     }
 
-    @Scheduled(fixedDelayString = "${aidev.lease-recovery.interval-ms:5000}")
+    @Scheduled(fixedDelayString = "${aiwde.lease-recovery.interval-ms:5000}")
     public void recover() {
         executions.recoverExpiredLeases(batchSize);
     }

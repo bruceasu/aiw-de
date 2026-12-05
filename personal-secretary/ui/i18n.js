@@ -217,7 +217,7 @@
     "No completion report was recorded for this attempt.": "这次执行没有记录完成报告。",
     "Where to find diagnostics": "在哪里查看诊断",
     "Run these commands in the TypeScript Worker directory on the machine running the Worker. Replace <role> with requirements, coder or stage-reviewer as appropriate.": "在运行 Worker 的机器上，进入 TypeScript Worker 目录执行以下命令。将 <role> 替换为对应的 requirements、coder 或 stage-reviewer 等角色。",
-    "Attempt evidence is stored outside the working directory, under AIW_WORKER_EVIDENCE_ROOT or the default .aidev-attempt-evidence directory. Match owner.json by Attempt ID. Historical records may not include command output.": "执行证据存放在工作目录之外，位于 AIW_WORKER_EVIDENCE_ROOT 指定位置或默认的 .aidev-attempt-evidence 目录。使用执行 ID 匹配 owner.json；历史记录可能没有保存命令输出。",
+    "Attempt evidence is stored outside the working directory, under AIW_WORKER_EVIDENCE_ROOT or the default .aiw-attempt-evidence directory. Match owner.json by Attempt ID. Historical records may not include command output.": "执行证据存放在工作目录之外，位于 AIW_WORKER_EVIDENCE_ROOT 指定位置或默认的 .aiw-attempt-evidence 目录。使用执行 ID 匹配 owner.json；历史记录可能没有保存命令输出。",
     'Confirm action': '确认操作', 'Confirm': '确认',
     'Stop this plan early? Completed results remain; unfinished work will be stopped or cancelled.': '确定提前停止计划吗？已完成的结果会保留；未完成的工作将停止或取消。',
     'Complete by human decision? Unfinished Worker tasks will be stopped or cancelled.': '确定由管理员标记完成吗？未完成的 Worker 任务将停止或取消。',

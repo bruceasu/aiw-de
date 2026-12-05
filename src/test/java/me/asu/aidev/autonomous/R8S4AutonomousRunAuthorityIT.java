@@ -56,8 +56,8 @@ class R8S4AutonomousRunAuthorityIT {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> "jdbc:sqlite:" + DB.toAbsolutePath());
-        registry.add("aidev.approval.policy.mode", () -> "REQUIRED");
-        registry.add("aidev.approval.policy.channel", () -> "API");
+        registry.add("aiwde.approval.policy.mode", () -> "REQUIRED");
+        registry.add("aiwde.approval.policy.channel", () -> "API");
     }
 
     @LocalServerPort int port;

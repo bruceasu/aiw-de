@@ -27,7 +27,7 @@ import org.springframework.stereotype.Component;
  * Telegram expresses a human decision; ApprovalService remains the authority.
  */
 @Component
-@ConditionalOnProperty(name = "aidev.approval.telegram.enabled", havingValue = "true")
+@ConditionalOnProperty(name = "aiwde.approval.telegram.enabled", havingValue = "true")
 public class TelegramApprovalAdapter implements ApprovalNotificationPort, SmartLifecycle {
     @org.springframework.beans.factory.annotation.Autowired
     private ObjectProvider<QuestionTelegramTransport> questionTransport;
@@ -51,12 +51,12 @@ public class TelegramApprovalAdapter implements ApprovalNotificationPort, SmartL
 
     public TelegramApprovalAdapter(
             ObjectProvider<ApprovalService> approvalService,
-            @Value("${aidev.approval.telegram.token:}") String token,
-            @Value("${aidev.approval.telegram.api-base:https://api.telegram.org}") String apiBase,
-            @Value("${aidev.approval.telegram.default-chat-id:}") String defaultChatId,
-            @Value("${aidev.approval.telegram.allowed-user-ids:}") String allowedUserIds,
-            @Value("${aidev.approval.telegram.poll-timeout-seconds:30}") int pollTimeoutSeconds,
-            @Value("${aidev.approval.telegram.backoff-ms:1000}") long backoffMillis) {
+            @Value("${aiwde.approval.telegram.token:}") String token,
+            @Value("${aiwde.approval.telegram.api-base:https://api.telegram.org}") String apiBase,
+            @Value("${aiwde.approval.telegram.default-chat-id:}") String defaultChatId,
+            @Value("${aiwde.approval.telegram.allowed-user-ids:}") String allowedUserIds,
+            @Value("${aiwde.approval.telegram.poll-timeout-seconds:30}") int pollTimeoutSeconds,
+            @Value("${aiwde.approval.telegram.backoff-ms:1000}") long backoffMillis) {
         if (token == null || token.isBlank()) {
             throw new IllegalArgumentException("Telegram approval is enabled but AIW_TELEGRAM_BOT_TOKEN is empty");
         }

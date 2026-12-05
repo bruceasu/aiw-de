@@ -1,4 +1,4 @@
-> FD-074：Plan location 与共享交接采用[新契约](../PLAN-LOCATIONS-AND-HANDOFFS.md)。新 Plan 不要求注册 Workspace、固定 Git 基线或上传修改文件。
+> FD-074：Plan location 与共享交接采用[新契约](../../workers/docs/PLAN-LOCATIONS-AND-HANDOFFS.md)。新 Plan 不要求注册 Workspace、固定 Git 基线或上传修改文件。
 
 日常工作流派发下一节点时，先保留原目标、节点指令和人工输入。在剩余预算内优先附上直接前序任务的编号和正式结果摘要，再附近期记录。完整报告和产物仍通过固定生产者尝试的交付引用读取。工作流仅在任务创建成功后计入该次派发。
 
@@ -38,13 +38,13 @@ New Plan 的 `Workspace reference` 从已启用的 Workspace 目标中选择，�
 
 确认后的计划可由操作员填写原因，从当前步骤跳到更靠后的步骤，或提前停止。跳转会取消尚未完成的旧任务并记录被跳过的步骤；目标步骤只引用已有且通过独立评审的产出，缺失的产出不会被伪造成通过。提前停止使计划进入 `STOPPED`，已完成的任务与产出保留。若当前任务已被 Worker 领取，操作先进入 `PENDING_STOP`，请求 Worker 停止；只有收到对应租约的停止确认后才应用。Worker 在确认前自然完成或失败时，该请求记为 `CONFLICT`，正常完成流程继续；租约到期后可由操作员把滞留的请求记为冲突，再重新决策。详情展示每次决定及状态。不能跳回较早步骤，也不能修改最终评审已通过的计划。
 
-TypeScript 全角色启动器会额外启动一个 `stage-reviewer`。角色能力自动注册；只有实际具备技术工具链的角色才需声明相应技能。例如使用 `AIW_WORKER_CAPABILITIES_CODER=node,typescript` 为编码角色添加技术能力，需求分析角色无需声明它们。`AIW_WORKER_CAPABILITIES_<ROLE>` 中的角色名使用大写及下划线，例如 `STAGE_REVIEWER`；未设置的角色不继承共享的 `AIW_WORKER_CAPABILITIES`。Go 和 Python Worker 也提供 `workflow-review` profile。统一能力名称、分配与限制见 [Worker 能力与分配](WORKER-CAPABILITIES.md)。
+TypeScript 全角色启动器会额外启动一个 `stage-reviewer`。角色能力自动注册；只有实际具备技术工具链的角色才需声明相应技能。例如使用 `AIW_WORKER_CAPABILITIES_CODER=node,typescript` 为编码角色添加技术能力，需求分析角色无需声明它们。`AIW_WORKER_CAPABILITIES_<ROLE>` 中的角色名使用大写及下划线，例如 `STAGE_REVIEWER`；未设置的角色不继承共享的 `AIW_WORKER_CAPABILITIES`。Go 和 Python Worker 也提供 `workflow-review` profile。统一能力名称、分配与限制见 [Worker 能力与分配](../../workers/docs/current-zh/WORKER-CAPABILITIES.md)。
 
 ### AI 推荐边界
 
 管理员从 **System → Configure AI recommendation**（`/ui/system/recommendations`）调整系统级推荐设置。设置在服务端持久化，保存后无需重启，并记录操作者、时间和前后值；普通用户不能修改。无历史设置时默认启用。旧环境变量 `AIW_FLEXIBLE_WORKFLOW_RECOMMENDATIONS_ENABLED` 已退出控制，也不作为迁移输入；升级后请检查系统设置。
 
-planner 选择现有 `aidev.ai` 的 EXTERNAL_WORK policy 中的 AI Profile（包含 Runtime、模型和强度）。model/effort 可空；填写后作为精确筛选条件，与所选 Profile 不符或无可用组合时明确拒绝，不自动回退。全部留空时由 Worker 在批准的 Profile 中选择；没有 policy 时使用 Worker 本地默认值。凭据仍在 Worker，设置页不保存凭据。每次请求冻结完整 Profile 候选内容及版本，配置编辑或重启不会重新解释已排队请求。
+planner 选择现有 `aiwde.ai` 的 EXTERNAL_WORK policy 中的 AI Profile（包含 Runtime、模型和强度）。model/effort 可空；填写后作为精确筛选条件，与所选 Profile 不符或无可用组合时明确拒绝，不自动回退。全部留空时由 Worker 在批准的 Profile 中选择；没有 policy 时使用 Worker 本地默认值。凭据仍在 Worker，设置页不保存凭据。每次请求冻结完整 Profile 候选内容及版本，配置编辑或重启不会重新解释已排队请求。
 
 推荐只接受现有 Worker 的共同支持组合：provider 为 openai；codex-app-server 要求 fast=false，openai-api/openai-agents 还要求支持的 effort。显式选择不兼容组合会说明原因，不会切换到其他 Profile。此限制不改变普通业务任务的 Profile 策略。
 
@@ -91,7 +91,7 @@ Plan 详情每 5 秒读取一次最新快照，显示最近成功更新时间；
 经理诊断使用最近三次尝试的故障码和运行事件摘要。诊断给出恢复建议，由用户决定如何处置原任务。管理操作通过 Plane 调度与任务控制接口。用户通过已登录会话操作，秘书通过既有代理授权代办；员工报告和模型输出用作诊断证据。
 
 任务详情页对长时间 CLAIMED/RUNNING 的执行显示黄色耗时提醒，默认15分钟；耗时提醒不会停止 Worker。
-Control Plane 可通过 `aidev.worker.attempt-warning-ms` 调整页面阈值；默认读取
+Control Plane 可通过 `aiwde.worker.attempt-warning-ms` 调整页面阈值；默认读取
 `AIW_WORKER_ATTEMPT_TIMEOUT_MS`、`AIW_AGENT_TASK_TIMEOUT_MS`，再回落到900000ms。
 远端 Worker 使用不同阈值时需要同步配置；页面按执行开始（尚未开始时按领取时间）计算，
 不是对模型进度或 Worker 健康状态的判断。Worker 本地也记录提醒日志及执行证据。
@@ -113,7 +113,7 @@ TypeScript Codex Worker 后续会在日志和 `sdk-tool-failed` 证据中记录�
    TypeScript Worker 管理器用 `node scripts/manage-workers.mjs logs requirements`
    获取需求分析日志路径；其他角色替换 `requirements`。执行证据由
    `AIW_WORKER_EVIDENCE_ROOT` 配置，默认在 Worker 仓库根目录或备用工作目录的父目录
-   下的 `.aidev-attempt-evidence` 中，可用 `owner.json` 的 `attemptId` 匹配。
+   下的 `.aiw-attempt-evidence` 中，可用 `owner.json` 的 `attemptId` 匹配。
 2. 修复失败命令、工具、权限或运行时配置。单纯启动或重启 Worker 不会让这个失败任务重试。
 3. 确认执行角色和独立 `workflow-review` Worker 都已注册且能力匹配；
    核心模板还需 requirements、architect、planner、coder、stage-reviewer。
@@ -254,11 +254,11 @@ Do not change acceptance criteria, install a toolchain or download dependencies 
 ## Step 模型与推理强度
 
 每个 Step 可选填 `model` 和 `effort`。留空的字段由 Worker 自行决定；无效或不可用的配置回退到 Worker 自己的配置。
-执行、返工及独立评审使用同一 Step 偏好。已有 `aidev.ai` 模型策略仍限制可选范围，不能通过 Step 扩权。
+执行、返工及独立评审使用同一 Step 偏好。已有 `aiwde.ai` 模型策略仍限制可选范围，不能通过 Step 扩权。
 模型参数被明确拒绝且工具尚未执行时，最多用 Worker 配置再尝试一次，并记录本地证据；不因普通代码失败重跑任务。
 旧 Plan 的 JSON 无需补字段，本次不增加迁移。新字段需要更新 Control Plane 和 Worker 后生效。
 
-配置优先级、回退边界及独立环境变量文件见 [Worker 环境变量](../../workers/ENVIRONMENT.md)。
+配置优先级、回退边界及独立环境变量文件见 [Worker 环境变量](../../workers/docs/ENVIRONMENT.md)。
 
 ### 完成事件分发
 

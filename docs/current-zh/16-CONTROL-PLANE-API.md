@@ -17,7 +17,7 @@
 | --- | --- |
 | `/api/r1/worker-protocol/v1/**` 中的注册、心跳、领取、启动、结果上报和输出操作 | `AIW_WORKER_TOKEN` 非空时需 `Authorization: Bearer <token>`。已登记的代理 ID 另需 `X-AIW-Delegate-Key`，Worker/lease 校验保留；这些机器操作不要求浏览器 session。 |
 | `/api/r1/worker-protocol/v1/workers/{workerId}` 下的 Drain/Offline | 原 Worker bearer 和专用身份校验仍适用；它们属于管理写入，首次代理启用后另受下述持久人工认证要求保护。 |
-| External Workflow `/api/r1/workflows/**` | 仅 `aidev.external-workflow.enabled=true` 时注册。使用 `X-Workflow-Token`；intake request 使用单独的 request token，其余使用 submission token；写入同时适用下述通用管理写入规则。 |
+| External Workflow `/api/r1/workflows/**` | 仅 `aiwde.external-workflow.enabled=true` 时注册。使用 `X-Workflow-Token`；intake request 使用单独的 request token，其余使用 submission token；写入同时适用下述通用管理写入规则。 |
 | Agent API：`/api/r1/authority/**` | 人类路由要求已认证 session、CSRF 和当前动作角色；Agent 机器路由要求专属 Agent 凭据、声明的进程 boot、所有者/目标范围。LOCAL 通过本机 loopback 自动登记；REMOTE 使用 Agent 邀请并要求 HTTPS/mTLS。 |
 | 控制台 JSON/文件 API：`/api/r1/goals`、`/api/r1/secretary`、`/api/r1/delegation`、`/api/r1/task-outputs`、`/api/r1/workflow-plans`、`/api/r1/plan-editor` 及其子路径 | 保留控制台 session 边界及认证关闭时原共享本地模式。启用登录时需已认证 session cookie；非 GET/HEAD 请求需 `_csrf`，并校验当前动作角色和所有者。首次代理启用要求已配置人工登录，启用后不能通过停用代理或重启取消此持久认证要求。 |
 | 其余 `/api/r1/` 管理写入，包括 Fleet、审批、工程及知识操作 | 首次代理启用前保留原本地信任策略；首次启用后持久要求人工 session 与 CSRF（`X-CSRF-Token` 或 `_csrf`）：审批决定需 Approver，删除需 Admin，其余写入需 Operator。该写入规则不额外改变普通旧 GET 的读取认证策略。 |
@@ -127,7 +127,7 @@ Content-Type: application/json
 
 ## External Workflow API
 
-基础路径：`/api/r1/workflows/{workflowId}`。接口仅在 `aidev.external-workflow.enabled=true` 时启用。`workflowId` 格式为小写字母开头、包含小写字母/数字/连字符，并以 `@v<数字>` 结尾（例如 `code-review@v1`）。
+基础路径：`/api/r1/workflows/{workflowId}`。接口仅在 `aiwde.external-workflow.enabled=true` 时启用。`workflowId` 格式为小写字母开头、包含小写字母/数字/连字符，并以 `@v<数字>` 结尾（例如 `code-review@v1`）。
 
 | 方法与路径 | 功能 | 参数/请求体 | 成功返回 |
 | --- | --- | --- | --- |

@@ -23,7 +23,7 @@ This directory retains the R9 reference collection. Stage records are under `doc
 | Product / engineering lead | [Executive overview](01-EXECUTIVE-OVERVIEW.md) |
 | Architect | [System architecture](02-SYSTEM-ARCHITECTURE.md) |
 | Engineer | [Autonomous engineering lifecycle](03-AUTONOMOUS-ENGINEERING-LIFECYCLE.md) |
-| Worker developer | [Worker Protocol and reference workers](04-WORKER-PROTOCOL-AND-WORKERS.md) |
+| Worker developer | [Worker Protocol and reference workers](../../workers/docs/current/04-WORKER-PROTOCOL-AND-WORKERS.md) |
 | User / operator | [API and user manual](05-API-USER-MANUAL.md) |
 | Web Console user / operator | [Web Console](15-WEB-CONSOLE.md) |
 | Operations | [Operations guide](06-OPERATIONS-GUIDE.md) |
@@ -38,7 +38,7 @@ This directory retains the R9 reference collection. Stage records are under `doc
 
 ## What is authoritative
 
-The Java Control Plane and database are authoritative for lifecycle, ownership, scheduling, gates and approvals. Workers do not directly mutate that database. Git revisions identify results in the corresponding engineering paths; not every Plan requires Git. See [Plan locations and handoffs](../PLAN-LOCATIONS-AND-HANDOFFS.md). Human approval remains separate.
+The Java Control Plane and database are authoritative for lifecycle, ownership, scheduling, gates and approvals. Workers do not directly mutate that database. Git revisions identify results in the corresponding engineering paths; not every Plan requires Git. See [Plan locations and handoffs](../../workers/docs/PLAN-LOCATIONS-AND-HANDOFFS.md). Human approval remains separate.
 
 ## Historical documentation
 

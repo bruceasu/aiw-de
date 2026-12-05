@@ -129,7 +129,7 @@ AG 边界：配置优先复用（2.1）；声明式内容不能增加工具（2.
 
 具体实现：`execution/config` 拥有封闭声明合同、默认目录、不可变内容、准备事务和能力快照；`GuardClaimPolicy`、TaskClaim/TaskExecution、Worker 协议及 Python 实际消费。PreparedConfigRef 中 Skills 与知识均为 `{ref,version,digest}`，digest 对应 contentJson 原始 UTF-8；配置不会因集合序列化顺序或重新启动被静默改写。内部准备端口只供平台拥有者在其正式控制事务消费，没有新增机器写政策入口。
 
-首期目录从 11 份已有 Python Profile 和 9 个 Skill 包静态派生。Factory 优先精确复用，再组合已有 Skill；补充方法说明时生成可审阅的声明对象，不在准备事务调用模型或执行生成代码。当前控制台 `/ui/configurations` 支持登记明确选定的版本、提议/保存候选、准备及显式恢复。知识仍归知识管理，分类预留不广告新 Worker；常驻和回收继续延期。详见 [专业配置说明](../../../EXECUTION-CONFIGURATION.md)。
+首期目录从 11 份已有 Python Profile 和 9 个 Skill 包静态派生。Factory 优先精确复用，再组合已有 Skill；补充方法说明时生成可审阅的声明对象，不在准备事务调用模型或执行生成代码。当前控制台 `/ui/configurations` 支持登记明确选定的版本、提议/保存候选、准备及显式恢复。知识仍归知识管理，分类预留不广告新 Worker；常驻和回收继续延期。详见 [专业配置说明](../../../../workers/docs/EXECUTION-CONFIGURATION.md)。
 
 工作区 `.wt/FD-027`，分支 `feature/FD-027`，记录父分支 `develop`，比较基线 `0284988`。首轮 Worker 交接时（历史），FD-029 已实际交付并归档，本 FD 当时尚无独立实现审查结论，累计结果 0，上限 3；当前结果见下方第 2 轮独立复查。4.2 的 Worker 完成是准备文档及真实证据，不替代独立审查、合并及归档。
 

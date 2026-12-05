@@ -9,12 +9,12 @@ from unittest.mock import Mock
 import urllib.error
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "personal-secretary"))
-from authorization_requests import AuthorizationRequired
-from personal_plans import PersonalPlans
-from platform_client import PlatformClient, PlatformError
-from professional_tasks import ProfessionalTasks
-from store import SQLiteStore
-from daily_assistant import DailyAssistant
+from secretary.platform.authorization import AuthorizationRequired
+from secretary.work.plans import PersonalPlans
+from secretary.platform.client import PlatformClient, PlatformError
+from secretary.work.tasks import ProfessionalTasks
+from secretary.storage.sqlite import SQLiteStore
+from secretary.assistant.daily import DailyAssistant
 
 
 class PlanBindingTest(unittest.TestCase):

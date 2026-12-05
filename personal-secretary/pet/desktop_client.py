@@ -14,7 +14,7 @@ import uuid
 import urllib.error
 import urllib.parse
 import urllib.request
-from private_config import read_private
+from secretary.storage.private import read_private
 
 
 class PersonalError(Exception):

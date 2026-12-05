@@ -23,7 +23,7 @@ public class AiProfileCatalog {
     private final Map<TaskType, List<String>> policies;
 
     public AiProfileCatalog(Environment environment) {
-        Config config = Binder.get(environment).bind("aidev.ai", Bindable.of(Config.class))
+        Config config = Binder.get(environment).bind("aiwde.ai", Bindable.of(Config.class))
                 .orElse(new Config(null, Map.of(), List.of()));
         this.version = config.version() == null ? "" : config.version().strip();
         this.profiles = Map.copyOf(config.profiles() == null ? Map.of() : config.profiles());
@@ -44,7 +44,7 @@ public class AiProfileCatalog {
             if (configured.putIfAbsent(type, path) != null) throw new IllegalArgumentException("duplicate AI policy: " + type);
         }
         if (!configured.isEmpty() && !version.matches("[A-Za-z0-9._-]{1,64}")) {
-            throw new IllegalArgumentException("aidev.ai.version is required when AI policies are configured");
+            throw new IllegalArgumentException("aiwde.ai.version is required when AI policies are configured");
         }
         this.policies = Map.copyOf(configured);
     }

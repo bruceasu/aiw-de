@@ -28,7 +28,7 @@ public class ModelPriceRepairMaterials {
                           String collectorVersion, String failureFingerprint, List<File> files) {}
 
     public ModelPriceRepairMaterials(AuthorityRepository repo, AuthorityBoundary boundary,
-            @Value("${aidev.model-pricing.collector-root:workers/price-collectors}") String root) {
+            @Value("${aiwde.model-pricing.collector-root:plugins/price-collectors}") String root) {
         this.repo = repo; this.boundary = boundary; this.root = Path.of(root).toAbsolutePath().normalize();
     }
 

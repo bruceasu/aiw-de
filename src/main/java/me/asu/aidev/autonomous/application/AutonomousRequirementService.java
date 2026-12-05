@@ -17,12 +17,12 @@ public class AutonomousRequirementService {
     private final int defaultMaxParallelism;
 
     public AutonomousRequirementService(WorkTaskService tasks, AutonomousRunService runs, GitRevisionResolver revisions,
-                                        @Value("${aidev.autonomous.default-max-parallelism:0}") int defaultMaxParallelism) {
+                                        @Value("${aiwde.autonomous.default-max-parallelism:0}") int defaultMaxParallelism) {
         this.tasks = tasks;
         this.runs = runs;
         this.revisions = revisions;
         if (defaultMaxParallelism < 0 || defaultMaxParallelism > 1024) {
-            throw new IllegalArgumentException("aidev.autonomous.default-max-parallelism must be between 0 and 1024");
+            throw new IllegalArgumentException("aiwde.autonomous.default-max-parallelism must be between 0 and 1024");
         }
         this.defaultMaxParallelism = defaultMaxParallelism;
     }

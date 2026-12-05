@@ -9,10 +9,10 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "personal-secretary"))
 import test_fd084_core as core
-from professional_tasks import ProfessionalTasks
-from platform_client import PlatformError, PlatformClient
-from secretary_images import validated, with_images, delegation_selection
-from runtime import Runtime
+from secretary.work.tasks import ProfessionalTasks
+from secretary.platform.client import PlatformError, PlatformClient
+from secretary.images import validated, with_images, delegation_selection
+from secretary.runtime import Runtime
 
 
 class DelegationCase(unittest.TestCase):

@@ -25,8 +25,8 @@ AIW 的现有 Python Worker + OpenAI Agents SDK 是共用执行主体；在不�
 | 已存在的模块 / 代码路径 | 确认用途或约束 |
 |---|---|
 | `docs/COMPOSABLE-ROLES.md` | 已支持组合角色、共享技能、角色内步骤；**角色不等于新的 Worker 类型/进程** |
-| `docs/WORKER-OPTIONAL-SKILLS.md` | 已支持向现有 Worker 添加额外 Skill，不新增主角色 |
-| `docs/EXECUTION-CONFIGURATION.md` | Candidate、Skills、Knowledge、Tool Requirements 在任务准备时固定版本和摘要 |
+| `workers/docs/WORKER-OPTIONAL-SKILLS.md` | 已支持向现有 Worker 添加额外 Skill，不新增主角色 |
+| `workers/docs/EXECUTION-CONFIGURATION.md` | Candidate、Skills、Knowledge、Tool Requirements 在任务准备时固定版本和摘要 |
 | `src/main/resources/static/ui/roles.js` | 组合角色已有 Skills/Tools 编辑入口，包括 `COMMAND` 勾选 |
 | `src/main/resources/static/ui/workflows.js`、`workflow-editor.js` | 工作流步骤具有 `requiredSkills`；与配置页 `additionalSkills` 可能是**不同含义** |
 | `src/main/java/me/asu/aidev/execution/config/ExecutionConfigurations.java` | 基础方法与 additionalSkills 组合为 Candidate |

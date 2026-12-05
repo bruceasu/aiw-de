@@ -16,6 +16,7 @@ replay_pid*.log
 *.zip
 /patches/
 .aidev-attempt-evidence/
+.aiw-attempt-evidence/
 __pycache__/
 .env
 .agents/

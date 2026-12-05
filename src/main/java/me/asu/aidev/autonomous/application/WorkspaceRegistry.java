@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 
 /** Local single-machine Workspace definitions, grouped by Workspace and repository ref. */
 @Component
-@ConfigurationProperties(prefix = "aidev")
+@ConfigurationProperties(prefix = "aiwde")
 public class WorkspaceRegistry {
     private Map<String, Workspace> workspaces = new LinkedHashMap<>();
     private ManagedWorkspaceService managed;

@@ -26,7 +26,7 @@ public class FleetAdmissionBudgetService {
     public FleetAdmissionBudgetService(
             FleetAdmissionBudgetRepository repository,
             FleetAdmissionBudgetEventRepository events,
-            @Value("${aidev.fleet.max-parallelism:0}") int configuredMaxParallelism) {
+            @Value("${aiwde.fleet.max-parallelism:0}") int configuredMaxParallelism) {
         this(repository, events, configuredMaxParallelism, Clock.systemUTC());
     }
 

@@ -19,11 +19,11 @@ public class PlanLocations {
     private final WorkflowPlanRepository plans;
     private final Path temporaryRoot;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.authority.AuthorityBoundary authority;
-    @Value("${aidev.plans.execution-store-id:}")
+    @Value("${aiwde.plans.execution-store-id:}")
     private String executionStoreId="";
 
     public PlanLocations(JdbcTemplate jdbc, WorkflowPlanRepository plans,
-            @Value("${aidev.plans.temporary-root:data/plan-locations}") String root) {
+            @Value("${aiwde.plans.temporary-root:data/plan-locations}") String root) {
         this.jdbc=jdbc; this.plans=plans; this.temporaryRoot=Path.of(root).toAbsolutePath().normalize();
     }
     public String executionStoreId() {

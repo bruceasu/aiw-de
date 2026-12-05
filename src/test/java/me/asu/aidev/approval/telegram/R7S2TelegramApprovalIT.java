@@ -82,13 +82,13 @@ class R7S2TelegramApprovalIT {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> "jdbc:sqlite:" + DB.toAbsolutePath());
-        registry.add("aidev.approval.telegram.enabled", () -> "true");
-        registry.add("aidev.approval.telegram.token", () -> "TEST-TOKEN");
-        registry.add("aidev.approval.telegram.api-base", () -> "http://127.0.0.1:" + telegramPort);
-        registry.add("aidev.approval.telegram.default-chat-id", () -> "123");
-        registry.add("aidev.approval.telegram.allowed-user-ids", () -> "42");
-        registry.add("aidev.approval.telegram.poll-timeout-seconds", () -> "1");
-        registry.add("aidev.approval.telegram.backoff-ms", () -> "50");
+        registry.add("aiwde.approval.telegram.enabled", () -> "true");
+        registry.add("aiwde.approval.telegram.token", () -> "TEST-TOKEN");
+        registry.add("aiwde.approval.telegram.api-base", () -> "http://127.0.0.1:" + telegramPort);
+        registry.add("aiwde.approval.telegram.default-chat-id", () -> "123");
+        registry.add("aiwde.approval.telegram.allowed-user-ids", () -> "42");
+        registry.add("aiwde.approval.telegram.poll-timeout-seconds", () -> "1");
+        registry.add("aiwde.approval.telegram.backoff-ms", () -> "50");
     }
 
     @LocalServerPort int port;

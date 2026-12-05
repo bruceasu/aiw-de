@@ -31,10 +31,10 @@ public class SharedToolAccess {
     private final SharedToolCatalog catalog;
     private final Set<String> endpoints;
     private final TransactionTemplate transaction;
-    @Value("${aidev.shared-tools.mcp-endpoints:}") private String mcpEndpoints="";
+    @Value("${aiwde.shared-tools.mcp-endpoints:}") private String mcpEndpoints="";
 
     public SharedToolAccess(AuthorityRepository db,AuthorityBoundary boundary,ExecutionGuard guard,SharedToolCatalog catalog,
-            PlatformTransactionManager transactions,@Value("${aidev.shared-tools.http-endpoints:}") String endpoints) {
+            PlatformTransactionManager transactions,@Value("${aiwde.shared-tools.http-endpoints:}") String endpoints) {
         this.db=db;this.boundary=boundary;this.guard=guard;this.catalog=catalog;
         this.endpoints=new HashSet<>(Arrays.stream(endpoints.split(",")).map(String::strip).filter(s->!s.isEmpty()).toList());
         transaction=new TransactionTemplate(transactions);

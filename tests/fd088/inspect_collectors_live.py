@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 def main():
-    root = Path(__file__).resolve().parents[2] / "workers" / "price-collectors"
+    root = Path(__file__).resolve().parents[2] / "plugins" / "price-collectors"
     failed = False
     for provider in ("openai", "deepseek"):
         try:

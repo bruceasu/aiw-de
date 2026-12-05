@@ -3,7 +3,7 @@ import importlib.util
 from pathlib import Path
 import unittest
 
-MODULE = Path(__file__).resolve().parents[2] / "workers" / "price-collectors" / "deepseek.py"
+MODULE = Path(__file__).resolve().parents[2] / "plugins" / "price-collectors" / "deepseek.py"
 spec = importlib.util.spec_from_file_location("deepseek_price_collector", MODULE)
 deepseek = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(deepseek)

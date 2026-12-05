@@ -49,8 +49,8 @@ public class ModelPriceRepairActivation {
     public ModelPriceRepairActivation(AuthorityRepository repo, AuthorityBoundary boundary,
             ModelPriceCollectionState state, ModelPriceCollectorProcess collector,
             ModelPriceObservationPublisher publisher, PlatformTransactionManager transactionManager,
-            @Value("${aidev.model-pricing.collector-root:workers/price-collectors}") String root,
-            @Value("${aidev.model-pricing.enabled:true}") boolean enabled) {
+            @Value("${aiwde.model-pricing.collector-root:plugins/price-collectors}") String root,
+            @Value("${aiwde.model-pricing.enabled:true}") boolean enabled) {
         this.repo = repo; this.boundary = boundary; this.state = state; this.collector = collector;
         this.publisher = publisher; this.root = Path.of(root).toAbsolutePath().normalize();
         this.transactions = new TransactionTemplate(transactionManager);

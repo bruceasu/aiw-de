@@ -6,10 +6,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "workers/process-python"))
-import app_server_runtime as runtime
+import aiw_worker.models.app_server_runtime as runtime
 import json
-from skill_files import Reader
-from process_worker import _workspace_context, _validate_review_revision
+from aiw_worker.workspace.skill_files import Reader
+from aiw_worker.worker.process_worker import _workspace_context, _validate_review_revision
 
 
 class CodexCommandFailuresTest(unittest.TestCase):

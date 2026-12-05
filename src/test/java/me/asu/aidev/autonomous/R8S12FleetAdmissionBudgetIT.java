@@ -45,9 +45,9 @@ class R8S12FleetAdmissionBudgetIT {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> "jdbc:sqlite:" + DB.toAbsolutePath());
-        registry.add("aidev.approval.policy.mode", () -> "MANUAL");
-        registry.add("aidev.autonomous.default-max-parallelism", () -> "0");
-        registry.add("aidev.fleet.max-parallelism", () -> "2");
+        registry.add("aiwde.approval.policy.mode", () -> "MANUAL");
+        registry.add("aiwde.autonomous.default-max-parallelism", () -> "0");
+        registry.add("aiwde.fleet.max-parallelism", () -> "2");
     }
 
     @LocalServerPort int port;

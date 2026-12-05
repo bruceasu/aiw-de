@@ -21,7 +21,7 @@
 | 产品/技术负责人 | [执行摘要](01-EXECUTIVE-OVERVIEW.md) |
 | 架构师 | [系统架构](02-SYSTEM-ARCHITECTURE.md) |
 | 工程师 | [自主工程生命周期](03-AUTONOMOUS-ENGINEERING-LIFECYCLE.md) |
-| Worker 开发者 | [Worker Protocol 与参考 Worker](04-WORKER-PROTOCOL-AND-WORKERS.md) |
+| Worker 开发者 | [Worker Protocol 与参考 Worker](../../workers/docs/current-zh/04-WORKER-PROTOCOL-AND-WORKERS.md) |
 | 用户/操作员 | [API 与用户使用手册](05-API-USER-MANUAL.md) |
 | Web Console 用户/操作员 | [Web Console](15-WEB-CONSOLE.md) |
 | 运维 | [运维手册](06-OPERATIONS-GUIDE.md) |
@@ -36,5 +36,5 @@
 
 ## Authority 原则
 
-Java Control Plane 与数据库拥有生命周期、任务归属、调度、Engineering Gate 与 Approval 的权威状态。Worker 不直接修改 Control Plane 数据库。原手册的不可变 Git commit 交付描述适用于对应工程路径，不代表所有 Plan 必须使用 Git；当前交接见 [Plan 位置与交接](../PLAN-LOCATIONS-AND-HANDOFFS.md)。Human Approval 是独立 Authority。
+Java Control Plane 与数据库拥有生命周期、任务归属、调度、Engineering Gate 与 Approval 的权威状态。Worker 不直接修改 Control Plane 数据库。原手册的不可变 Git commit 交付描述适用于对应工程路径，不代表所有 Plan 必须使用 Git；当前交接见 [Plan 位置与交接](../../workers/docs/PLAN-LOCATIONS-AND-HANDOFFS.md)。Human Approval 是独立 Authority。
 

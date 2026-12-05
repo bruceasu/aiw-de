@@ -61,7 +61,7 @@ bash scripts/startup.sh
 - [Go 流程 Worker](workers/process-go/README.md)。
 - [Worker 总览](workers/README.md)：其他语言示例与协议入口。
 
-Agent 工厂优先复用在线员工，按需启动本机员工。默认模型、运行环境和外部员工接入方式见 [Agent Factory 与外部 Worker](docs/AGENT-FACTORY.md)。
+Agent 工厂优先复用在线员工，按需启动本机员工。默认模型、运行环境和外部员工接入方式见 [Agent Factory 与外部 Worker](workers/docs/AGENT-FACTORY.md)。
 
 Python 依赖与 Runtime 须事先准备好。私人秘书可通过 `personal-secretary/scripts/start.ps1` 或 `start.sh` 独立启动；连接本机 Plane 自动登记，远程连接须配对与确认。
 
@@ -104,7 +104,7 @@ AIW_WEB_CONSOLE_ROLE=ADMIN
 | 向团队介绍项目 | [3～5 分钟介绍](docs/current-zh/BOSS-INTRO-3-5-MIN.md) |
 | 浏览完整文档 | [中文文档](docs/current-zh/README.md) · [English documentation](docs/current/README.md) |
 | 理解系统结构 | [系统架构](docs/current-zh/02-SYSTEM-ARCHITECTURE.md) |
-| 接入 Worker | [Worker 协议与参考实现](docs/current-zh/04-WORKER-PROTOCOL-AND-WORKERS.md) |
+| 接入 Worker | [Worker 协议与参考实现](workers/docs/current-zh/04-WORKER-PROTOCOL-AND-WORKERS.md) |
 | 使用 API | [API 与用户手册](docs/current-zh/05-API-USER-MANUAL.md) |
 | 部署与运维 | [运维手册](docs/current-zh/06-OPERATIONS-GUIDE.md) · [配置参考](docs/current-zh/07-CONFIGURATION-REFERENCE.md) |
 | 使用容器环境 | [Java 25、Node.js 24 与 Codex 容器](docs/current-zh/DOCKER.md) |

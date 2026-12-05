@@ -48,9 +48,9 @@ class R7S3AutomaticApprovalPolicyIT {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> "jdbc:sqlite:" + DB.toAbsolutePath());
-        registry.add("aidev.approval.policy.mode", () -> "REQUIRED");
-        registry.add("aidev.approval.policy.requested-by", () -> "control-plane:r7-s3-policy");
-        registry.add("aidev.approval.policy.channel", () -> "API");
+        registry.add("aiwde.approval.policy.mode", () -> "REQUIRED");
+        registry.add("aiwde.approval.policy.requested-by", () -> "control-plane:r7-s3-policy");
+        registry.add("aiwde.approval.policy.channel", () -> "API");
     }
 
     @Autowired WorkTaskService taskService;

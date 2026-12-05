@@ -43,22 +43,22 @@ class AiProfileProtocolIT {
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> "jdbc:sqlite:" + DB.toAbsolutePath());
-        registry.add("aidev.ai.version", () -> "reviewed-v1");
-        registry.add("aidev.ai.profiles.fast.provider", () -> "openai");
-        registry.add("aidev.ai.profiles.fast.runtime", () -> "codex-sdk");
-        registry.add("aidev.ai.profiles.fast.model", () -> "gpt-6-luna");
-        registry.add("aidev.ai.profiles.fast.effort", () -> "medium");
-        registry.add("aidev.ai.profiles.fast.fast", () -> "false");
-        registry.add("aidev.ai.profiles.fast.level", () -> "1");
-        registry.add("aidev.ai.profiles.normal.provider", () -> "openai");
-        registry.add("aidev.ai.profiles.normal.runtime", () -> "codex-sdk");
-        registry.add("aidev.ai.profiles.normal.model", () -> "gpt-6-sol");
-        registry.add("aidev.ai.profiles.normal.effort", () -> "medium");
-        registry.add("aidev.ai.profiles.normal.fast", () -> "false");
-        registry.add("aidev.ai.profiles.normal.level", () -> "2");
-        registry.add("aidev.ai.policies[0].task-type", () -> "IMPLEMENTATION");
-        registry.add("aidev.ai.policies[0].profiles[0]", () -> "fast");
-        registry.add("aidev.ai.policies[0].profiles[1]", () -> "normal");
+        registry.add("aiwde.ai.version", () -> "reviewed-v1");
+        registry.add("aiwde.ai.profiles.fast.provider", () -> "openai");
+        registry.add("aiwde.ai.profiles.fast.runtime", () -> "codex-sdk");
+        registry.add("aiwde.ai.profiles.fast.model", () -> "gpt-6-luna");
+        registry.add("aiwde.ai.profiles.fast.effort", () -> "medium");
+        registry.add("aiwde.ai.profiles.fast.fast", () -> "false");
+        registry.add("aiwde.ai.profiles.fast.level", () -> "1");
+        registry.add("aiwde.ai.profiles.normal.provider", () -> "openai");
+        registry.add("aiwde.ai.profiles.normal.runtime", () -> "codex-sdk");
+        registry.add("aiwde.ai.profiles.normal.model", () -> "gpt-6-sol");
+        registry.add("aiwde.ai.profiles.normal.effort", () -> "medium");
+        registry.add("aiwde.ai.profiles.normal.fast", () -> "false");
+        registry.add("aiwde.ai.profiles.normal.level", () -> "2");
+        registry.add("aiwde.ai.policies[0].task-type", () -> "IMPLEMENTATION");
+        registry.add("aiwde.ai.policies[0].profiles[0]", () -> "fast");
+        registry.add("aiwde.ai.policies[0].profiles[1]", () -> "normal");
     }
 
     @LocalServerPort int port;

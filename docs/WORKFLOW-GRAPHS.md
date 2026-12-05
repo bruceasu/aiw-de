@@ -30,7 +30,7 @@ END 只关闭当前路径。正常范围出口需要全部必要选中成员成�
 
 editVersion 是编辑 head；每个 activation 固定 definitionVersion。未激活子树可以整体展开，但保持 parent/entry/join/loop、导入/出口及跨界依赖/base/谓词合同；激活和 patch 共用准入锁。旧回答/完成验证自身冻结来源，不因 head 变化失效。任何已激活（含 NOT_SELECTED）的子树不能原位改写；后续轮使用已绑定子版本。
 
-ASK 使用同一个正式问题 ID，回答消费、图转移及 APPLIED 同事务。执行中提问沿用同一个 continuation 实现，图槽原子指向 successor，真实 lineage 保留。重复回答返回原回执；暂停中事实保存但不消费。控制台、秘书最小投影、绑定 Telegram 私聊的身份/权限合同见 [正式问题](FORMAL-QUESTIONS.md)。两种控制台整图取消入口都同步图的 CANCELLING 状态。
+ASK 使用同一个正式问题 ID，回答消费、图转移及 APPLIED 同事务。执行中提问沿用同一个 continuation 实现，图槽原子指向 successor，真实 lineage 保留。重复回答返回原回执；暂停中事实保存但不消费。控制台、秘书最小投影、绑定 Telegram 私聊的身份/权限合同见 [正式问题](../workers/docs/FORMAL-QUESTIONS.md)。两种控制台整图取消入口都同步图的 CANCELLING 状态。
 
 `retry-preparation` 只显式重试原 BLOCKED 意图的当前 generation；扫描不自动重试。`retry` 只允许已知静止且失败未被消费的 FAILED_BLOCKED，原 Task/配置/iteration 不变，新 Attempt 正常计量，不计业务回跳。`replace` 只用于已知失败/确认取消、无已消费出口及无下游已使用该成功输入的槽，新的 execution/Task 保存 replacementFor；失败路径的历史选择不回写。已被激活子范围固定为 ancestor import 的来源不能替代。需要变更已经消费的历史须提交新计划，明确报冲突。
 

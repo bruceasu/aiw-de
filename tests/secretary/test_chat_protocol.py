@@ -6,14 +6,14 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "personal-secretary"))
-from secretary_sdk import chat_completion
-from assistant_settings import AssistantSettings
+from secretary.models.openai_sdk import chat_completion
+from secretary.assistant.settings import AssistantSettings
 
 
 class ChatProtocolTest(unittest.IsolatedAsyncioTestCase):
     def test_old_chat_entry_moves_to_sdk_without_silently_selecting_environment_credentials(self):
         value = {"provider": "chat", "endpoint": "https://custom.example/v1", "model": "future-model"}
-        with patch("assistant_settings.read_private", return_value=value), patch("assistant_settings.ModelConnections"), patch("assistant_settings.KnowledgeSettings"):
+        with patch("secretary.assistant.settings.read_private", return_value=value), patch("secretary.assistant.settings.ModelConnections"), patch("secretary.assistant.settings.KnowledgeSettings"):
             settings = AssistantSettings(Path("unused-settings-directory"))
         self.assertEqual("openai-agents", settings.value["provider"])
         self.assertEqual("chat-completions", settings.value["apiProtocol"])
