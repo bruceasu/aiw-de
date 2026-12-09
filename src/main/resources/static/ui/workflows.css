@@ -1,0 +1,97 @@
+.wf-content{min-width:0}.wf-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}.wf-actions h2{margin:0;flex:1}
+.wf-layout [hidden],.wf-actions[hidden],.wf-actions [hidden]{display:none!important}
+.wf-library h3{margin-top:24px}
+.wf-task-list-head{margin-top:0}
+.wf-history-filters{display:grid;grid-template-columns:minmax(240px,1fr) minmax(150px,.45fr) minmax(150px,.45fr);gap:12px;margin:16px 0}
+.wf-history-filters .field{min-width:0;margin:0}
+.wf-task-history-table table{width:100%;min-width:650px}
+.wf-task-history-table td,.wf-workflow-table td{vertical-align:top;overflow-wrap:anywhere}
+.wf-task-history-table td:first-child{width:34%;min-width:170px}
+.wf-workflow-table table{min-width:340px}
+.wf-workflow-table td:first-child{width:55%}
+.wf-task-history-table .wf-history-actions,.wf-workflow-table .wf-history-actions{margin:0}
+.wf-task-history-table time,.wf-workflow-table time{white-space:nowrap}
+.wf-task-id{display:block;margin-top:4px;color:var(--muted);font-size:12px}
+@media(max-width:720px){.wf-history-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.wf-history-filters .field:first-child{grid-column:1/-1}}
+.wf-history-actions,.wf-history-pagination{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:8px 0}
+.wf-history-pagination{justify-content:space-between;color:var(--muted)}
+.wf-graph{overflow:auto;margin:18px 0;max-height:560px;background:var(--bg);border:1px solid var(--line);border-radius:6px}
+.wf-graph svg{display:block;min-width:100%}.wf-graph rect{fill:var(--panel);stroke:var(--line);stroke-width:1.5}.wf-graph text{fill:var(--text);font-family:inherit;font-size:13px}
+.wf-builder,.wf-run-workbench{display:grid;gap:12px;align-items:start;margin:16px 0}
+.wf-builder{grid-template-columns:minmax(118px,.28fr) minmax(0,1.25fr) minmax(230px,.8fr)}
+.wf-run-workbench{grid-template-columns:minmax(0,1.35fr) minmax(220px,1fr)}
+.wf-builder-panel{min-width:0;padding:12px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.wf-builder-panel h3{margin:0 0 10px}
+.wf-builder-panel .wf-node-palette{display:grid;gap:6px}
+.wf-builder-panel .wf-node-palette button{text-align:left;white-space:normal}
+.wf-builder-panel .wf-node-editor{padding:0;border:0}
+.wf-canvas-panel .wf-graph,.wf-run-workbench .wf-graph{margin:0;max-height:70vh}
+.wf-builder-panel [data-wf-run-node],.wf-builder-panel [data-wf-nodes]{max-height:65vh;overflow:auto;padding:2px}
+.wf-graph g[role="button"]:focus-visible rect{stroke:var(--accent);stroke-width:3}
+.wf-graph .wf-failed rect{stroke:var(--bad);stroke-width:3}
+@media(max-width:1250px){.wf-builder{grid-template-columns:minmax(120px,.35fr) minmax(0,1fr)}.wf-builder>.wf-builder-panel:last-child{grid-column:1/-1}}
+@media(max-width:600px){.wf-builder,.wf-run-workbench{grid-template-columns:minmax(0,1fr)}.wf-builder-panel .wf-node-palette{display:flex}}
+.wf-graph path{stroke:var(--muted);stroke-width:1.5;fill:none}.wf-graph marker path{fill:var(--muted);stroke:none}.wf-graph .wf-current rect{stroke:var(--accent);stroke-width:3}.wf-graph .wf-visited rect{stroke:var(--ok);stroke-width:2}
+.wf-graph path.wf-taken{stroke:var(--ok);stroke-width:3}
+.wf-instructions{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;font:inherit}
+.wf-node-editor{padding:16px 0;border-bottom:1px solid var(--border,rgba(127,127,127,.2))}.wf-node-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}.wf-event{border-left:2px solid var(--border,#c4c9d3);padding:0 0 16px 14px;margin-left:6px}.wf-event pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:8px 0;max-height:320px;overflow:auto}.wf-event summary{cursor:pointer}.wf-content [hidden]{display:none!important}
+@media(max-width:900px){.wf-node-fields{grid-template-columns:1fr}}
+.wf-content .wf-editor-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:18px 0 10px;padding:14px 16px;border:1px solid var(--line);border-radius:6px;background:color-mix(in srgb,var(--panel) 78%,var(--nav))}
+.wf-editor-toolbar .help{margin:0;max-width:76ch}
+.wf-node-palette{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.wf-node-palette button{cursor:grab}
+.wf-skill-picker{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.wf-skill-option{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:5px;background:var(--panel);cursor:pointer}
+.wf-skill-option:has(input:checked){border-color:var(--accent);color:var(--accent)}
+.wf-skill-settings{margin:14px 0}
+.wf-skill-settings summary{cursor:pointer;font-weight:650}
+.wf-skill-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:8px;margin:8px 0}
+.wf-skill-choice{display:grid;align-content:start;gap:8px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:5px;background:var(--panel)}
+.wf-skill-choice:has(input:checked){border-color:var(--accent)}
+.wf-skill-choice label{display:flex;align-items:flex-start;gap:8px;cursor:pointer;overflow-wrap:anywhere}
+.wf-skill-choice input[type=checkbox]{flex:none;width:auto;margin:2px 0 0}
+.wf-skill-choice select{width:100%;min-width:0}
+.wf-graph svg{touch-action:none}
+.wf-graph .wf-selected rect{stroke:var(--accent);stroke-width:3}
+.wf-graph .wf-port{fill:var(--panel);stroke:var(--accent);stroke-width:2;cursor:crosshair}
+.wf-graph .wf-port:hover{fill:var(--accent)}
+.wf-node-dialog{width:min(760px,calc(100vw - 28px));max-height:min(86vh,900px);overflow:auto}
+.wf-node-dialog .workspace-confirm__body{max-height:calc(86vh - 140px);overflow:auto}
+.wf-content .command-json{min-height:120px;font:12px/1.55 var(--font-mono,Consolas,monospace)}
+@media(max-width:700px){.wf-content .wf-editor-toolbar{align-items:flex-start;flex-direction:column}.wf-node-dialog .workspace-confirm__body{max-height:calc(82vh - 140px)}}
+.wf-task-history-table thead th { position: sticky; top: 0; }
+
+.wf-task-layout{display:grid;gap:12px}
+.wf-task-layout[hidden],.wf-task-layout [hidden]{display:none!important}
+.wf-task-summary,.wf-task-section{min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.wf-task-summary{display:grid;gap:8px}
+.wf-task-status{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.wf-task-status>span{color:var(--muted);font-size:12px;font-weight:700}
+.wf-task-status .wf-run-heading{margin:0}
+.desktop-window-content .wf-task-layout [data-wf-run-title]{display:none}
+.wf-task-next{margin:0;font-weight:600;overflow-wrap:anywhere}
+.wf-task-attention p{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.wf-task-attention [data-wf-failure]{padding:8px 10px;border-left:3px solid var(--bad);color:var(--bad)}
+.wf-task-attention [data-wf-answer]{margin:10px 0;padding:12px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:4px}
+.wf-task-attention [data-wf-answer] h3{margin-top:0;overflow-wrap:anywhere}
+.wf-task-attention [data-wf-run-controls]{margin:6px 0 0}
+.wf-task-attention [data-wf-run-controls]:not(:has(button:not([hidden]))),.wf-task-layout p:empty,.wf-task-layout .form-actions:empty{display:none}
+.wf-task-section>summary{font-weight:700;overflow-wrap:anywhere}
+.wf-task-section[open]>summary{margin-bottom:12px}
+.wf-task-result{border-left:3px solid var(--accent)}
+.wf-task-result h3{margin:0 0 8px}
+.wf-task-result h4{margin:12px 0 6px}
+.wf-task-result ul{margin:0;padding-inline-start:20px}
+.wf-task-path{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px}
+.wf-task-path code{overflow-wrap:anywhere}
+.wf-task-result pre,.wf-task-facts dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.6}
+.wf-task-facts{display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:12px;margin:0}
+.wf-task-facts dt{color:var(--muted);font-weight:600}
+.wf-task-folds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.wf-task-folds>details[open]{grid-column:1/-1}
+.wf-task-folds p,.wf-task-folds a{overflow-wrap:anywhere}
+@media(max-width:600px){
+  .wf-task-folds,.wf-task-facts{grid-template-columns:minmax(0,1fr)}
+  .wf-task-facts{gap:5px}
+  .wf-task-facts dd+dt{margin-top:8px}
+}

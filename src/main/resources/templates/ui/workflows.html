@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" th:content="${csrfToken}">
+  <title th:text="${workflowTitle}">Workflows</title><link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css"><link rel="stylesheet" href="/ui/workflows.css?v=advanced-skills-1">
+  <script src="/ui/appearance.js"></script><script src="/ui/workflows.js?v=task-windows-1" defer></script>
+</head>
+<body th:attr="data-wf-mode=${workflowMode},data-wf-admin=${canAdmin},data-wf-task-page=${taskPage},data-wf-task-execution=${taskExecution}"><div class="app"><aside th:replace="~{ui/fragments :: nav(${workflowMode})}"></aside><main class="main">
+  <header th:replace="~{ui/fragments :: topbar(${workflowTitle},${workflowSubtitle})}"></header>
+  <div class="content"><p class="help" data-wf-status role="status" aria-live="polite"></p>
+  <p class="help" data-wf-member-status role="status"></p>
+  <div class="wf-actions" th:if="${workflowMode == 'tasks' and taskPage != 'list'}">
+    <a class="btn ghost" href="/ui/tasks" data-wf-back data-wf-label="Back to task list">Back to task list</a>
+  </div>
+  <div class="wf-actions" th:hidden="${workflowMode == 'tasks'}">
+    <a class="btn ghost" href="/ui/workflows" data-wf-workflow-back data-wf-label="Back to workflow list" hidden>Back to workflow list</a>
+    <button type="button" class="btn ghost" data-wf-refresh data-wf-label="Refresh">Refresh</button>
+  </div>
+  <div class="wf-layout">
+    <section class="card wf-library console-list" th:hidden="${workflowMode == 'tasks' and taskPage != 'list'}">
+      <div th:hidden="${workflowMode == 'tasks'}">
+        <div class="wf-actions wf-task-list-head">
+          <h2 data-wf-label="Saved workflows">Saved workflows</h2>
+          <button type="button" class="btn ghost" data-wf-sample data-wf-label="After-sales example">After-sales example</button>
+          <button type="button" class="btn ghost" data-wf-verify-sample data-wf-label="Implement and verify">Implement and verify</button>
+          <button type="button" class="btn primary" data-wf-new="workflow" data-wf-label="New workflow">New workflow</button>
+        </div>
+        <div class="table-wrap wf-workflow-table">
+          <table>
+            <thead><tr><th scope="col" data-wf-label="Name">Name</th><th scope="col" data-wf-label="Actions">Actions</th></tr></thead>
+            <tbody data-wf-definitions></tbody>
+          </table>
+        </div>
+      </div>
+      <div th:if="${workflowMode == 'tasks'}" class="wf-actions wf-task-list-head">
+        <h2 data-wf-label="Task history">Task history</h2>
+        <button type="button" class="btn ghost" data-wf-history-refresh data-wf-label="Refresh">Refresh</button>
+        <a class="btn primary" href="/ui/tasks/new" data-wf-new-task data-wf-label="New task">New task</a>
+      </div>
+      <div th:if="${workflowMode == 'tasks'}" class="wf-history-filters">
+        <label class="field"><span data-wf-label="Search tasks">Search tasks</span><input type="search" data-wf-history-search maxlength="160"></label>
+        <label class="field"><span data-wf-label="View">View</span><select data-wf-history-view>
+          <option value="current" data-wf-label="Current tasks">Current tasks</option>
+          <option value="archived" data-wf-label="Archived tasks">Archived tasks</option>
+          <option value="deleting" data-wf-label="Pending deletion">Pending deletion</option>
+        </select></label>
+        <label class="field"><span data-wf-label="Status">Status</span><select data-wf-history-state>
+          <option value="" data-wf-label="All states">All states</option>
+          <option value="RUNNING" data-wf-label="RUNNING">RUNNING</option>
+          <option value="WAITING_MEMBER" data-wf-label="WAITING_MEMBER">WAITING_MEMBER</option>
+          <option value="WAITING_USER" data-wf-label="WAITING_USER">WAITING_USER</option>
+          <option value="PAUSED" data-wf-label="PAUSED">PAUSED</option>
+          <option value="STOPPING" data-wf-label="STOPPING">STOPPING</option>
+          <option value="COMPLETED" data-wf-label="COMPLETED">COMPLETED</option>
+          <option value="FAILED" data-wf-label="FAILED">FAILED</option>
+          <option value="STOPPED" data-wf-label="STOPPED">STOPPED</option>
+        </select></label>
+      </div>
+      <div th:if="${workflowMode == 'tasks'}" class="table-wrap wf-task-history-table">
+        <table>
+          <thead><tr>
+            <th scope="col" data-wf-label="Task">Task</th>
+            <th scope="col" data-wf-label="Status">Status</th>
+            <th scope="col" data-wf-label="Working location">Working location</th>
+            <th scope="col" data-wf-label="Updated">Updated</th>
+            <th scope="col" data-wf-label="Actions">Actions</th>
+          </tr></thead>
+          <tbody data-wf-executions></tbody>
+        </table>
+      </div>
+      <div th:unless="${workflowMode == 'tasks'}">
+        <h3 data-wf-label="Executions">Executions</h3>
+        <div class="table-wrap wf-workflow-table">
+          <table>
+            <thead><tr><th scope="col" data-wf-label="Name">Name</th><th scope="col" data-wf-label="Status">Status</th><th scope="col" data-wf-label="Updated">Updated</th></tr></thead>
+            <tbody data-wf-executions></tbody>
+          </table>
+        </div>
+      </div>
+      <div th:if="${workflowMode == 'tasks'}" class="wf-history-pagination" data-wf-history-pagination hidden>
+        <button type="button" class="btn ghost small-btn" data-wf-history-prev data-wf-label="Previous page">Previous page</button>
+        <span data-wf-history-page aria-live="polite"></span>
+        <button type="button" class="btn ghost small-btn" data-wf-history-next data-wf-label="Next page">Next page</button>
+      </div>
+      <section data-wf-caretaker hidden>
+        <h3 data-wf-label="Decisions requested by the manager">Decisions requested by the manager</h3>
+        <div data-wf-caretaker-list aria-live="polite"></div>
+      </section>
+      <h3 data-wf-label="Plane schedules">Plane schedules</h3>
+      <p class="help" data-wf-label="Pausing an arrangement leaves its current execution running. Use the execution page to stop that work.">Pausing an arrangement leaves its current execution running. Use the execution page to stop that work.</p>
+      <details data-wf-schedule-editor hidden class="wf-event">
+        <summary data-wf-label="Arrange text work">Arrange text work</summary>
+        <p data-wf-schedule-title data-i18n-skip></p>
+        <details><summary data-wf-label="Captured work">Captured work</summary><pre data-wf-schedule-content data-i18n-skip></pre></details>
+        <p class="help" data-wf-label="The selected content is frozen. Later edits do not change this arrangement. Missed or overlapping work waits for your decision.">The selected content is frozen. Later edits do not change this arrangement. Missed or overlapping work waits for your decision.</p>
+        <form data-wf-schedule-form>
+          <label class="field"><span data-wf-label="First time (browser time zone)">First time (browser time zone)</span><input type="datetime-local" name="firstAt" required></label>
+          <label class="field"><span data-wf-label="Repeat">Repeat</span><select name="repeat"><option value="ONCE" data-wf-label="Once">Once</option><option value="DAILY" data-wf-label="Every day">Every day</option><option value="WEEKLY" data-wf-label="Every week">Every week</option></select></label>
+          <p data-wf-schedule-zone data-i18n-skip></p>
+          <button class="btn primary" data-wf-label="Save arrangement">Save arrangement</button>
+        </form>
+      </details>
+      <div data-wf-schedules></div>
+    </section>
+    <section class="wf-content" th:hidden="${workflowMode == 'tasks' and taskPage == 'list'}">
+      <section class="card" data-wf-task hidden><h2 data-wf-label="New task">New task</h2>
+        <p class="help" data-wf-label="Leave the working location empty to use a temporary workspace.">Leave the working location empty to use a temporary workspace.</p>
+        <form data-wf-task-form><label class="field"><span data-wf-label="What should be done?">What should be done?</span><textarea name="instruction" required maxlength="8000" rows="6"></textarea></label>
+          <label class="field"><span data-wf-label="Runtime profile">Runtime profile</span><select name="runtimeProfile" data-wf-profile><option value="" data-wf-label="Factory default">Factory default</option></select></label>
+          <div th:if="${canAdmin}" class="field"><span data-wf-label="Shared read-only tools">Shared read-only tools</span><div data-wf-shared-tool-picker class="wf-skill-picker"></div></div>
+          <button type="button" class="btn ghost" data-wf-manager-profile data-wf-label="Ask manager to choose profile">Ask manager to choose profile</button>
+          <label class="field"><span data-wf-label="Acceptance criteria (optional)">Acceptance criteria (optional)</span><textarea name="acceptance" maxlength="2000" rows="2"></textarea></label>
+          <label class="field"><span data-wf-label="Team member">Team member</span><select name="memberId" data-wf-member data-i18n-skip><option value="AUTO">Automatically choose member</option><option value="GENERAL" selected>General execution (no team member)</option></select></label>
+          <p class="help" data-wf-label="Automatic assignment uses a general Worker when no team members are configured.">Automatic assignment uses a general Worker when no team members are configured.</p>
+          <label class="field"><span data-wf-label="Working location (optional)">Working location (optional)</span><input name="location" maxlength="4096"></label>
+          <label class="field"><span><input type="checkbox" name="workspaceTools" checked><span data-wf-label="Work on files in this location">Work on files in this location</span></span></label>
+          <label class="field"><span><input type="checkbox" name="autonomousShell"><span data-wf-label="Allow autonomous project commands">Allow autonomous project commands</span></span></label><p class="help" data-wf-label="Use only with a trusted Worker account. Commands have the same file and network access as the Worker account.">Use only with a trusted Worker account. Commands have the same file and network access as the Worker account.</p>
+          <p class="help" data-wf-label="Without this option, the Worker only returns text. Other host paths remain blocked. Commands require separate permissions.">Without this option, the Worker only returns text. Other host paths remain blocked. Commands require separate permissions.</p>
+          <div data-wf-task-sources></div>
+        <details class="wf-skill-settings" data-wf-skill-settings>
+          <summary data-wf-label="Skills (optional, advanced)">Skills (optional, advanced)</summary>
+          <p class="help" data-wf-label="Skills give the employee reusable instructions and checks. Leave this empty for automatic selection, or require up to 8 skills.">Skills give the employee reusable instructions and checks. Leave this empty for automatic selection, or require up to 8 skills.</p>
+          <p class="help"><a href="/ui/skills" target="_blank" rel="noopener" data-wf-label="Browse the skill catalog">Browse the skill catalog</a></p>
+          <div class="wf-skill-grid" data-wf-skills></div>
+        </details>
+        <details><summary data-wf-label="Extra command profiles (optional, advanced)">Extra command profiles (optional, advanced)</summary><p class="help" data-wf-label="Most tasks should leave this empty. It describes fixed command profiles for a connected Linux or WSL Worker; it does not grant command permission. Each command still needs separate authorization.">Most tasks should leave this empty. It describes fixed command profiles for a connected Linux or WSL Worker; it does not grant command permission. Each command still needs separate authorization.</p><p class="help" data-wf-label="Use the task instructions above for natural-language requests. This box only lists fixed command IDs and arguments; unlisted commands cannot be selected by the Worker.">Use the task instructions above for natural-language requests. This box only lists fixed command IDs and arguments; unlisted commands cannot be selected by the Worker.</p><label class="field"><span data-wf-label="Command profiles (JSON)">Command profiles (JSON)</span><textarea name="commands" class="command-json" rows="5" maxlength="16000" spellcheck="false" aria-label="Command profiles JSON" placeholder="[]">[]</textarea></label>
+          <fieldset data-wf-aiw-commands><legend>AIW read-only commands</legend>
+            <p class="help">These commands need AIW on the Worker’s PATH and use the task’s command approval.</p>
+            <label class="field">AIW Issue ID<input name="aiwIssueId" maxlength="21" placeholder="ISSUE-00001"></label>
+            <div class="form-actions"><button class="btn ghost" type="button" data-wf-aiw-issue>Add AIW Issue lookup command</button><button class="btn ghost" type="button" data-wf-aiw-skills>Add AIW Skill list command</button></div>
+          </fieldset></details>
+          <fieldset class="field" data-wf-required-checks hidden><legend data-wf-label="Required checks">Required checks</legend><div data-wf-check-options></div></fieldset>
+          <button class="btn primary" data-wf-label="Run task">Run task</button><button type="button" class="btn ghost" data-wf-schedule-task data-wf-label="Arrange text work" hidden>Arrange text work</button></form>
+      </section>
+      <section class="card" data-wf-editor hidden><h2 data-wf-label="Workflow definition">Workflow definition</h2>
+        <label class="field"><span data-wf-label="Name">Name</span><input data-wf-title maxlength="160"></label>
+        <label class="field"><span data-wf-label="Goal and completion conditions">Goal and completion conditions</span><textarea data-wf-goal maxlength="8000" rows="3"></textarea></label>
+        <div data-wf-definition-sources></div>
+        <p class="help" data-wf-label="Saved workflows are reusable. Every start creates a separate run from a frozen copy; later edits do not change existing runs.">Saved workflows are reusable. Every start creates a separate run from a frozen copy; later edits do not change existing runs.</p>
+        <div class="wf-builder">
+          <section class="wf-builder-panel"><h3 data-wf-label="Add a step">Add a step</h3>
+            <div class="wf-node-palette">
+              <button class="btn ghost" type="button" draggable="true" data-wf-drag-kind="RULE" data-wf-label="Field rule">Field rule</button>
+              <button class="btn ghost" type="button" draggable="true" data-wf-drag-kind="ASK" data-wf-label="Ask user">Ask user</button>
+              <button class="btn ghost" type="button" draggable="true" data-wf-drag-kind="TASK" data-wf-label="Agent task">Agent task</button>
+              <button class="btn ghost" type="button" draggable="true" data-wf-drag-kind="DECISION" data-wf-label="LLM decision">LLM decision</button>
+            </div>
+          </section>
+          <section class="wf-builder-panel wf-canvas-panel"><h3 data-wf-label="Workflow diagram">Workflow diagram</h3>
+            <p class="help" data-wf-label="Select a step to edit it. Drag an output dot to connect steps.">Select a step to edit it. Drag an output dot to connect steps.</p>
+            <div data-wf-definition-graph class="wf-graph"></div>
+          </section>
+          <section class="wf-builder-panel"><h3 data-wf-label="Step settings">Step settings</h3><div data-wf-nodes></div></section>
+        </div>
+        <label class="field"><span><input type="checkbox" data-wf-shell><span data-wf-label="Allow autonomous project commands">Allow autonomous project commands</span></span></label><p class="help" data-wf-label="Use only with a trusted Worker account. Commands have the same file and network access as the Worker account.">Use only with a trusted Worker account. Commands have the same file and network access as the Worker account.</p>
+        <details><summary data-wf-label="Extra command profiles (optional, advanced)">Extra command profiles (optional, advanced)</summary><p class="help" data-wf-label="Most workflows should leave this empty. It describes fixed command profiles for a connected Linux or WSL Worker; it does not grant command permission. Each command still needs separate authorization.">Most workflows should leave this empty. It describes fixed command profiles for a connected Linux or WSL Worker; it does not grant command permission. Each command still needs separate authorization.</p><p class="help" data-wf-label="Use the task instructions above for natural-language requests. This box only lists fixed command IDs and arguments; unlisted commands cannot be selected by the Worker.">Use the task instructions above for natural-language requests. This box only lists fixed command IDs and arguments; unlisted commands cannot be selected by the Worker.</p><label class="field"><span data-wf-label="Command profiles (JSON)">Command profiles (JSON)</span><textarea data-wf-commands class="command-json" rows="5" maxlength="16000" spellcheck="false" aria-label="Command profiles JSON" placeholder="[]">[]</textarea></label></details>
+        <div class="wf-actions"><button class="btn primary" data-wf-save>Save workflow</button></div>
+        <hr><label class="field"><span data-wf-label="Information for this run">Information for this run</span><textarea data-wf-input maxlength="32000" rows="6"></textarea></label><p class="help" data-wf-label="Enter facts or case details that change each time you run this workflow. Shared documents and methods belong under Task sources above.">Enter facts or case details that change each time you run this workflow. Shared documents and methods belong under Task sources above.</p>
+        <p class="help" data-wf-label="Rule steps need a JSON object as input.">Rule steps need a JSON object as input.</p>
+        <label class="field"><span data-wf-label="Working location (optional)">Working location (optional)</span><input data-wf-location maxlength="4096"></label>
+        <p class="help" data-wf-label="Starting freezes this definition for this execution. Later edits do not change existing executions.">Starting freezes this definition for this execution. Later edits do not change existing executions.</p>
+        <button class="btn primary" data-wf-start>Start execution</button>
+      </section>
+      <section class="card" data-wf-run hidden>
+        <div class="wf-task-layout" data-wf-task-layout hidden>
+          <div class="wf-task-summary" data-wf-task-summary>
+            <div class="wf-task-status"><span data-wf-label="Task status">Task status</span><div data-wf-task-heading></div></div>
+            <p class="wf-task-next" data-wf-task-next role="status"></p>
+            <div class="wf-task-attention" data-wf-task-attention></div>
+          </div>
+          <section class="wf-task-section wf-task-result" id="task-delivery" data-wf-task-result hidden>
+            <h3 data-wf-label="Delivery and verification">Delivery and verification</h3>
+            <dl class="wf-task-facts" data-wf-task-delivery></dl>
+            <div data-wf-task-report hidden>
+              <h4 data-wf-task-result-title></h4><pre data-wf-task-result-text data-i18n-skip></pre>
+            </div>
+          </section>
+          <details class="wf-task-section" data-wf-task-requirements>
+            <summary data-wf-label="Task requirements">Task requirements</summary>
+          </details>
+          <details class="wf-task-section" data-wf-task-context hidden>
+            <summary data-wf-label="Context and sent updates">Context and sent updates</summary>
+          </details>
+          <div class="wf-task-folds">
+            <details class="wf-task-section" data-wf-task-execution>
+              <summary data-wf-label="Execution configuration">Execution configuration</summary>
+            </details>
+            <details class="wf-task-section" data-wf-task-diagnostics>
+              <summary data-wf-label="Execution details and activity">Execution details and activity</summary>
+            </details>
+          </div>
+        </div>
+        <div class="wf-actions wf-run-heading"><h2 data-wf-run-title></h2><span class="pill neutral" data-wf-run-state></span></div>
+        <p class="help" data-wf-runtime-profile></p>
+        <div data-wf-shared-tool-grants class="form-actions"></div>
+        <dialog class="workspace-confirm console-confirm" data-wf-tool-confirm aria-labelledby="wf-tool-confirm-title">
+          <form data-wf-tool-confirm-form>
+            <div class="workspace-confirm__body">
+              <h3 id="wf-tool-confirm-title" data-wf-tool-confirm-title></h3>
+              <p data-wf-tool-confirm-item></p>
+              <label class="field" data-wf-tool-confirm-evidence><span data-wf-label="Evidence reviewed">Evidence reviewed</span><textarea name="reason" maxlength="1000" rows="3"></textarea></label>
+            </div>
+            <div class="workspace-confirm__footer"><button class="btn ghost" type="button" data-wf-tool-confirm-cancel data-wf-label="Cancel">Cancel</button><button class="btn primary" type="submit" data-wf-label="Confirm">Confirm</button></div>
+          </form>
+        </dialog>
+        <p class="help" data-wf-execution-skills></p>
+        <p class="help" data-wf-execution-tools></p>
+        <p data-wf-run-current></p>
+        <div data-wf-task-overview hidden>
+          <dl class="wf-task-facts">
+            <dt data-wf-label="Instruction">Instruction</dt><dd data-wf-task-instruction data-i18n-skip></dd>
+            <dt data-wf-label="Acceptance criteria" data-wf-task-acceptance-label>Acceptance criteria</dt><dd data-wf-task-acceptance data-i18n-skip></dd>
+            <dt data-wf-label="Working location" data-wf-task-location-label>Working location</dt><dd data-wf-task-location data-i18n-skip></dd>
+          </dl>
+        </div>
+        <div class="wf-history-actions" data-wf-task-management hidden></div>
+        <div class="wf-run-workbench" data-wf-run-workbench hidden>
+          <div data-wf-run-graph class="wf-graph"></div>
+          <section class="wf-builder-panel"><h3 data-wf-label="Step activity">Step activity</h3><div data-wf-run-node></div></section>
+        </div>
+        <p class="help" data-wf-assigned-member data-i18n-skip></p>
+        <p class="help" data-wf-preparation></p>
+        <p class="help" data-wf-failure role="status" hidden></p>
+        <div class="wf-actions" data-wf-run-controls><button class="btn ghost" data-wf-control="pause">Pause following steps</button><button class="btn primary" data-wf-control="resume">Resume workflow</button><button class="btn primary" type="button" data-wf-control="retry" data-wf-label="Retry this step">Retry this step</button><button class="btn primary" data-wf-control="accept-result" data-wf-label="Use recorded result" hidden>Use recorded result</button><button class="btn ghost" data-wf-control="stop">Stop execution</button><button class="btn primary" type="button" data-wf-confirm-stop data-wf-label="Resolve interrupted execution" hidden>Resolve interrupted execution</button></div>
+        <a class="btn ghost" data-wf-task-jenkins href="/ui/jenkins" hidden>Jenkins</a>
+        <p class="help" data-wf-interrupted data-wf-label="A lost connection does not mean the Worker stopped. Check the existing execution before retrying." hidden>A lost connection does not mean the Worker stopped. Check the existing execution before retrying.</p>
+        <dialog class="workspace-confirm wf-node-dialog" data-wf-recovery aria-labelledby="wf-recovery-title">
+          <div class="workspace-confirm__body">
+            <h2 id="wf-recovery-title" data-wf-label="Resolve interrupted execution">Resolve interrupted execution</h2>
+            <p class="help" data-wf-recovery-evidence></p>
+            <p role="status" data-wf-recovery-status></p>
+            <form data-wf-effect-form hidden>
+              <label class="field"><span data-wf-label="Operation to check">Operation to check</span><select name="operationId" required></select></label>
+              <label class="field"><span data-wf-label="Verified outcome">Verified outcome</span><select name="conclusion" required>
+                <option value=""></option>
+                <option value="SUCCEEDED" data-wf-label="Operation succeeded">Operation succeeded</option>
+                <option value="FAILED" data-wf-label="Operation failed">Operation failed</option>
+                <option value="NOT_STARTED" data-wf-label="Operation did not start">Operation did not start</option>
+              </select></label>
+              <label class="field"><span data-wf-label="Evidence reference">Evidence reference</span><input name="evidenceRef" required maxlength="1024"></label>
+              <label class="field" data-wf-evidence-file><span data-wf-label="Choose evidence file to calculate SHA-256">Choose evidence file to calculate SHA-256</span><input type="file"></label>
+              <label class="field"><span data-wf-label="Evidence SHA-256">Evidence SHA-256</span><input name="evidenceDigest" required pattern="[0-9a-f]{64}"></label>
+              <button class="btn primary" data-wf-label="Record verified outcome">Record verified outcome</button>
+            </form>
+            <form data-wf-stop-form hidden>
+              <div data-wf-external-evidence hidden>
+                <label class="field"><span data-wf-label="Evidence reference">Evidence reference</span><input name="evidenceRef" maxlength="1024"></label>
+                <label class="field" data-wf-evidence-file><span data-wf-label="Choose evidence file to calculate SHA-256">Choose evidence file to calculate SHA-256</span><input type="file"></label>
+                <label class="field"><span data-wf-label="Evidence SHA-256">Evidence SHA-256</span><input name="evidenceDigest" pattern="[0-9a-f]{64}"></label>
+              </div>
+              <label class="check"><input type="checkbox" name="quiescent" required><span data-wf-label="I verified that the Worker and its processes have stopped.">I verified that the Worker and its processes have stopped.</span></label>
+              <button class="btn primary" data-wf-label="Confirm stopped">Confirm stopped</button>
+            </form>
+          </div>
+          <div class="workspace-confirm__footer"><button class="btn ghost" type="button" data-wf-recovery-close data-wf-label="Close">Close</button></div>
+        </dialog>
+        <section class="card" data-wf-worker-activity>
+          <h3 data-wf-label="Worker activity">Worker activity</h3>
+          <p class="help" data-wf-label="Recent model and tool metadata. This is not the complete model conversation.">Recent model and tool metadata. This is not the complete model conversation.</p>
+          <p data-wf-connection role="status"></p><p data-wf-model></p>
+          <p class="help" data-wf-progress role="status" data-i18n-skip></p>
+          <details><summary data-wf-label="Current task instructions">Current task instructions</summary><pre class="wf-instructions" data-wf-instructions data-i18n-skip></pre></details>
+          <details><summary data-wf-label="Recent activity (up to 64 events)">Recent activity (up to 64 events)</summary><div data-wf-activity-events></div></details>
+          <p><a data-wf-worker-detail data-wf-label="Worker execution details">Worker execution details</a> <a data-wf-inspect data-wf-label="Inspect existing execution" hidden>Inspect existing execution</a></p>
+        </section>
+        <details class="card" data-wf-recorded-usage>
+          <summary data-wf-label="Recorded usage">Recorded usage</summary>
+          <p class="help" data-wf-label="Recorded calls include retries and summaries. Calls are not rounds. Cached input is part of input. Costs are estimates, not invoices.">Recorded calls include retries and summaries. Calls are not rounds. Cached input is part of input. Costs are estimates, not invoices.</p>
+          <div data-wf-usage></div><a data-wf-usage-link data-wf-label="View recorded calls">View recorded calls</a>
+        </details>
+        <section data-wf-amendment>
+          <h3 data-wf-label="Adjust future steps">Adjust future steps</h3>
+          <p class="help" data-wf-label="Pause the workflow first. A read-only Worker can suggest content or structural changes. Review the full diff and graph before applying. Resuming or stopping discards the suggestion.">Pause the workflow first. A read-only Worker can suggest content or structural changes. Review the full diff and graph before applying. Resuming or stopping discards the suggestion.</p>
+          <form data-wf-amendment-form hidden>
+            <label class="field"><span data-wf-label="Suggestion type">Suggestion type</span><select name="proposalMode" data-wf-amendment-mode><option value="CONTENT" data-wf-label="Change existing steps">Change existing steps</option><option value="STRUCTURE" data-wf-label="Restructure future steps">Restructure future steps</option></select></label>
+            <p class="help" data-wf-amendment-structure-note hidden data-wf-label="Diagram order affects display only; routes control execution order. Added steps use automatic assignment and have no file or command tools.">Diagram order affects display only; routes control execution order. Added steps use automatic assignment and have no file or command tools.</p>
+            <div data-wf-amendment-nodes><label class="field"><span data-wf-label="Future steps">Future steps</span><select name="nodes" data-wf-amendment-node data-i18n-skip multiple size="4" required></select></label></div>
+            <label class="field"><span data-wf-label="Requested change">Requested change</span><textarea name="change" required maxlength="2000" rows="3"></textarea></label>
+            <button class="btn primary" data-wf-label="Generate suggestion">Generate suggestion</button>
+          </form>
+          <div data-wf-amendment-result></div>
+        </section>
+        <section data-wf-supplement>
+          <h3 data-wf-label="Add context">Add context</h3>
+          <p class="help" data-wf-label="New content is used at the next model call. It cannot change an in-flight request or grant new permissions.">New content is used at the next model call. It cannot change an in-flight request or grant new permissions.</p>
+          <form data-wf-supplement-form>
+            <label class="field"><span data-wf-label="Additional content">Additional content</span><textarea name="text" required maxlength="4000" rows="3"></textarea></label>
+            <label class="field"><span data-wf-label="When to use">When to use</span><select name="mode"><option value="CONTEXT" data-wf-label="Add to context">Add to context</option><option value="NEXT_TURN" data-wf-label="Use next turn">Use next turn</option></select></label>
+            <button class="btn primary" data-wf-label="Send context">Send context</button>
+          </form>
+        </section>
+        <div data-wf-input-receipts></div>
+        <section data-wf-answer hidden><h3 data-wf-question></h3><div data-wf-answer-options class="wf-actions"></div>
+          <form data-wf-answer-form><label class="field"><span data-wf-label="Your answer">Your answer</span><textarea name="answer" required maxlength="8000" rows="3"></textarea></label><button class="btn primary" data-wf-label="Answer and continue">Answer and continue</button></form>
+        </section>
+        <h3 data-wf-label="Execution timeline" data-wf-timeline-heading>Execution timeline</h3><div data-wf-timeline></div>
+      </section>
+    </section>
+  </div>
+</div></main></div></body></html>

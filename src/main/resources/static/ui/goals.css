@@ -1,0 +1,59 @@
+.goal-layout {display:grid;grid-template-columns:minmax(200px,260px) minmax(0,1fr);gap:var(--space-4,20px);align-items:start}
+#goal-workshop{max-width:1600px;padding-top:28px}
+#goal-workshop>.callout:first-child{max-width:100ch;margin:0 0 20px;padding:16px 20px;border-left:3px solid var(--accent);line-height:1.75}
+#goal-workshop .wish-guide{display:flex;align-items:center;gap:18px;margin:0 0 22px;padding:18px 22px;border-left:3px solid var(--accent);background:linear-gradient(110deg,color-mix(in srgb,var(--accent) 10%,var(--panel)),var(--panel) 70%)}
+#goal-workshop .wish-guide svg{width:60px;height:52px;flex:none;color:var(--accent)}
+#goal-workshop .wish-guide h2{margin:0 0 5px;font-size:18px}
+#goal-workshop .wish-guide p{margin:0;max-width:72ch}
+#goal-workshop .goal-layout{grid-template-columns:minmax(0,1fr);gap:24px}
+#goal-workshop .goal-layout>aside{padding:22px}
+#goal-workshop .goal-layout>aside .section-title{align-items:flex-start;flex-wrap:wrap;gap:12px}
+#goal-workshop .goal-layout>aside .help{line-height:1.7}
+#goal-workshop #goal-detail{display:grid;gap:18px;min-width:0}
+#goal-workshop #goal-detail>.card{margin:0;padding:24px 26px}
+@media(max-width:900px){#goal-workshop .goal-layout{grid-template-columns:1fr}#goal-workshop .goal-layout>aside{position:static}#goal-workshop .wish-guide{align-items:flex-start}}
+@media(max-width:520px){#goal-workshop{padding:20px 14px 36px}#goal-workshop .goal-layout>aside,#goal-workshop #goal-detail>.card{padding:18px}#goal-workshop .wish-guide{padding:16px}#goal-workshop .wish-guide svg{width:44px;height:42px}}
+.goal-layout .card {margin-bottom:20px;padding:20px}.goal-layout .field {display:grid;gap:8px;margin:12px 0}
+.goal-layout textarea,.goal-layout input:not([type=checkbox]),.goal-layout select {width:100%;max-width:100%}
+#goal-workshop [hidden] {display:none!important}
+.goal-list-filters {display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}
+.goal-list-filters [aria-pressed=true] {border-color:var(--accent);color:var(--accent)}
+.goal-list-row {display:flex;align-items:center;gap:8px;margin:8px 0;min-width:0}
+.goal-list-row .goal-list-item {flex:1;min-width:0;text-align:left;justify-content:flex-start;overflow-wrap:anywhere}
+.goal-list-item[aria-current=true] {border-color:var(--accent);background:var(--panel)}
+.goal-list-action {flex-shrink:0}
+.goal-list-empty {border:1px dashed var(--line);padding:18px 12px;color:var(--muted);font-size:12px;line-height:1.8}
+.goal-messages {max-height:460px;overflow:auto}
+#goal-status:not(:empty) {position:sticky;top:12px;z-index:5;padding:12px 16px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+#goal-discussion-status:empty,#goal-formalize-status:empty {display:none}
+.goal-version {scroll-margin-top:90px}
+.goal-message {border-left:2px solid var(--accent,#60e6dc);padding:12px;margin:12px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+#goal-manager-turns .goal-message {max-width:88%;background:var(--panel);line-height:1.55}
+#goal-manager-turns .goal-user-message {margin-left:auto;background:var(--nav);border-color:var(--line)}
+#goal-manager-turns p {margin:.4em 0}
+.goal-source,.goal-attachment,.goal-version {padding:12px 0;border-bottom:1px solid var(--border,rgba(255,255,255,.12))}
+.goal-step {margin:16px 0;padding:14px;border:1px solid var(--border,rgba(255,255,255,.12));border-radius:10px}
+.goal-version pre {white-space:pre-wrap;overflow-wrap:anywhere}.goal-layout .form-actions {display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+.goal-discussion-dialog{padding:0}
+.goal-discussion-dialog:not([open]){display:none}
+.goal-discussion-dialog[open]{display:flex}
+.goal-discussion-dialog::backdrop{background:#02070dcc;backdrop-filter:blur(4px)}
+.goal-discussion-shell{display:flex;flex-direction:column;width:100%;height:100%;min-height:0}
+.goal-discussion-bar{cursor:default;touch-action:auto;user-select:auto}
+.goal-discussion-bar h2{margin:2px 0;font-size:18px}.goal-discussion-subject{margin:4px 0 0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.goal-discussion-controls{gap:6px}.goal-discussion-controls .goal-window-icon{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.goal-discussion-controls .goal-window-icon--restore{display:none}.goal-discussion-dialog[data-maximized=true] .goal-window-icon--maximize{display:none}.goal-discussion-dialog[data-maximized=true] .goal-window-icon--restore{display:block}
+.goal-discussion-body{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(260px,.8fr);flex:1;min-height:0}
+.goal-discussion-chat{display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0;padding:18px;overflow:hidden}
+.goal-discussion-chat .goal-messages{flex:1;min-height:100px;max-height:none;overflow:auto}
+.goal-discussion-chat .field{display:grid;gap:8px;margin:4px 0}.goal-discussion-chat textarea{width:100%;max-width:100%;resize:vertical}
+.goal-discussion-chat .help{margin:0;max-width:84ch}.goal-discussion-chat .form-actions{display:flex;gap:10px;flex-wrap:wrap;margin:0}
+.goal-discussion-materials{min-width:0;min-height:0;padding:18px;overflow:auto;border-left:1px solid var(--line);background:var(--panel);background:color-mix(in srgb,var(--panel) 88%,var(--nav))}
+.goal-discussion-materials h3{margin:0 0 12px}.goal-discussion-materials .form-actions{display:flex;gap:8px;flex-wrap:wrap}.goal-discussion-materials input:not([type=checkbox]){min-width:0;flex:1}
+.goal-discussion-materials .field{display:grid;gap:8px;margin:16px 0 8px}.goal-discussion-materials input[type=file]{width:100%}
+@media(max-width:760px){.goal-discussion-bar{padding:12px}.goal-discussion-body{grid-template-columns:1fr;overflow:auto}.goal-discussion-chat{min-height:55dvh;padding:12px}.goal-discussion-materials{max-height:38dvh;padding:12px;border-top:1px solid var(--line);border-left:0}}
+@media(max-width:900px){.goal-layout{grid-template-columns:1fr}}
+.wish-guide { display:flex; align-items:center; gap:16px; margin-bottom:16px; }
+.wish-guide svg { width:80px; height:64px; flex-shrink:0; color:var(--accent); }
+.wish-guide [hidden] { display:none; }
+.wish-guide h2 { margin:0 0 6px; }
+.wish-guide p { margin:0; }

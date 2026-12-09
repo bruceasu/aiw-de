@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="csrf-token" th:content="${csrfToken}"><title>Agent 身份与证书 · AIW:DE</title>
+  <link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css">
+  <link rel="stylesheet" href="/ui/authority.css"><script src="/ui/appearance.js"></script>
+  <script src="/ui/agents.js?v=locales-2" defer></script>
+</head>
+<body><div class="app authority-page"><nav th:replace="~{ui/fragments :: nav('agents')}"></nav><main class="main">
+  <header th:replace="~{ui/fragments :: topbar('Agent 身份与证书','配对独立 Agent，并管理远程客户端证书信任')} "></header>
+  <div class="content">
+    <p id="agent-feedback" class="authority-feedback" role="status" aria-live="polite" hidden></p>
+    <section class="card agent-invitation-section" id="agent-invitation-editor" hidden>
+      <h2>创建一次性配对邀请</h2>
+      <p>本机档案只接受回环连接和一次性邀请。远程档案要求 HTTPS、Control Plane TLS 服务端证书和 Agent 客户端 mTLS 证书；证书由部署的 CA 签发，Control Plane 固定配对时的客户端证书指纹。Agent 配对后先进入待批准状态；随后可在此页一次确认注册、精确 Grant 和当前进程启用。</p>
+      <form id="agent-invitation" class="form-grid authority-form">
+        <label class="field">连接档案<select name="profile" id="agent-profile"><option value="LOCAL">本机（loopback）</option><option value="REMOTE">远程（强制 mTLS）</option></select></label>
+        <label class="field full">Control Plane 来源<input name="serverOrigin" id="agent-origin" type="url" required></label>
+        <p class="help full">远程部署需启用 agent-mtls Spring 配置并装载服务端 PKCS#12 密钥库与仅信任 Agent CA 的 truststore。Agent 主动连接；Control Plane 不保存 Agent 地址。</p>
+        <div class="agent-pairing-actions full">
+          <button class="btn primary" type="submit">生成配对码</button>
+          <button class="btn ghost" id="agent-refresh-pending" type="button">刷新待确认 Agent</button>
+        </div>
+      </form>
+      <section id="agent-pairing-result" class="agent-pairing-result" aria-live="polite" hidden>
+        <div class="agent-pairing-result__header">
+          <div><h3>一次性配对码</h3><p>请尽快交给目标 Agent 客户端；配对码将在 5 分钟后失效。</p></div>
+          <button class="btn ghost" id="agent-copy-code" type="button" disabled>复制配对码</button>
+        </div>
+        <pre class="agent-pairing-code"><code id="agent-pairing-code"></code></pre>
+      </section>
+    </section>
+    <section class="card agent-paired-section console-list">
+      <div class="section-title"><h2 data-console-icon="agents">已配对的代理</h2><button type="button" class="btn primary" id="agent-invitation-open">创建配对邀请</button></div>
+      <p>在这里确认身份、启用或停用当前进程。通过「Agent 权限」查看或调整秘书的业务授权。</p>
+      <div class="table-wrap"><table aria-label="已配对的代理"><thead><tr><th scope="col">Agent</th><th scope="col">连接类型</th><th scope="col">状态</th><th scope="col">管理</th></tr></thead><tbody id="agent-list">
+        <tr th:each="agent : ${agents}" th:attr="data-agent-id=${agent['agent_id']},data-agent-active=${agent['identity_kind'] == 'AGENT' and agent['approval_state'] == 'APPROVED'},data-agent-remote=${agent['connection_profile'] == 'REMOTE'}">
+          <th scope="row" data-console-icon="agents" th:text="${agent['agent_id']}"></th>
+          <td><code th:text="${agent['connection_profile']}"></code></td>
+          <td><span class="badge" th:attr="data-status=${agent['revoked'] ? 'OFFLINE' : (agent['enabled'] ? 'ACTIVE' : 'WAITING_APPROVAL')}" th:text="${agent['revoked'] ? '已撤销' : (agent['approval_state'] == 'PENDING' ? '等待授权确认' : (agent['enabled'] ? '已启用' : '已批准，进程未启用'))}"></span></td>
+          <td><details data-agent-detail><summary>查看详情</summary><div class="agent-record-detail">
+          <p th:if="${agent['connection_profile'] == 'REMOTE'}">当前客户端证书 SHA-256：<code th:text="${agent['client_cert_sha256']}"></code></p>
+          <form data-approve-agent th:if="${agent['approval_state'] == 'PENDING' and !agent['revoked']}" class="form-grid authority-form">
+            <input type="hidden" name="generation" th:value="${agent['generation']}">
+            <input type="hidden" name="agentBoot" th:value="${agent['worker_boot']}">
+            <p class="help full" th:if="${agent['worker_boot'] == null}">等待 Agent 完成受限握手后，才能确认当前进程。</p>
+            <button class="btn primary" type="submit" th:disabled="${agent['worker_boot'] == null}">确认 Agent 身份并启用当前进程</button>
+          </form>
+          <form data-control-agent th:if="${agent['identity_kind'] == 'AGENT' and agent['approval_state'] == 'APPROVED'}" class="form-actions">
+            <input type="hidden" name="generation" th:value="${agent['generation']}">
+            <input type="hidden" name="agentBoot" th:value="${agent['worker_boot']}">
+            <button class="btn ghost" type="submit" name="operation" value="enable" th:if="${!agent['enabled']}" th:disabled="${agent['worker_boot'] == null}">启用当前进程</button>
+            <button class="btn ghost" type="submit" name="operation" value="disable" th:if="${agent['enabled']}">停用当前进程</button>
+          </form>
+          <div data-agent-rotations th:if="${agent['connection_profile'] == 'REMOTE'}"></div>
+          <button class="btn danger" type="button" data-revoke-agent th:if="${agent['identity_kind'] == 'AGENT'}">撤销 Agent 凭据</button>
+          <p class="callout warn-callout" th:if="${agent['identity_kind'] == 'REVOKED_AGENT'}">此 Agent 凭据已撤销，必须重新配对。</p>
+          </div></details></td>
+        </tr>
+        <tr th:if="${agents.empty}"><td class="empty" colspan="4">尚无已配对 Agent。</td></tr>
+      </tbody></table></div>
+    </section>
+    <p class="help"><a href="/ui/authority">打开 Agent 权限</a></p>
+  </div>
+</main></div></body></html>

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="csrf-token" th:content="${csrfToken}"><title>Agent 权限 · AIW:DE</title>
+<link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css"><script src="/ui/appearance.js"></script><link rel="stylesheet" href="/ui/authority.css?v=permission-multiselect-1"><script src="/ui/authority.js?v=retry-confirm-1" defer></script><link rel="stylesheet" href="/ui/action-permissions.css?v=permission-multiselect-1"><script src="/ui/action-permissions.js?v=permission-multiselect-1" defer></script></head>
+<body><div class="app authority-page"><nav th:replace="~{ui/fragments :: nav('authority')}"></nav><main class="main">
+<header th:replace="~{ui/fragments :: topbar('Agent 权限','查看经理的系统权限，管理秘书的代理授权')}"></header>
+<div class="content">
+<section class="authority-intro" aria-labelledby="authority-intro-title">
+<div class="authority-intro-copy"><h2 id="authority-intro-title">系统管理与个人代办</h2><p>经理负责系统运行。秘书在当前账号授予的范围内代办事项。</p></div>
+<div class="authority-intro-actions"><a class="btn ghost" href="/ui/agents">Agent 管理</a><a class="authority-refresh" href="/ui/authority" data-authority-refresh>刷新状态</a></div>
+</section>
+<div class="authority-tabs" role="tablist" aria-label="授权管理分区" data-authority-navigation>
+<button type="button" id="authority-tab-manager" role="tab" aria-controls="authority-manager" aria-selected="true" data-authority-tab="authority-manager">经理权限</button>
+<button type="button" id="authority-tab-permissions" role="tab" aria-controls="authority-permissions" aria-selected="false" tabindex="-1" data-authority-tab="authority-permissions">秘书授权</button>
+</div>
+<p id="authority-result" class="authority-feedback" role="status" aria-live="polite" hidden></p>
+<noscript><p class="callout warn-callout">此页面需要 JavaScript 切换分区和提交操作。</p></noscript>
+<section id="authority-manager" class="authority-panel" aria-labelledby="authority-manager-title" data-authority-panel>
+<div class="authority-panel-heading"><div><h2 id="authority-manager-title">Control Plane 内置经理</h2><p>负责巡察系统、处理阻塞、管理员工以及维护许愿池。</p></div><span class="pill neutral">内置角色</span></div>
+<section class="card"><h2>自动故障诊断</h2>
+<p><span class="pill neutral" th:text="${managerAutomaticDiagnosis ? '已启用' : '已停用'}"></span> 系统按现有任务归属和执行证据安排诊断，恢复操作由有权限的用户决定。</p>
+<p class="help">部署设置 <code>AIW_MANAGER_AUTOMATIC_DIAGNOSIS</code> 控制自动诊断，重启 Control Plane 后生效。</p>
+</section>
+<section class="card"><h2>管理入口</h2><div class="form-actions">
+<a class="btn ghost" href="/ui/workers">员工与运行状态</a><a class="btn ghost" th:if="${canOperate}" href="/ui/goals">许愿池</a>
+<a class="btn ghost" href="#authority-execution">员工执行策略</a><a class="btn ghost" href="#authority-audit">执行审计与核对</a>
+</div></section>
+</section>
+<section id="authority-permissions" class="authority-panel" aria-labelledby="authority-permissions-title" data-authority-panel hidden>
+<div class="authority-panel-heading"><div><h2 id="authority-permissions-title">当前账号的秘书授权</h2><p>选择替你代办的已配对代理，逐项设置动作、范围、次数和期限。</p></div><a class="btn ghost" href="#authority-plans">计划委托</a></div>
+<section class="card"><h2>选择允许的操作</h2><p>可以一次勾选多项。系统会为每项建立独立授权；每项都有自己的次数上限。不会因为同属一个功能而自动授权整组。</p>
+<form id="issue-action-permission"><fieldset id="permission-fields" class="form-grid authority-form permission-fields" disabled><input type="hidden" name="ownerId">
+<label class="field">代办代理<select name="agentId" data-authority-agent-select required><option value="">请选择已配对代理</option></select></label>
+<div class="field authority-full permission-picker"><span>允许的操作</span><p class="help">勾选需要开放的操作。灰色项目表示当前身份不能授予。</p><div id="permission-action-groups" class="permission-action-groups" aria-describedby="permission-selection-count"></div><div class="permission-selection-summary"><strong id="permission-selection-count" aria-live="polite">尚未选择操作</strong><button id="permission-clear-selection" class="btn ghost" type="button" disabled>清空选择</button></div></div>
+<label class="field">授权到期时间<input id="permission-expiry" type="datetime-local" required><small>从确认时开始生效，使用此设备显示的本地时间。</small></label>
+<label class="field">每项授权的累计次数<input id="permission-maximum" type="number" value="1" min="1" max="2147483647" step="1" required><small>例如选择 3 项并填 5 次，表示每项各可执行最多 5 次。</small></label>
+<details class="authority-full authority-disclosure"><summary>限制适用范围（可选）</summary><div class="form-grid"><label class="field">适用范围<select id="permission-scope-kind"><option value="ALL">当前账号全部适用目标</option></select></label><label id="permission-scope-field" class="field" hidden><span id="permission-scope-label">选择范围</span><select id="permission-scope-id"><option value="">请选择</option></select></label></div><p id="permission-scope-note" class="help">不指定范围时，包含当前账号现有及以后新增的全部适用事务/任务。</p></details>
+<div class="authority-full permission-actions"><button id="permission-submit" class="btn primary">核对所选操作</button><button id="permission-new-period" type="button" class="btn ghost">重新创建相同授权</button></div></fieldset></form>
+<p id="permission-feedback" class="permission-feedback" role="status" aria-live="polite" hidden></p>
+<section id="permission-pending" class="permission-pending" hidden><h3>先核对原操作</h3><p id="permission-pending-note"></p><button id="permission-retry" type="button" class="btn ghost" disabled>重试同一个原请求</button></section>
+<div class="permission-record-heading"><h3>当前业务动作授权</h3><button id="permission-refresh" type="button" class="btn ghost">刷新授权与次数</button></div><p class="help">显示已受理次数、剩余、到期和撤销状态。执行费用等预算仍按部署模式记录；这里的动作次数是明确上限。</p><div id="permission-records"><p class="authority-empty">正在读取授权…</p></div><details class="authority-disclosure"><summary>历史授权期</summary><div id="permission-history"></div></details>
+
+<details class="authority-disclosure"><summary>旧协议与内部精确能力（兼容记录）</summary><p class="help">历史记录继续保留。迁入新的业务授权后，同一Agent、同一动作的旧精确能力不能绕开新上限。</p><h3>已确认能力</h3><div data-authority-record-table="grants"></div><details class="authority-record-details"><summary>查看完整授权记录</summary><pre id="authority-records-grants" th:text="${grants}"></pre></details><details class="authority-disclosure"><summary>撤销精确授权</summary><form id="revoke-grant" class="form-grid authority-form"><label class="field">授权 ID<input name="id" required></label><button class="btn danger">撤销授权，保留历史消费</button></form></details></details></section>
+<section class="card"><h2>接管与交回</h2><div data-authority-record-table="targets"></div><details class="authority-record-details"><summary>查看完整目标记录</summary><pre id="authority-records-targets" th:text="${targets}"></pre></details><details class="authority-disclosure"><summary>人工接管 / 明确交回</summary><form id="target-control" class="form-grid authority-form"><label class="field">目标键<input name="target" required></label><label class="field">当前世代<input name="generation" type="number" required min="0"></label><label class="field">操作<select name="operation"><option value="takeover">人工接管并暂停</option><option value="return">明确交回，仅允许新候选</option></select></label><button class="btn primary">确认目标操作</button></form></details>
+<details class="authority-disclosure"><summary>解除精确禁止</summary><form id="revoke-restriction" class="form-grid authority-form"><label class="field">精确禁止投影 ID<input name="id" required></label><button class="btn danger">明确解除该禁止，目标保持暂停</button></form></details>
+<details class="authority-disclosure" th:if="${accountingEnforced}"><summary>补充动作额度</summary><form id="supplement-budget" class="form-grid authority-form"><label class="field">目标键<input name="target" required></label><label class="field">动作<input name="action" required></label><label class="field">增加额度<input name="amount" type="number" required min="1"></label><button class="btn primary">确认补充，保留历史消费</button></form></details></section>
+</section>
+<section id="authority-plans" class="authority-panel" aria-labelledby="authority-plans-title" data-authority-panel hidden>
+<div class="authority-panel-heading"><div><h2 id="authority-plans-title">秘书计划委托</h2><p>将指定计划的日常推进委托给当前账号的代理。</p></div><a class="btn ghost" href="#authority-permissions">返回秘书授权</a></div>
+<section class="card"><h2>托管已确认 Plan</h2><p>只接收当前登录人创建的干净草稿。确认完整业务内容后，个人Agent才能申请原 Plan 范围内的正常推进；超额修复和发布仍需各自能力。</p><div data-authority-record-table="drafts"></div><details class="authority-record-details"><summary>查看草稿完整业务内容与摘要</summary><pre id="authority-records-drafts" th:text="${drafts}"></pre></details><form id="manage-plan" class="form-grid authority-form"><input type="hidden" name="ownerId"><label class="field">选择Agent<select name="agentId" data-authority-agent-select required><option value="">请选择Agent</option></select></label><label class="field">Plan ID<input name="planId" required></label><label class="field">当前版本<input name="version" type="number" required></label><label class="field">已确认内容摘要<input name="specDigest" required></label><label class="field">到期时间<input name="expiresAt" type="datetime-local" required></label><button class="btn primary">确认托管此精确 Plan</button></form></section>
+</section>
+<section id="authority-execution" class="authority-panel" aria-labelledby="authority-execution-title" data-authority-panel hidden>
+<div class="authority-panel-heading"><div><h2 id="authority-execution-title">执行设置</h2><p>仅在需要调整 Agent 工具权限、工作范围或资源预算时使用。</p></div></div>
+<details class="authority-disclosure"><summary>预算与用量准入说明</summary><p class="callout ok-callout" th:unless="${accountingEnforced}">当前仅记录用量，不会因缺少预算或超额而阻止新工作；动作权限和人工暂停仍然有效。未知操作不会自动重试。</p><p class="callout warn-callout" th:if="${accountingEnforced}">当前已启用预算约束：需要完整预算、定价和单次预留；额度及未知计量会参与准入判断。</p></details>
+<section class="card"><h2>受控执行范围</h2><p th:text="${accountingEnforced ? '先确认工具、仓库范围和全部预算；预算缺省、到限或未知计量会阻止新工作。' : '先确认工具与仓库范围。预算为可选参考数据，不设累计次数、时间或费用门槛；实际消耗和未知项持续记录。'}"></p><p class="help">请勿填写私人策略或凭证。授权范围、人工暂停与撤销继续有效。</p>
+<div data-authority-record-table="policies"></div><details class="authority-record-details"><summary>查看完整执行政策</summary><pre id="authority-records-policies" th:text="${executionPolicies}"></pre></details><div data-authority-record-table="budgets"></div><details class="authority-record-details"><summary>查看完整预算记录</summary><pre id="authority-records-budgets" th:text="${executionBudgets}"></pre></details>
+<details class="authority-disclosure"><summary th:text="${accountingEnforced ? '确认执行政策与全部预算' : '确认执行范围（预算可选）'}"></summary><form id="execution-policy" class="form-grid authority-form"><label class="field full">已核对的执行政策（JSON）<textarea name="policy" required rows="12" aria-describedby="execution-policy-help"></textarea></label><p id="execution-policy-help" class="help">新 Plan 必须明确填写 riskStrategyVersion: 1。历史策略按版本 0 保持原授权；Owner 可在下一策略版本中明确升级。核对目标、工具与路径、命令资源限制后确认。仅记录模式可以省略 budget；若填写价格，费用按该价格估算。不会自动授予工具。</p><button class="btn primary" th:text="${accountingEnforced ? '确认此范围与全部预算' : '确认此执行范围'}"></button></form></details>
+<details class="authority-disclosure"><summary>暂停 / 恢复 / 撤销执行</summary><form id="execution-control" class="form-grid authority-form"><label class="field">Plan ID<input name="planId" required></label><label class="field">当前政策版本<input name="revision" type="number" min="1" required></label><label class="field">操作<select name="action"><option value="pause">暂停新工作</option><option value="resume">恢复新工作</option><option value="revoke">撤销，禁止新的工具操作</option></select></label><button class="btn primary">确认执行控制</button></form></details>
+<details class="authority-disclosure"><summary>固定任务输入与依据</summary><form id="execution-bind" class="form-grid authority-form"><label class="field">任务 ID<input name="taskId" required></label><label class="field full">已核对的固定输入引用（JSON）<textarea name="context" required rows="5"></textarea></label><button class="btn primary" th:text="${accountingEnforced ? '固定任务依据并消耗一次任务额度' : '固定任务依据并记录任务数'}"></button></form></details>
+<details class="authority-disclosure" th:if="${accountingEnforced}"><summary>明确追加预算</summary><form id="execution-increment" class="form-grid authority-form"><label class="field">决定 ID<input name="decisionId" required></label><label class="field">Plan ID<input name="planId" required></label><label class="field">预算维度<select name="dimension"><option>TIME_MS</option><option>TASKS</option><option>COST_MICROS</option><option>LOOP_BACKJUMPS</option></select></label><label class="field">循环 ID（仅回跳）<input name="loopId"></label><label class="field">明确追加量<input name="amount" type="number" min="1" required></label><label class="field">追加后的累计上限<input name="cumulativeCeiling" type="number" min="1" required></label><button class="btn primary">确认追加，保留全部历史消耗</button></form></details></section>
+</section>
+<section id="authority-audit" class="authority-panel" aria-labelledby="authority-audit-title" data-authority-panel hidden>
+<div class="authority-panel-heading"><div><h2 id="authority-audit-title">执行历史</h2><p>查看 Agent 做过什么、消耗多少资源；核对历史结果不会重新执行原操作。</p></div></div>
+<section class="card"><h2>执行回执</h2><p th:text="${accountingEnforced ? 'ADMITTED 只表示单次准入。UNKNOWN 保留额度并等待人工对账，不自动重试或回滚。' : 'ADMITTED 只表示单次准入。历史 UNKNOWN 会保留，不要求先核对历史计量才开始无关新工作；原任务不自动重试或回滚。'}"></p><div data-authority-record-table="receipts"></div><details class="authority-record-details"><summary>查看完整执行回执</summary><pre id="authority-records-receipts" th:text="${receipts}"></pre></details></section>
+<section class="card"><h2>正式交付与来源</h2><p>每份交付绑定任务、Attempt、固定输入、配置摘要和本地 Git 成果；仅展示实际命令及明确未运行的检查。</p><div data-authority-record-table="deliveries"></div><details class="authority-record-details"><summary>查看完整交付内容与来源</summary><pre id="authority-records-deliveries" th:text="${executionDeliveries}"></pre></details></section>
+<section class="card"><h2>受控操作及未知消耗核对</h2><p>依据固定任务、Attempt 和证据核验。对账不会重放操作。只有确认全部执行和进程已静止，才能释放任务资源。</p><div data-authority-record-table="effects"></div><details class="authority-record-details"><summary>查看完整操作记录</summary><pre id="authority-records-effects" th:text="${executionEffects}"></pre></details><div data-authority-record-table="meters"></div><details class="authority-record-details"><summary>查看完整计量记录</summary><pre id="authority-records-meters" th:text="${executionMeters}"></pre></details>
+<details class="authority-disclosure"><summary>核对受控操作结果</summary><form id="execution-reconcile" class="form-grid authority-form"><label class="field">操作 ID<input name="operationId" required></label><label class="field">实际结论<select name="conclusion"><option>SUCCEEDED</option><option>FAILED</option><option>NOT_STARTED</option></select></label><label class="field">证据引用<input name="evidenceRef" required></label><label class="field">证据 SHA-256<input name="evidenceDigest" required pattern="[0-9a-f]{64}"></label><button class="btn warn-btn">确认实际效果，不自动重试</button></form></details>
+<details class="authority-disclosure" id="execution-stop-panel">
+  <summary>确认任务与进程停止</summary>
+  <p class="help" th:if="${#lists.isEmpty(stopCandidates)}">当前没有待确认停止的执行。可刷新此页核对最新状态。</p>
+  <form th:unless="${#lists.isEmpty(stopCandidates)}" id="execution-stopped" class="form-grid authority-form">
+    <label class="field">选择中断的执行<select name="attemptId" required>
+      <option value="">选择计划和执行尝试</option>
+      <option th:each="candidate : ${stopCandidates}" th:value="${candidate.attemptId}" th:text="${candidate.label}"
+              th:attr="data-task=${candidate.taskId},data-plan=${candidate.planId},data-workflow=${candidate.workflow},data-evidence-ref=${candidate.evidenceRef},data-evidence-digest=${candidate.evidenceDigest}"></option>
+    </select></label>
+    <p id="execution-stop-evidence-note" class="help" role="status"></p>
+    <details id="execution-stop-evidence" hidden>
+      <summary>进程退出证据</summary>
+      <label class="field">退出证据引用<input name="evidenceRef" required></label>
+      <label class="field">证据 SHA-256<input name="evidenceDigest" required pattern="[0-9a-f]{64}"></label>
+    </details>
+    <label class="field"><input type="checkbox" name="allProcessesQuiescent" required>我已核验全部进程和工具已停止</label>
+    <button class="btn warn-btn" type="submit">确认停止并取消此任务</button>
+  </form>
+  <div id="execution-stop-next" class="form-actions" hidden>
+    <button id="execution-stop-retry" class="btn primary" type="button">Retry this step</button>
+    <a id="execution-stop-return" class="btn ghost">查看原工作流</a>
+  </div>
+</details>
+<details class="authority-disclosure"><summary>按证据补充未知消耗</summary><form id="execution-meter" class="form-grid authority-form"><label class="field">原 Attempt ID<input name="attemptId" required></label><label class="field">核实执行毫秒数（仅未知维度）<input name="actualElapsedMs" type="number" min="0"></label><label class="field">核实费用微单位（仅未知维度）<input name="actualCostMicros" type="number" min="0"></label><label class="field">计量证据引用<input name="evidenceRef" required></label><label class="field">证据 SHA-256<input name="evidenceDigest" required pattern="[0-9a-f]{64}"></label><button class="btn warn-btn">确认真实消耗并结清对应预留</button></form></details></section>
+<section class="card"><h2>未知效果人工对账</h2><p>仅在你核验了原固定 attempt 的证据后确认结论。此操作不会重放动作或返还额度。</p><details class="authority-disclosure"><summary>核对未知外部效果</summary><form id="reconcile-effect" class="form-grid authority-form"><label class="field">任务 ID<input name="taskId" required></label><label class="field">原 attempt<input name="attempt" type="number" min="1" required></label><label class="field">已核验结论<select name="conclusion"><option value="NO_EFFECT_CONFIRMED">确认没有发生外部效果</option><option value="EFFECT_CONFIRMED">确认外部效果已发生</option></select></label><label class="field">证据引用<input name="evidenceRef" required maxlength="2000"></label><button class="btn warn-btn">确认对账，不执行重试</button></form></details></section>
+</section>
+<div id="authority-identities" hidden><span th:each="delegate : ${delegates}" data-authority-identity th:attr="data-agent=${delegate['worker_id']},data-owner=${delegate['owner_id']}"></span></div>
+<p class="authority-page-note">本页展示打开时的记录。操作完成后刷新状态；页面中的记录数量不代表执行成功。</p>
+</div></main></div><dialog id="permission-confirm" class="workspace-confirm" aria-labelledby="permission-confirm-title"><div class="workspace-confirm__top">动作授权确认</div><div class="workspace-confirm__body"><h2 id="permission-confirm-title"></h2><p id="permission-confirm-note"></p></div><div class="workspace-confirm__target"><span>本次授权对象与范围</span><strong id="permission-confirm-target"></strong></div><div class="workspace-confirm__footer"><button id="permission-confirm-dismiss" type="button" class="btn ghost">返回</button><button id="permission-confirm-submit" type="button" class="btn primary">确认</button></div></dialog><script src="/ui/console.js"></script></body></html>
