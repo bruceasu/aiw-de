@@ -10,7 +10,7 @@
     'Plane schedules':['Plane 定时安排'], 'Arrange text work':['安排文字工作'],
     'Schedule':['定时安排'], 'Save arrangement':['保存安排'], 'No arrangements yet':['尚无定时安排'],
     'First time (browser time zone)':['首次时间（浏览器时区）'], 'Repeat':['重复方式'],
-    'Once':['仅一次'], 'Every day':['每天'], 'Every week':['每周'], 'Time zone':['时区'],
+    'Once':['仅一次'], 'Every day':['每天'], 'Weekdays':['周一至周五'], 'Weekends':['周六和周日'], 'Every week':['每周'], 'Time zone':['时区'],
     'Pause arrangement':['暂停自动启动'], 'Checked; resume arrangement':['已核对，恢复安排'],
     'Run once now':['现在执行一次'], 'Skip occurrence':['跳过本次'], 'Reschedule':['改期'], 'Disable arrangement':['停用安排'],
     'View execution':['查看本次执行'], 'ACTIVE':['自动安排中'], 'NEEDS_CONFIRMATION':['等待你决定'], 'TRIGGERED':['本次已启动'],

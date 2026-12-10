@@ -56,7 +56,7 @@ public class WorkflowSchedules {
         String actor=actor(session);grants.human(actor,"A05");boundary.lock();
         if(input==null||input.spec()==null||input.repeat()==null||input.zone()==null)throw new IllegalArgumentException("Workflow, repeat and time zone required");
         ActionPermissionContract.uuid(input.requestId());
-        if(!Set.of("ONCE","DAILY","WEEKLY").contains(input.repeat()))throw new IllegalArgumentException("Choose once, daily or weekly");
+        if(!Set.of("ONCE","DAILY","WEEKLY","WORKDAY","WEEKEND").contains(input.repeat()))throw new IllegalArgumentException("Choose a supported repeat rule");
         if(input.spec().nodes().stream().anyMatch(WorkflowRuns.Node::workspaceTools)||!input.spec().commands().isEmpty())
             throw new IllegalArgumentException("Schedules currently support text workflows only");
         if(input.spec().nodes().stream().anyMatch(n->n.rule()!=null&&n.rule().source().equals("INPUT")))
@@ -71,16 +71,31 @@ public class WorkflowSchedules {
         if(input.firstAt()<=System.currentTimeMillis())throw new IllegalArgumentException("Choose a future first time");
         workflows.validateProfileReferences(input.spec());
         var first=Instant.ofEpochMilli(input.firstAt()).atZone(zone);
+        validateFirstDay(input.repeat(), first);
         repo.jdbc().update("""
             INSERT INTO workflow_schedule(id,actor,owner_id,request_digest,spec_json,repeat_kind,zone_id,local_time,weekday,next_ms,state,message,version,updated_ms)
             VALUES(?,?,?,?,?,?,?,?,?,?,'ACTIVE','Arrangement saved; the current content is frozen',0,?)
             """,input.requestId(),actor,owners.currentOwner(),digest,repo.encode(input.spec()),input.repeat(),zone.getId(),first.toLocalTime().withNano(0).toString(),first.getDayOfWeek().getValue(),input.firstAt(),System.currentTimeMillis());
         return view(row(input.requestId()));
     }
+    private static void validateFirstDay(String repeat, ZonedDateTime first) {
+        boolean weekend = first.getDayOfWeek().getValue() >= 6;
+        if (("WORKDAY".equals(repeat) && weekend) || ("WEEKEND".equals(repeat) && !weekend))
+            throw new IllegalArgumentException("Choose a first date that matches the repeat rule");
+    }
     /** Next local calendar occurrence; a DST overlap produces one occurrence, not two. */
     static long next(String repeat,String zone,String localTime,int weekday,long after) {
         ZoneId id=ZoneId.of(zone);var time=LocalTime.parse(localTime);var current=Instant.ofEpochMilli(after).atZone(id);
         LocalDate date=current.toLocalDate();
+        if (repeat.equals("WORKDAY") || repeat.equals("WEEKEND")) {
+            while (true) {
+                var candidate = date.atTime(time).atZone(id).withEarlierOffsetAtOverlap();
+                boolean weekend = date.getDayOfWeek().getValue() >= 6;
+                if (weekend == repeat.equals("WEEKEND") && candidate.toInstant().isAfter(current.toInstant()))
+                    return candidate.toInstant().toEpochMilli();
+                date = date.plusDays(1);
+            }
+        }
         if(repeat.equals("WEEKLY"))date=date.plusDays(Math.floorMod(weekday-date.getDayOfWeek().getValue(),7));
         else if(!repeat.equals("DAILY"))throw new IllegalArgumentException("A one-time arrangement has no next occurrence");
         var candidate=date.atTime(time).atZone(id).withEarlierOffsetAtOverlap();
@@ -109,6 +124,7 @@ public class WorkflowSchedules {
             case "reschedule" -> {
                 if(input.firstAt()==null||input.firstAt()<=now)throw new IllegalArgumentException("Choose a future first time");
                 var first=Instant.ofEpochMilli(input.firstAt()).atZone(ZoneId.of((String)row.get("zone_id")));
+                validateFirstDay((String) row.get("repeat_kind"), first);
                 repo.jdbc().update("UPDATE workflow_schedule SET local_time=?,weekday=? WHERE id=?",first.toLocalTime().withNano(0).toString(),first.getDayOfWeek().getValue(),id);
                 changed(row,"ACTIVE",input.firstAt(),"User rescheduled after checking the prior result",checked);
             }

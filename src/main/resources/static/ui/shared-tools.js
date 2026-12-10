@@ -16,7 +16,7 @@
     }
     const response = await fetch('/api/r1/tools' + path, options);
     const value = await response.json().catch(() => null);
-    if (!response.ok || !value) throw new Error(value?.error || '工具目录请求失败。');
+    if (!response.ok || !value) throw new Error(value?.detail || value?.message || value?.error || '工具目录请求失败。');
     return value;
   }
 
@@ -162,5 +162,40 @@
       finally { button.disabled = false; }
     };
   }
+  const osForm = byId('os-form'), osStatus = byId('os-status');
+  async function refreshOs() {
+    try {
+      const data = await api('/os-schedules');
+      osForm.hidden = !data.enabled;
+      byId('os-list').replaceChildren();
+      if (!data.enabled) { osStatus.textContent = '尚未配置服务器脚本目录。'; return; }
+      const select = osForm.elements.script, previous = select.value;
+      select.replaceChildren(...data.scripts.map(name => new Option(name, name)));
+      if (data.scripts.includes(previous)) select.value = previous;
+      osStatus.textContent = data.tasks ? '' : '暂无已登记的系统任务。';
+      for (const line of data.tasks.split(/\r?\n/).filter(Boolean)) {
+        const row = document.createElement('p'), remove = document.createElement('button');
+        const name = line.split(' · ')[0];
+        row.textContent = line + ' ';
+        remove.className = 'btn ghost'; remove.textContent = '取消任务';
+        remove.onclick = async () => {
+          if (!window.confirm('取消服务器计划任务 ' + name + '？')) return;
+          try { await api('/os-schedules/' + encodeURIComponent(name) + '/delete', {}); await refreshOs(); }
+          catch (error) { osStatus.textContent = error.message; }
+        };
+        row.append(remove); byId('os-list').append(row);
+      }
+    } catch (error) { osStatus.textContent = error.message; }
+  }
+  osForm.elements.frequency.onchange = () => {
+    osForm.elements.time.type = osForm.elements.frequency.value === 'once' ? 'datetime-local' : 'time';
+  };
+  osForm.onsubmit = async event => {
+    event.preventDefault();
+    try { await api('/os-schedules', Object.fromEntries(new FormData(osForm))); await refreshOs(); }
+    catch (error) { osStatus.textContent = error.message; }
+  };
+  byId('os-refresh').onclick = refreshOs;
+  byId('os-schedules').ontoggle = event => { if (event.target.open) refreshOs(); };
   load();
 })();

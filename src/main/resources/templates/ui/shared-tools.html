@@ -13,6 +13,20 @@
     <header th:replace="~{ui/fragments :: topbar('工具目录','登记和查找 MCP 与 HTTP 工具。')}"></header>
     <div class="content">
       <p id="tool-status" class="help" role="status"></p>
+      <details class="card section" id="os-schedules">
+        <summary>服务器计划任务</summary>
+        <p class="help">由服务器操作系统按服务器当地时间运行。关闭 AIW 后，已登记的任务仍由系统调度。</p>
+        <p id="os-status" role="status"></p>
+        <form id="os-form" hidden>
+          <label class="field">名称<input name="name" pattern="[a-z][a-z0-9\-]{0,39}" required placeholder="daily-backup"></label>
+          <label class="field">服务器脚本<select name="script" required></select></label>
+          <label class="field">重复<select name="frequency"><option value="day">每天</option><option value="workday">周一至周五</option><option value="weekend">周六和周日</option><option value="once">仅一次</option></select></label>
+          <label class="field">运行时间<input type="time" name="time" required></label>
+          <button class="btn primary">登记系统任务</button>
+        </form>
+        <div id="os-list"></div>
+        <button type="button" class="btn ghost" id="os-refresh">刷新系统任务</button>
+      </details>
       <section class="command-panel console-list">
         <form id="tool-search" class="console-list-toolbar">
           <label class="field">关键字<input name="q" type="search" maxlength="120" placeholder="名称、标识或操作"></label>
