@@ -57,6 +57,7 @@ public class WorkflowSchedules {
         if(input==null||input.spec()==null||input.repeat()==null||input.zone()==null)throw new IllegalArgumentException("Workflow, repeat and time zone required");
         ActionPermissionContract.uuid(input.requestId());
         if(!Set.of("ONCE","DAILY","WEEKLY","WORKDAY","WEEKEND").contains(input.repeat()))throw new IllegalArgumentException("Choose a supported repeat rule");
+        if(input.spec().checkBrief())throw new IllegalArgumentException("A checked brief needs a new source for each manual start.");
         if(input.spec().nodes().stream().anyMatch(WorkflowRuns.Node::workspaceTools)||!input.spec().commands().isEmpty())
             throw new IllegalArgumentException("Schedules currently support text workflows only");
         if(input.spec().nodes().stream().anyMatch(n->n.rule()!=null&&n.rule().source().equals("INPUT")))

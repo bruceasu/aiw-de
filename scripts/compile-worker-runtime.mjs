@@ -33,8 +33,8 @@ for (const file of ["workflow-editor.js", "workflows.js", "configurations.js", "
 const pyDirectory = path.join(root, "workers/process-python");
 const pythonFiles = (await readdir(pyDirectory)).filter(file => file.endsWith(".py") && !file.startsWith("test_"))
   .map(file => path.join(pyDirectory, file));
-for (const directory of ["aiw_worker", "platform_adapters"]) {
-  const pythonPackage = path.join(pyDirectory, directory);
+for (const pythonPackage of [path.join(pyDirectory, "aiw_worker"), path.join(pyDirectory, "aiw_model"),
+                             path.join(root, "src/main/python")]) {
   for (const file of await readdir(pythonPackage, { recursive: true })) {
     if (file.endsWith(".py")) pythonFiles.push(path.join(pythonPackage, file));
   }

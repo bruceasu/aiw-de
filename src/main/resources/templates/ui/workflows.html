@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" th:content="${csrfToken}">
-  <title th:text="${workflowTitle}">Workflows</title><link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css"><link rel="stylesheet" href="/ui/workflows.css?v=advanced-skills-1">
-  <script src="/ui/appearance.js"></script><script src="/ui/workflows.js?v=task-windows-1" defer></script>
+  <title th:text="${workflowTitle}">Workflows</title><link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css"><link rel="stylesheet" href="/ui/workflows.css?v=brief-1">
+  <script src="/ui/appearance.js"></script><script src="/ui/workflows.js?v=brief-1" defer></script>
 </head>
 <body th:attr="data-wf-mode=${workflowMode},data-wf-admin=${canAdmin},data-wf-task-page=${taskPage},data-wf-task-execution=${taskExecution}"><div class="app"><aside th:replace="~{ui/fragments :: nav(${workflowMode})}"></aside><main class="main">
   <header th:replace="~{ui/fragments :: topbar(${workflowTitle},${workflowSubtitle})}"></header>
@@ -22,6 +22,7 @@
           <h2 data-wf-label="Saved workflows">Saved workflows</h2>
           <button type="button" class="btn ghost" data-wf-sample data-wf-label="After-sales example">After-sales example</button>
           <button type="button" class="btn ghost" data-wf-verify-sample data-wf-label="Implement and verify">Implement and verify</button>
+          <button type="button" class="btn ghost" data-wf-brief-sample data-wf-label="Weekly brief">Weekly brief</button>
           <button type="button" class="btn primary" data-wf-new="workflow" data-wf-label="New workflow">New workflow</button>
         </div>
         <div class="table-wrap wf-workflow-table">
@@ -134,6 +135,18 @@
       <section class="card" data-wf-editor hidden><h2 data-wf-label="Workflow definition">Workflow definition</h2>
         <label class="field"><span data-wf-label="Name">Name</span><input data-wf-title maxlength="160"></label>
         <label class="field"><span data-wf-label="Goal and completion conditions">Goal and completion conditions</span><textarea data-wf-goal maxlength="8000" rows="3"></textarea></label>
+        <label class="wf-brief-toggle"><input type="checkbox" data-wf-check-brief><span data-wf-label="Check weekly brief evidence">Check weekly brief evidence</span></label>
+        <p class="wf-brief-notice" data-wf-brief-error role="alert"></p>
+        <section class="wf-brief" data-wf-brief-settings hidden>
+          <p data-wf-label="Check progress, risk and decision against this run’s source. Unsupported drafts wait for written changes. You decide whether to accept.">Check progress, risk and decision against this run’s source. Unsupported drafts wait for written changes. You decide whether to accept.</p>
+          <p class="help" data-wf-label="One text task with owner review and revision. No file access, shared tools, commands or schedules.">One text task with owner review and revision. No file access, shared tools, commands or schedules.</p>
+          <div class="wf-actions">
+            <button type="button" class="btn ghost" data-wf-brief-test="pass" data-wf-label="Try a supported brief">Try a supported brief</button>
+            <button type="button" class="btn ghost" data-wf-brief-test="fail" data-wf-label="Try a faulty brief">Try a faulty brief</button>
+          </div>
+          <p class="help" data-wf-label="Trials use sample data only. No employee or model is called.">Trials use sample data only. No employee or model is called.</p>
+          <div data-wf-brief-trial role="status"></div>
+        </section>
         <div data-wf-definition-sources></div>
         <p class="help" data-wf-label="Saved workflows are reusable. Every start creates a separate run from a frozen copy; later edits do not change existing runs.">Saved workflows are reusable. Every start creates a separate run from a frozen copy; later edits do not change existing runs.</p>
         <div class="wf-builder">
@@ -151,12 +164,29 @@
           </section>
           <section class="wf-builder-panel"><h3 data-wf-label="Step settings">Step settings</h3><div data-wf-nodes></div></section>
         </div>
+        <div data-wf-non-brief>
         <label class="field"><span><input type="checkbox" data-wf-shell><span data-wf-label="Allow autonomous project commands">Allow autonomous project commands</span></span></label><p class="help" data-wf-label="Use only with a trusted Worker account. Commands have the same file and network access as the Worker account.">Use only with a trusted Worker account. Commands have the same file and network access as the Worker account.</p>
         <details><summary data-wf-label="Extra command profiles (optional, advanced)">Extra command profiles (optional, advanced)</summary><p class="help" data-wf-label="Most workflows should leave this empty. It describes fixed command profiles for a connected Linux or WSL Worker; it does not grant command permission. Each command still needs separate authorization.">Most workflows should leave this empty. It describes fixed command profiles for a connected Linux or WSL Worker; it does not grant command permission. Each command still needs separate authorization.</p><p class="help" data-wf-label="Use the task instructions above for natural-language requests. This box only lists fixed command IDs and arguments; unlisted commands cannot be selected by the Worker.">Use the task instructions above for natural-language requests. This box only lists fixed command IDs and arguments; unlisted commands cannot be selected by the Worker.</p><label class="field"><span data-wf-label="Command profiles (JSON)">Command profiles (JSON)</span><textarea data-wf-commands class="command-json" rows="5" maxlength="16000" spellcheck="false" aria-label="Command profiles JSON" placeholder="[]">[]</textarea></label></details>
+        </div>
         <div class="wf-actions"><button class="btn primary" data-wf-save>Save workflow</button></div>
-        <hr><label class="field"><span data-wf-label="Information for this run">Information for this run</span><textarea data-wf-input maxlength="32000" rows="6"></textarea></label><p class="help" data-wf-label="Enter facts or case details that change each time you run this workflow. Shared documents and methods belong under Task sources above.">Enter facts or case details that change each time you run this workflow. Shared documents and methods belong under Task sources above.</p>
-        <p class="help" data-wf-label="Rule steps need a JSON object as input.">Rule steps need a JSON object as input.</p>
-        <label class="field"><span data-wf-label="Working location (optional)">Working location (optional)</span><input data-wf-location maxlength="4096"></label>
+        <hr><label class="field"><span data-wf-non-brief data-wf-label="Information for this run">Information for this run</span><span data-wf-brief-only hidden data-wf-label="Source for this brief">Source for this brief</span><span class="wf-brief-notice" data-wf-brief-missing role="alert"></span><textarea data-wf-input maxlength="32000" rows="6"></textarea></label><p class="help" data-wf-non-brief data-wf-label="Enter facts or case details that change each time you run this workflow. Shared documents and methods belong under Task sources above.">Enter facts or case details that change each time you run this workflow. Shared documents and methods belong under Task sources above.</p>
+        <p class="help" data-wf-non-brief data-wf-label="Rule steps need a JSON object as input.">Rule steps need a JSON object as input.</p>
+        <p class="help" data-wf-brief-only hidden data-wf-label="Paste this period’s source here. Only the original text counts as evidence.">Paste this period’s source here. Only the original text counts as evidence.</p>
+        <section th:if="${workflowKnowledge == true}" data-wf-knowledge>
+          <p class="help" data-wf-brief-only hidden data-wf-label="If you select a knowledge document, only its body counts as evidence. The text above is then used as instructions.">If you select a knowledge document, only its body counts as evidence. The text above is then used as instructions.</p>
+          <details class="wf-skill-settings">
+            <summary data-wf-label="Knowledge for this run (optional)">Knowledge for this run (optional)</summary>
+            <p class="help" data-wf-label="Choose one document. Its text stays in this execution and is shared with its workers. It is never saved to the workflow definition.">Choose one document. Its text stays in this execution and is shared with its workers. It is never saved to the workflow definition.</p>
+            <form>
+              <label class="field"><span data-wf-label="Search approved documents">Search approved documents</span><input name="query" type="search" required maxlength="200" autocomplete="off"></label>
+              <button type="submit" class="btn ghost" data-wf-label="Search knowledge">Search knowledge</button>
+            </form>
+            <div data-wf-knowledge-results></div>
+          </details>
+          <div data-wf-knowledge-selected></div>
+          <p class="help" role="status" data-wf-knowledge-status></p>
+        </section>
+        <label class="field" data-wf-non-brief><span data-wf-label="Working location (optional)">Working location (optional)</span><input data-wf-location maxlength="4096"></label>
         <p class="help" data-wf-label="Starting freezes this definition for this execution. Later edits do not change existing executions.">Starting freezes this definition for this execution. Later edits do not change existing executions.</p>
         <button class="btn primary" data-wf-start>Start execution</button>
       </section>
@@ -289,6 +319,7 @@
           </form>
         </section>
         <div data-wf-input-receipts></div>
+        <div data-wf-brief-current></div>
         <section data-wf-answer hidden><h3 data-wf-question></h3><div data-wf-answer-options class="wf-actions"></div>
           <form data-wf-answer-form><label class="field"><span data-wf-label="Your answer">Your answer</span><textarea name="answer" required maxlength="8000" rows="3"></textarea></label><button class="btn primary" data-wf-label="Answer and continue">Answer and continue</button></form>
         </section>

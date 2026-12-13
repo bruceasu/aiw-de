@@ -2,6 +2,72 @@
   'use strict';
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
   const words = {
+    'Weekly brief':['每周项目简报'],
+    'Check weekly brief evidence':['核验每周简报依据'],
+    'Check progress, risk and decision against this run’s source. Unsupported drafts wait for written changes. You decide whether to accept.':['逐项核对进展、风险和待决事项的引文。依据不符时暂停，等你写明修改要求。通过后由你验收。'],
+    'One text task with owner review and revision. No file access, shared tools, commands or schedules.':['只支持一个文字任务、本人验收和退修。不能授权文件操作、共享工具、命令或定时执行。'],
+    'Try a supported brief':['试算合格样例'],
+    'Try a faulty brief':['试算不合格样例'],
+    'Trials use sample data only. No employee or model is called.':['只核对样例，不派工、不调用模型。'],
+    'Source for this brief':['本期简报原文'],
+    'Paste this period’s source here. Only the original text counts as evidence.':['请在这里粘贴本期原文。后续补充和修改要求不作为引文依据。'],
+    'If you select a knowledge document, only its body counts as evidence. The text above is then used as instructions.':['如选用知识库文档，仅以该文档的正文为依据。上方文字会用作任务说明。'],
+    'Paste the original text for this period.':['请粘贴本期原文。'],
+    'The source needs at least four letters or digits for a quote.':['原文须含至少四个文字或数字，才能提供可核对的引文。'],
+    "Paste this period's source or select a knowledge document.":['请粘贴本期原文或选用知识库资料。'],
+    'Brief checks allow text only. Remove file, command and shared tool access.':['简报仅支持文字任务，请移除文件操作、命令和共享工具授权。'],
+    'Use one task followed by owner review, with exits for completion and written revision.':['请使用一个任务，接本人验收、完成和填写退修要求的步骤。可从“每周项目简报”示例开始。'],
+    'Leave the working location empty for a text brief.':['文字简报请留空工作位置。'],
+    'A checked brief needs a new source for each manual start.':['核验简报需要逐次提供原文，请手动启动。'],
+    'Write your instructions before continuing this brief.':['请写明本次要求，再继续处理简报。'],
+    'The trial report exceeds 8000 characters.':['试算报告超过 8000 字。'],
+    'Summarize project progress, risks and decisions for the owner.':['为负责人整理项目进展、风险和待决事项。'],
+    'Prepare the brief':['编写简报'],
+    'Summarize the supplied records and include a direct quote for each finding. Stop if evidence or permission is missing.':['根据本期记录编写简报，每项结论附上原文引文。缺依据或权限时停下。'],
+    'Review the brief':['本人验收'],
+    'Check the meaning of each quote and any omissions before accepting.':['请确认引文能支持对应结论，并检查有无遗漏，再决定是否验收。'],
+    'Write the changes':['填写修改要求'],
+    'Describe the correction. If you need different evidence, stop and start again with a new source.':['请写明修改要求。如需更换依据，请停止本次执行，用新资料重新开始。'],
+    'Accept':['验收通过'],'Request changes':['要求修改'],
+    'BRIEF_CHECK':['简报依据核验','Brief evidence check'],
+    'Sample source':['样例原文'],'Source version':['依据版本'],
+    'All three quotes found. Review the conclusions and omissions.':['三项引文均在原文中。请判断结论是否成立、有无遗漏。'],
+    'Evidence check failed. The draft needs attention.':['核验未通过，草稿待处理。'],
+    'Project progress':['项目进展'],'Project risk':['项目风险'],'Decision needed':['待决事项'],
+    'Quote found':['找到原文'],'Missing finding or quote':['缺少结论或引文'],
+    'Quote not found in the source':['原文中没有这段引文'],
+    'Use at least four letters or digits from the source':['引文至少要有四个文字或数字'],
+    'Invalid brief format. Each finding and quote may use up to 400 characters.':['简报格式不符。每项结论和引文各限 400 字。'],
+    'This is not the source version selected for this run.':['报告引用的版本与本次原文不符。'],
+    'The employee needs more evidence.':['员工报告缺少必要资料。'],
+    'The employee needs permission. Stop and check the scope.':['员工报告权限不足，请停止并核对授权范围。'],
+    'Knowledge for this run (optional)':['本次执行的知识库资料（可选）'],
+    'Choose one document. Its text stays in this execution and is shared with its workers. It is never saved to the workflow definition.':['可选一份资料。正文会保存在本次执行记录中，供本次员工使用。工作流定义和下次执行不会带入正文。'],
+    'Search approved documents':['搜索已授权的资料'],
+    'Search knowledge':['搜索知识库'],
+    'Enter a knowledge search of 1 to 200 characters.':['请输入 1 至 200 个字符的关键词。'],
+    'Choose a document and version from the search results.':['请从搜索结果中选择资料和版本。'],
+    'No matching documents available to cite.':['未找到可引用的资料。'],
+    'Some results are unavailable or cannot be cited.':['部分资料暂不可用或无法引用。'],
+    'More matches exist. Narrow your search.':['还有其他结果，请缩小搜索范围。'],
+    'Preview document':['预览全文'],
+    'Source and exact version':['来源和完整版本'],
+    'Use this version for this run':['仅本次使用这个版本'],
+    'Discard preview':['放弃预览'],
+    'Selected for this run':['本次已选资料'],
+    'External source. Check that the content is still applicable before using it.':['外部资料的时效未知。请确认内容仍然适用，再选用这个版本。'],
+    'Preview the knowledge document before starting.':['请先预览知识库资料。'],
+    'Use this version or discard the preview before starting.':['请先选用这个版本或放弃预览，再启动。'],
+    'Choose a complete document of up to 12000 characters.':['只可引用全文，请选用不超过 12000 字的资料。'],
+    'Knowledge changed or cannot be cited. Search and review it again.':['资料已变化或无法引用，请重新搜索并核对。'],
+    'Knowledge missing or access denied. Check the document and permissions.':['资料不存在或无权读取，请核对资料和权限。'],
+    'Check the knowledge HTTPS address and read-only token file.':['请检查知识库 HTTPS 地址和只读令牌文件。'],
+    'Knowledge is unavailable or returned an invalid response. Check the connection and retry.':['知识库无法连接或响应无效，请检查连接后重试。'],
+    'KNOWLEDGE':['本次引用的知识库版本','Knowledge version used for this run'],
+    'Workflow draft. Check and save before starting.':['工作流草稿，请先检查并保存，再决定是否启动。'],
+    'This version is no longer accepted.':['这个交付版本已不再处于验收通过状态。'],
+    'The draft changed. Open the latest draft.':['工作方法已更新，请重新打开最新草稿。'],
+    'Open an active business record first.':['请先打开跟进中的业务事项。'],
     'See attached images.':['请查看所附图片。'],
     'WORKBENCH':['已送往员工工作台，可在工作台查看回执'],
     'Acceptance criteria (optional)':['验收条件（可选）'], 'Required checks':['必需检查'],
@@ -85,7 +151,7 @@
     'Preparing task context':['整理任务上下文'],
     'Running model and tools':['运行模型和工具'],
     'Writing final report':['整理最终报告'],
-    'DRAFT_RESULT':['补充前的结果草稿'],
+    'DRAFT_RESULT':['结果草稿','Draft result'],
     'Delivering task result':['交付任务结果'],
     'The workspace is locked and the Worker could not identify its owner. Check for an existing execution before retrying.':['工作区已锁定，Worker 无法识别持有者。重试前请检查是否有其他执行仍在使用该目录。'],
     'The Worker lease expired. Its process and external effects are not confirmed. Inspect the existing execution and request stop or reconcile it before choosing a retry.':['Worker 租约已过期，进程和外部操作的结果尚未确认。请先查看原执行并请求停止或核对结果，再决定是否重试。'],
@@ -484,7 +550,9 @@
     {key:'rule',title:t('Field rule'),kind:'RULE',instruction:'',next:null,branches:{match:'end',otherwise:'end'},rule:ruleDefaults()},
     {key:'end',title:t('Done'),kind:'END',instruction:'',next:null,branches:{}}]};}
   function showEditor(definition) {
+    clearKnowledge();
     selectedRun=null;editing=structuredClone(definition || {id:null,version:0,spec:singleSpec()});
+    briefSettings();
     for(const editor of stepImageEditors.values())editor.picker.clear();
     stepImageEditors.clear();
     goalImages.restore(editing.spec.images||[]);startImages.clear();
@@ -502,6 +570,72 @@
     panel('editor');renderNodes();graph($('[data-wf-definition-graph]'),editing.spec);status('');
   }
   function field(label,input) {const wrapper=element('label',undefined,'field');wrapper.append(element('span',t(label)),input);return wrapper;}
+  const knowledgePanel=$('[data-wf-knowledge]');
+  let runReference=null;
+  function clearKnowledge(){
+    runReference=null;
+    if(!knowledgePanel)return;
+    const search=knowledgePanel.querySelector('details');
+    search.hidden=false;search.open=false;
+    const form=knowledgePanel.querySelector('form');form.hidden=false;form.reset();
+    $('[data-wf-knowledge-results]').replaceChildren();
+    $('[data-wf-knowledge-selected]').replaceChildren();
+    $('[data-wf-knowledge-status]').textContent='';
+  }
+  if(knowledgePanel){
+    const form=knowledgePanel.querySelector('form'),results=$('[data-wf-knowledge-results]');
+    const message=$('[data-wf-knowledge-status]');
+    const plain=(tag,text)=>{
+      const n=element(tag,text,'wf-instructions');n.dataset.i18nSkip='';return n;
+    };
+    const load=(action,input,render)=>act(async()=>{
+      message.textContent='';
+      try{render(await api('/knowledge/'+action,input));}
+      catch(error){
+        message.textContent=t(error instanceof TypeError?'Knowledge is unavailable or returned an invalid response. Check the connection and retry.':error.message);
+      }
+    });
+    function preview(snapshot){
+      form.hidden=true;
+      const body=plain('pre',snapshot.content);
+      body.dataset.wfPreview='';
+      const source=element('details',undefined,'wf-event');
+      source.append(element('summary',t('Source and exact version')),plain('pre',snapshot.citation));
+      const title=snapshot.title+' · '+new Date(snapshot.updatedAt).toLocaleString();
+      const use=button('Use this version for this run',()=>{
+        runReference=snapshot.reference;
+        $('[data-wf-brief-missing]').textContent='';
+        const selected=element('details',undefined,'wf-event');
+        delete body.dataset.wfPreview;
+        selected.append(plain('summary',t('Selected for this run')+' · '+title),body,source);
+        $('[data-wf-knowledge-selected]').replaceChildren(selected,button('Remove',clearKnowledge));
+        results.replaceChildren();form.reset();knowledgePanel.querySelector('details').hidden=true;
+        message.textContent='';
+      });
+      use.className='btn primary';
+      const actions=element('div',undefined,'wf-actions');
+      actions.append(use,button('Discard preview',clearKnowledge));
+      results.replaceChildren(plain('strong',title),body,source);
+      if(snapshot.freshness==='unknown')results.append(element('p',t('External source. Check that the content is still applicable before using it.')));
+      results.append(actions);
+    }
+    form.onsubmit=event=>{
+      event.preventDefault();
+      results.replaceChildren();
+      load('search',{query:form.elements.query.value.trim()},data=>{
+        if(!data.items.length)results.append(element('p',t('No matching documents available to cite.')));
+        if(!data.complete)results.append(element('p',t('Some results are unavailable or cannot be cited.'),'help'));
+        if(data.hasMore)results.append(element('p',t('More matches exist. Narrow your search.'),'help'));
+        for(const hit of data.items){
+          const item=element('section',undefined,'wf-event');
+          const {documentId,revision}=hit;
+          item.append(plain('strong',hit.title),plain('p',new Date(hit.updatedAt).toLocaleString()+' · '+documentId),plain('pre',hit.excerpt),
+            button('Preview document',()=>load('preview',{documentId,revision},preview)));
+          results.append(item);
+        }
+      });
+    };
+  }
   function renderSources(host,values,change){
     host.replaceChildren(element('h3',t('Task sources')),element('p',t('Attach notes or methods to this task or saved workflow. They are sent with each run. A written method here is not installed as a shared Skill. Up to 8 sources, 128 KiB each, 512 KiB total.'),'help'));
     const kind=element('select');kind.append(new Option(t('Reference knowledge'),'knowledge'),new Option(t('Task method'),'skill'));
@@ -706,7 +840,7 @@
             renderNodes();
           };
           section.append(field('Runtime profile',profile));
-          if(document.body.dataset.wfAdmin==='true'){
+          if(!editing.spec.checkBrief&&document.body.dataset.wfAdmin==='true'){
             const picker=element('div',undefined,'wf-skill-picker');
             renderSharedTools(picker,node.sharedTools||[],values=>{if(values.length)node.sharedTools=values;else delete node.sharedTools;});
             section.append(field('Shared read-only tools',picker));
@@ -729,7 +863,7 @@
             section.append(field('Candidate runtime profiles',picker));
           }
         }
-        if(node.kind==='TASK'){const files=element('input');files.type='checkbox';files.checked=!!node.workspaceTools;files.onchange=()=>node.workspaceTools=files.checked;section.append(field('Work on files in this location',files));}
+        if(node.kind==='TASK'&&!editing.spec.checkBrief){const files=element('input');files.type='checkbox';files.checked=!!node.workspaceTools;files.onchange=()=>node.workspaceTools=files.checked;section.append(field('Work on files in this location',files));}
         if(['TASK','DECISION'].includes(node.kind)){
           const select=element('select');select.dataset.i18nSkip='';
           memberOptions(select,node.memberId||node.assignment||'GENERAL');
@@ -961,8 +1095,8 @@
         openEditorWindow(definition);
       });
       name.append(link);
-      controls.append(button('Make a copy',()=>openEditorWindow({id:null,version:0,spec:definition.spec})),
-        button('Schedule',()=>act(()=>arrange(definition.spec))));
+      controls.append(button('Make a copy',()=>openEditorWindow({id:null,version:0,spec:definition.spec})));
+      if(!definition.spec.checkBrief)controls.append(button('Schedule',()=>act(()=>arrange(definition.spec))));
       actions.append(controls);row.append(name,actions);list.append(row);
     }
     const runs=$('[data-wf-executions]');runs.replaceChildren();
@@ -1221,8 +1355,8 @@
     if(!events.length)host.append(element('p',t('No recorded activity for this step.'),'help'));
     for(const event of events) {
       const item=element('details',undefined,'wf-event');
-      item.open=['RESULT','RULE_RESULT','QUESTION','FAILED'].includes(event.type);
-      item.append(element('summary',new Date(event.time).toLocaleTimeString()+' · '+t(event.type)),element('pre',event.content));
+      item.open=['BRIEF_CHECK','RULE_RESULT','QUESTION','FAILED'].includes(event.type)||(!run.spec.checkBrief&&event.type==='RESULT');
+      item.append(element('summary',new Date(event.time).toLocaleTimeString()+' · '+t(event.type)),briefEvent(event));
       appendAnswerImages(item,run,event);
       host.append(item);
     }
@@ -1430,7 +1564,7 @@
     $('[data-wf-confirm-stop]').hidden=!task||!(interrupted||run.state==='STOPPING'&&data.activity?.stale);
     const inspect=$('[data-wf-inspect]');inspect.hidden=!task||!data.activity?.attemptId;
     if(!inspect.hidden)inspect.href='/ui/configurations?'+new URLSearchParams({view:'workbench',source:task.requiredCapabilities.includes('execution-guard-v1')?'guarded':'native',plan:run.id,task:task.id.value||task.id,attempt:data.activity.attemptId})+'#worker-run';
-    $('[data-wf-supplement]').hidden=interrupted||!['RUNNING','PAUSED','WAITING_USER','WAITING_MEMBER'].includes(run.state);
+    $('[data-wf-supplement]').hidden=interrupted||(run.spec.checkBrief&&run.state==='WAITING_USER')||!['RUNNING','PAUSED','WAITING_USER','WAITING_MEMBER'].includes(run.state);
     const inputReceipts=$('[data-wf-input-receipts]');inputReceipts.replaceChildren();
     for(const input of run.inputs||[]) {
       const receipt=element('details',undefined,'wf-event');
@@ -1438,7 +1572,17 @@
       if(input.images?.length)receipt.append(window.aiwImageList(input.images));
       inputReceipts.append(receipt);
     }
+    const brief=$('[data-wf-brief-current]');brief.replaceChildren();
+    const check=run.spec.checkBrief&&run.events.findLast(e=>e.type==='BRIEF_CHECK');
+    if(check&&['WAITING_USER','COMPLETED'].includes(run.state)){
+      const original=run.events.some(e=>e.type==='KNOWLEDGE')?run.spec.sources.at(-1).content:run.events[0].content;
+      brief.append(briefCard(JSON.parse(check.content),original));
+    }
     const answer=$('[data-wf-answer]');answer.hidden=run.state!=='WAITING_USER';$('[data-wf-question]').textContent=node?.instruction||'';
+    if(pageMode==='workflows'){
+      $(run.spec.checkBrief?'[data-wf-run-current]':'[data-wf-input-receipts]').after(brief,answer);
+      $(run.spec.checkBrief?'[data-wf-answer]':'[data-wf-failure]').after($('[data-wf-run-controls]'));
+    }
     if(!answer.hidden&&run.spec.nodeImages?.[node.key]?.length)$('[data-wf-question]').append(window.aiwImageList(run.spec.nodeImages[node.key]));
     const options=$('[data-wf-answer-options]');options.replaceChildren();
     if(!answer.hidden)Object.keys(node.branches).forEach(choice=>options.append(button(choice,()=>act(()=>control('answer',choice)))));
@@ -1449,8 +1593,9 @@
     detail.hidden=!activityTask;detail.href=activityTask?'/ui/plans/'+encodeURIComponent(run.id)+'/tasks/'+encodeURIComponent(activityTask):'#';
     const timeline=$('[data-wf-timeline]');timeline.replaceChildren();
     for(const event of run.events) {
-      const section=element('details',undefined,'wf-event');section.open=pageMode!=='tasks'&&['RESULT','DRAFT_RESULT','FAILED','QUESTION','INTERRUPTED'].includes(event.type);
-      section.append(element('summary',new Date(event.time).toLocaleTimeString()+' · '+(run.spec.nodes.find(n=>n.key===event.node)?.title||'')+' · '+t(event.type)),element('pre',['INTERRUPTED','WAITING_MEMBER','GENERAL_ASSIGNED'].includes(event.type)?t(event.content):event.content));timeline.append(section);
+      const section=element('details',undefined,'wf-event');
+      section.open=pageMode!=='tasks'&&(['FAILED','QUESTION','INTERRUPTED'].includes(event.type)||(!run.spec.checkBrief&&['RESULT','DRAFT_RESULT'].includes(event.type)));
+      section.append(element('summary',new Date(event.time).toLocaleTimeString()+' · '+(run.spec.nodes.find(n=>n.key===event.node)?.title||'')+' · '+t(event.type)),briefEvent(event));timeline.append(section);
       appendAnswerImages(section,run,event);
     }
     if(data.report&&!run.events.some(e=>e.type==='RESULT'&&e.content===data.report)){const section=element('details',undefined,'wf-event');section.append(element('summary',t('RESULT')),element('pre',data.report));timeline.append(section);}
@@ -1531,6 +1676,87 @@
     ]}});
     savedSpec='';$('[data-wf-input]').value=JSON.stringify({order:'DEMO-001',hasReceipt:true},null,2);
   }
+  function briefExample() {
+    openEditorWindow({id:null,version:0,spec:{
+      title:t('Weekly brief'),goal:t('Summarize project progress, risks and decisions for the owner.'),
+      entry:'work',checkBrief:true,nodes:[
+        {key:'work',title:t('Prepare the brief'),kind:'TASK',assignment:'GENERAL',next:'review',
+          instruction:t('Summarize the supplied records and include a direct quote for each finding. Stop if evidence or permission is missing.')},
+        {key:'review',title:t('Review the brief'),kind:'ASK',branches:{Accept:'done','Request changes':'changes'},
+          instruction:t('Check the meaning of each quote and any omissions before accepting.')},
+        {key:'changes',title:t('Write the changes'),kind:'ASK',next:'work',
+          instruction:t('Describe the correction. If you need different evidence, stop and start again with a new source.')},
+        {key:'done',title:t('Done'),kind:'END',instruction:''}
+      ]}});
+  }
+  const briefToggle=$('[data-wf-check-brief]');
+  $('[data-wf-input]').addEventListener('input',()=>{$('[data-wf-brief-missing]').textContent='';});
+  function briefSettings(){
+    briefToggle.checked=!!editing.spec.checkBrief;
+    $$('[data-wf-non-brief]').forEach(node=>node.hidden=briefToggle.checked);
+    $$('[data-wf-brief-only],[data-wf-brief-settings]').forEach(node=>node.hidden=!briefToggle.checked);
+    $('[data-wf-brief-error]').textContent=$('[data-wf-brief-missing]').textContent='';
+    $('[data-wf-brief-trial]').replaceChildren();
+  }
+  briefToggle.onchange=()=>{
+    if(briefToggle.checked&&($('[data-wf-shell]').checked||!/^\s*(?:\[\s*\])?\s*$/.test($('[data-wf-commands]').value)
+        ||editing.spec.nodes.some(n=>n.workspaceTools||n.sharedTools?.length))){
+      briefToggle.checked=false;
+      $('[data-wf-brief-error]').textContent=t('Brief checks allow text only. Remove file, command and shared tool access.');
+      return;
+    }
+    if(briefToggle.checked)editing.spec.checkBrief=true;
+    else delete editing.spec.checkBrief;
+    briefSettings();renderNodes();
+  };
+  const briefParts={progress:'Project progress',risk:'Project risk',decision:'Decision needed'};
+  const briefIssues={missing:'Missing finding or quote',short:'Use at least four letters or digits from the source',
+    quote:'Quote not found in the source',source:'This is not the source version selected for this run.',
+    format:'Invalid brief format. Each finding and quote may use up to 400 characters.',
+    input:'The employee needs more evidence.',permission:'The employee needs permission. Stop and check the scope.'};
+  function briefCard(check,original){
+    const card=element('section',undefined,'wf-brief');
+    card.dataset.passed=String(check.passed);
+    card.append(element('strong',t(check.passed?'All three quotes found. Review the conclusions and omissions.':'Evidence check failed. The draft needs attention.')));
+    if(check.issue)card.append(element('p',t(briefIssues[check.issue])));
+    for(const item of check.items){
+      const row=element('div',undefined,'wf-brief-item');
+      if(item.issue)row.dataset.issue=item.issue;
+      row.append(element('strong',t(briefParts[item.part])+' · '+t(briefIssues[item.issue]||'Quote found')));
+      for(const [tag,value] of [['p',item.text],['q',item.quote]])if(value){
+        const line=element(tag,value);line.dataset.i18nSkip='';row.append(line);
+      }
+      card.append(row);
+    }
+    const info=element('details',undefined,'wf-event');
+    const data=element('pre',check.version+(original?'\n\n'+original:''));data.dataset.i18nSkip='';
+    info.append(element('summary',t('Source version')),data);
+    card.append(info);
+    return card;
+  }
+  function briefEvent(event){
+    if(event.type==='BRIEF_CHECK')return briefCard(JSON.parse(event.content));
+    return element('pre',['INTERRUPTED','WAITING_MEMBER','GENERAL_ASSIGNED'].includes(event.type)?t(event.content):event.content);
+  }
+  async function tryBrief(good){
+    const zh=(window.aiwI18n?.locale||document.documentElement.lang).startsWith('zh');
+    const records=good
+      ?(zh?['工厂已完成试产','电池交货延期两天','周五前确认发货日']:['The pilot run is complete','Batteries are two days late','Confirm shipment by Friday'])
+      :(zh?['新版已完成内测','客户尚未验收','周三决定是否上线']:['Internal testing is done','Client approval is pending','Decide on launch by Wednesday']);
+    const input=records.join('\n');
+    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(input));
+    const report={source:Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')};
+    const findings=good
+      ?(zh?['试产结束','发货可能受影响','需敲定发货日期']:['Pilot finished','Shipping may slip','Set the shipment date'])
+      :(zh?['内测结束','交付已获认可']:['Testing finished','Delivery was accepted']);
+    const parts=Object.keys(briefParts);
+    findings.forEach((text,i)=>report[parts[i]]={text,quote:records[i]});
+    if(!good)report.risk.quote=zh?'客户已经验收':'Client approval received';
+    const result=await api('/brief/check',{input,report:JSON.stringify(report)});
+    const source=element('pre',input,'wf-instructions');source.dataset.i18nSkip='';
+    $('[data-wf-brief-trial]').replaceChildren(element('strong',t('Sample source')),source,briefCard(result));
+  }
+  $$('[data-wf-brief-test]').forEach(b=>b.onclick=()=>act(()=>tryBrief(b.dataset.wfBriefTest==='pass')));
   function verificationExample() {
     showEditor({id:null,version:0,spec:{
       title:t('Implement and verify'),
@@ -1570,6 +1796,7 @@
   $$('[data-wf-new]').forEach(b=>b.onclick=()=>openEditorWindow());
   $('[data-wf-sample]').onclick=example;
   $('[data-wf-verify-sample]').onclick=verificationExample;
+  $('[data-wf-brief-sample]').onclick=briefExample;
   $('[data-wf-refresh]').onclick=()=>act(async()=>{signature='';importAttempted=false;await refreshRun();await library();});
   $$('[data-wf-drag-kind]').forEach(control=>{
     let dragEndedAt=0;control.onclick=()=>{if(Date.now()-dragEndedAt>400)addNode(control.dataset.wfDragKind);};
@@ -1585,8 +1812,27 @@
     editing.spec.title=$('[data-wf-title]').value;editing.spec.goal=$('[data-wf-goal]').value;editing.spec.commands=commands($('[data-wf-commands]'));editing.spec.autonomousShell=$('[data-wf-shell]').checked;
     await collectDefinitionImages();
     if(!editing.id||savedSpec!==JSON.stringify(editing.spec))throw new Error(t('Save changes before starting'));
-    const run=await api('/start',{requestId:startRequest,definitionId:editing.id,version:editing.version,input:$('[data-wf-input]').value,images:await startImages.images(),location:$('[data-wf-location]').value||null});
-    startImages.clear();
+    const message=$('[data-wf-knowledge-status]');
+    if($('[data-wf-preview]')){
+      message.textContent=t('Use this version or discard the preview before starting.');return;
+    }
+    const request={requestId:startRequest,definitionId:editing.id,version:editing.version,input:$('[data-wf-input]').value,images:await startImages.images(),location:editing.spec.checkBrief?null:$('[data-wf-location]').value||null};
+    if(editing.spec.checkBrief&&!runReference&&!request.input.trim()){
+      $('[data-wf-brief-missing]').textContent=t(knowledgePanel?"Paste this period's source or select a knowledge document.":'Paste the original text for this period.');
+      $('[data-wf-input]').focus();
+      return;
+    }
+    if(runReference)request.knowledge=runReference;
+    let run;
+    try{run=await api('/start',request);}
+    catch(error){
+      if(runReference)message.textContent=t(error instanceof TypeError?'Request outcome is unknown. Check execution history before submitting again.':error.message);
+      else if(editing.spec.checkBrief&&error.message==='The source needs at least four letters or digits for a quote.'){
+        $('[data-wf-brief-missing]').textContent=t(error.message);$('[data-wf-input]').focus();
+      }
+      throw error;
+    }
+    clearKnowledge();startImages.clear();
     startRequest=newRequest();await library();await openRun(run.id);
   });
   $$('[data-wf-control]').forEach(b=>b.onclick=()=>act(()=>control(b.dataset.wfControl)));
@@ -1746,6 +1992,12 @@
     window.addEventListener('DOMContentLoaded',()=>act(async()=>{
       if(route.get('execution'))await openRun(route.get('execution'));
       else if(route.get('definition'))openEditorWindow(await api('/definitions/'+encodeURIComponent(route.get('definition'))));
+      else if(route.has('methodGoal')&&route.has('methodEntry')){
+        const path='/'+encodeURIComponent(route.get('methodGoal'))+'/business/methods/'+encodeURIComponent(route.get('methodEntry'));
+        const {workflow}=await api(path,undefined,'/api/r1/goals');
+        openEditorWindow({id:null,version:0,spec:workflow});
+        status(t('Workflow draft. Check and save before starting.'));
+      }
       await library();
     }),{once:true});
   }

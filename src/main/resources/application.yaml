@@ -23,6 +23,9 @@ spring:
     locations: classpath:db/migration
 
 aiwde:
+  workflow-knowledge:
+    url: ${AIW_WORKFLOW_KNOWLEDGE_URL:}
+    token-file: ${AIW_WORKFLOW_KNOWLEDGE_TOKEN_FILE:}
   shared-tools:
     http-endpoints: ${AIW_SHARED_HTTP_ENDPOINTS:}
     mcp-endpoints: ${AIW_SHARED_MCP_ENDPOINTS:}

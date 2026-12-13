@@ -14,6 +14,8 @@
 | 核对审批目标和结果 | [Approval API](#approval-api) |
 | 集成图控制和软件交付读取 | [图与软件交付](../WORKFLOW-GRAPHS.md) |
 | 查控制台或机器调用的身份要求 | [鉴权与错误](#鉴权与错误) |
+| 记录客户约定、变更和下一步 | [愿望的业务事项](#goal-business-api) |
+| 接收业务事件、重送和查回执 | [外部工作流](#external-workflow) |
 
 追溯审批或工程门禁使用记录中的原 sourceTaskId。按 subject 查询可定位最近的 Gate 结果，历史决定按原结果引用核对。
 
@@ -30,7 +32,7 @@
 | --- | --- |
 | `/api/r1/worker-protocol/v1/**` 中的注册、心跳、领取、启动、结果上报和输出操作 | `AIW_WORKER_TOKEN` 非空时需 `Authorization: Bearer <token>`。已登记的代理 ID 另需 `X-AIW-Delegate-Key`，Worker/lease 校验保留；这些机器操作不要求浏览器 session。 |
 | `/api/r1/worker-protocol/v1/workers/{workerId}` 下的 Drain/Offline | 原 Worker bearer 和专用身份校验仍适用；它们属于管理写入，首次代理启用后另受下述持久人工认证要求保护。 |
-| External Workflow `/api/r1/workflows/**` | 仅 `aiwde.external-workflow.enabled=true` 时注册。使用 `X-Workflow-Token`；intake request 使用单独的 request token，其余使用 submission token；写入同时适用下述通用管理写入规则。 |
+| [外部工作流](#external-workflow) `/api/r1/workflows/{workflowId}/...` | 仅 `aiwde.external-workflow.enabled=true` 时注册。沿用控制台会话，写入需 Operator 及 CSRF。另用 `X-Workflow-Token` 区分 intake 请求凭证和提交凭证。查原报告需管理员会话。 |
 | Agent API：`/api/r1/authority/**` | 人类路由要求已认证 session、CSRF 和当前动作角色；Agent 机器路由要求专属 Agent 凭据、声明的进程 boot、所有者/目标范围。LOCAL 通过本机 loopback 自动登记；REMOTE 使用 Agent 邀请并要求 HTTPS/mTLS。 |
 | 控制台 JSON/文件 API：`/api/r1/goals`、`/api/r1/secretary`、`/api/r1/delegation`、`/api/r1/task-outputs`、`/api/r1/workflow-plans`、`/api/r1/plan-editor` 及其子路径 | 保留控制台 session 边界及认证关闭时原共享本地模式。启用登录时需已认证 session cookie；非 GET/HEAD 请求需 `_csrf`，并校验当前动作角色和所有者。首次代理启用要求已配置人工登录，启用后不能通过停用代理或重启取消此持久认证要求。 |
 | 其余 `/api/r1/` 管理写入，包括 Fleet、审批、工程及知识操作 | 首次代理启用前保留原本地信任策略；首次启用后持久要求人工 session 与 CSRF（`X-CSRF-Token` 或 `_csrf`）：审批决定需 Approver，删除需 Admin，其余写入需 Operator。该写入规则不额外改变普通旧 GET 的读取认证策略。 |
@@ -48,6 +50,148 @@ LOCAL Secretary 无须交互式 Owner 登录或配对码。Plane 需预先配置
 LOCAL 自动登记只接受直接 loopback HTTP，不配置客户端证书，也不得通过任何反向代理发布。REMOTE 档案要求 HTTPS、受信任的 Agent 客户端证书、配对时固定的证书指纹，以及 Agent 对 Control Plane 服务端证书的校验；不得降级为 HTTP。服务器 keystore/truststore、Agent 证书环境变量和轮换边界见[远程 Agent mTLS 部署说明](AGENT-MTLS-DEPLOYMENT.md)。指南含 Windows PowerShell、Linux/macOS 的自建私有 CA 和证书签发示例；生产环境应使用组织 PKI。
 
 Agent 状态变更消息仅包含固定事件类型、资源 ID、版本和投递元数据；Agent 使用当前授权的 API 拉取最新资源后确认消息。消息不携带可执行任务、私人对话、完整提示词、密钥或资源快照，也不会自行授权或执行动作。稳定契约见 [Control Plane API OpenSpec](../../openspec/specs/control-plane-api/spec.md) 与 [Secretary Agent OpenSpec](../../openspec/specs/secretary/spec.md)。
+
+## 员工复盘
+
+路径前缀为 `/api/r1/team-members/{id}/reviews`。沿用控制台操作员会话，写入须附 `X-CSRF-Token`。服务端按当前账号、员工、工作流归属和节点任务绑定核对执行尝试。调用方不能指定账号或替换员工的原始结论。
+
+| 方法与相对路径 | 用途 |
+| --- | --- |
+| `GET ?view=ALL&page=0` | 每页 12 次尝试，按结束时间和尝试 ID 倒序。筛选可用 `ALL`、`PENDING`、`REVIEWED`、`DISAGREEMENTS`、`FAILED`。返回 `cases`、`more` 及该员工所有记录按最新复盘计算的 `counts`。 |
+| `POST` | 提交人工结论。相同提交的即时重试返回原复盘，修改时在锁内追加一个版本。 |
+| `GET /history?attemptId=…` | 返回该次尝试最近 20 个复盘版本，最新在前。 |
+| `GET /trial?commandId=…` | 在最近 30 个已复核的正式结论上试算增加一项检查，返回 `baseline`、`proposed`、`missingReceipts` 和 `changes`。仅查看既有回执，不产生执行请求。 |
+
+提交时带上读取到的 `evidence.attemptId`、`evidenceDigest`、`expectedRevision`（首次为 0，之后用 `review.revision`）、`humanVerdict`、`rationale`（1 至 1000 字符）以及可选的 `lesson`（最多 2000 字符）。正式报告允许 `PASS` 或 `REPAIR_REQUIRED`，执行失败只允许 `FAILED`。无权访问的员工或尝试返回 404，证据、版本冲突或已解散员工写入返回 409，输入不合要求返回 422。
+
+按原成员保存接口采用经验时，`settings.experience[]` 可在 `sourceRun` 和 `text` 之外附上 `review: {attemptId, revision}`。新增引用须与该员工最新复盘的来源和经验正文完全匹配。同一尝试只可引用一次，已保存的旧版本可原样保留。未带 `review` 的原有手工经验按既有规则处理。详见[员工复盘](15-WEB-CONSOLE.md#member-reviews)。
+
+<a id="goal-business-api"></a>
+
+## 愿望的业务事项
+
+以下路径以 `/api/r1/goals` 为前缀。要求原愿望所属的控制台操作员会话。POST 需带 `X-CSRF-Token` 或 `_csrf`。账号由会话提供。成功响应使用 `Cache-Control: no-store`。业务字段不随愿望或派工返回。
+
+| 请求 | 行为与输入 |
+| --- | --- |
+| `GET /business/briefing?view=all&page=0` | [经营首页](15-WEB-CONSOLE.md#business-home)只读摘要。可选 `all`、`due`、`decisions`、`soon`、`aftercare`。先筛选排序再分页，每页 6 项，返回 `items` 和 `more`。 |
+| `GET /business/assignments?page=0` | 经理只读分工试算。可传 `first=<goalId>` 试排优先事项，翻页时保留同一参数。 |
+
+分工行的 `blockage` 在需要处理或核对时给出 `category`（能力、资源、权限、资料、前置任务、核验或待查）、`responsible`（`MANAGER` 或 `OWNER`）、`evidence` 及可用的 `recordId`、`taskId`。任务能力不匹配时附 `requiredCapabilities`，全局并发不足时可附 `availableSlots`。工具审批证据取当前计划中尚未到期且已确认员工停下的待批记录。字段供查阅原记录，当前操作者的权限由原页面核验。
+
+`hiringGaps` 汇总跨页出现的相同任务能力缺口，附业务数量及最多六条任务依据。获授权的控制台操作者在相关业务的交付接口登记试岗。
+| `GET /business/items?paused=false&page=0` | 按各愿望最新记录列出跟进中的事项，已暂停传 `paused=true`。返回摘要，不含约定正文和确认依据。 |
+| `GET /{id}/business` | 返回 `goalId`、`title`、`goalRevision`、`deleted` 和 `latest`。首次保存前 `latest` 为 null。 |
+| `GET /{id}/business/history?page=0` | 返回带有完整快照的变更历史，最新在前。历史和跟进清单每页 20 条，返回 `items` 和 `more`。 |
+| `POST /{id}/business` | 提交两个修订号、完整的 `terms` 和 `followUp`。仅跟进有变化时写入 `FOLLOW_UP`，不改约定版本。完全相同的内容返回当前详情。 |
+| `POST /{id}/business/decision` | 提交两个修订号和 `action`。`CONFIRM` 要求当前 `draftVersion` 和非空 `reference`（最多 240 字符）。`WITHDRAW` 要求当前 `draftVersion` 和已有确认版本。`PAUSE`、`RESUME` 仅切换跟进状态。 |
+
+摘要按 `observedMs` 计算全量跟进数 `total` 和各组计数，`paused` 单列。`due` 合并 `overdue` 和 `today`，同项取较早日期。`decisions`、`soon`、`aftercare` 可以重叠。每行含清单项 `item`、执行进度 `execution`、`delivery`、`payment`、未关闭售后数 `openSupport` 和待办代码 `decisions`。`deliveryDays`、`followDays` 按当地日历计算，负数表示逾期，空表示该日期不参与提醒。
+
+执行进度取当前账号可见的秘书交接或最近一次经理派工。执行仍在进行时，任务租约到期提示 `INTERRUPTED`，任务等待输入提示 `WAITING_USER`。读取不推进工作流或改动租约。摘要不返回员工报告、金额或凭据字段。
+
+分工试算覆盖全部符合条件的[已确认业务](15-WEB-CONSOLE.md#business-assignments)，完成配对后每页返回 6 项。返回 `observedMs`、`total`、`ready`、`queued`、`working`、`first`、`stale`、`items` 和 `more`。行内 `reason` 说明先做、在办、排队或需核对的原因。`prerequisite` 和 `urgentFor` 仅引用当前账号本次可见的关联事项。已用估算 `usage` 与下一次执行预算 `budget` 分开，金额用十进制字符串，缺资料时为空。
+
+`first` 仅接受本次默认方案中排队的愿望。每次从最新记录重算，`previous` 标出与默认方案不同的建议。所选项已不可调序时返回默认方案及 `stale=true`。试算不写入优先级、派工、租约或预算。
+
+两个 POST 成功均返回更新后详情。传读取到的愿望修订号 `goalRevision` 和业务修订号 `expectedRevision`（取 `latest.revision`，首次为 0）。`draftVersion` 取 `latest.snapshot.draft.version`。每次修改约定才产生新的草案版本，撤回不复用号码。已确认的约定保留在 `latest.snapshot.confirmed.offer`。清单按跟进日和有效交期中较早的当地日界排序，首次确认前取草案交期，无日期的排在最后。
+
+首次保存的示例请求体如下。交期和跟进日均可为 null，日期使用 `YYYY-MM-DD`，时区使用服务器支持的 IANA 名称或 `UTC`。客户代号和约定必填，分别最多 80 和 3000 字符。下一步最多 500 字符，指定跟进日时必填。
+
+```json
+{
+  "goalRevision": 3,
+  "expectedRevision": 0,
+  "terms": { "clientAlias": "A17", "commitment": "一页周报，三项进度均可追溯。", "deliveryDate": "2026-12-17", "zone": "Asia/Tokyo" },
+  "followUp": { "nextStep": "核对第三项资料", "followDate": "2026-12-13", "zone": "Asia/Tokyo" }
+}
+```
+
+请求结构或字段无效返回 400，越权返回 403，版本或状态不符返回 409。愿望删除后记录仍可读，恢复后才能改。冲突或请求结果未知时先重新 GET 核对，避免覆盖新版本或重复登记。详见[业务操作示例](TASKS-AND-WORKFLOWS.md#goal-business)。
+
+### 登记交付、收款和售后
+
+`GET /api/r1/goals/{id}/business/delivery` 返回已确认事项的 `business`、本次派工的最终报告摘要 `source`（可能为空）、按登记顺序排列的 `entries` 和 `balance`。同路径 POST 沿用上述会话和 CSRF 校验，传 `goalRevision`、`expectedRevision`、`expectedCount`（已读条数）、`kind`、`target`（同一事项中的记录序号）与 `fields`。核验及登记发送还需 `sourceDigest`，取当前 `source.digest`。成功返回最新详情，冲突或回执不明先重新读取。
+
+| 操作 | target | fields 中的字符串 |
+| --- | --- | --- |
+| `REVIEW` | 空或同一约定下的退修记录序号 | `artifact`、`reference`、`result`（`PASS` 或 `REPAIR`），退修时可带 `reason`（最多 500 字） |
+| `SENT` / `REPLY` | 原核验序号 | `occurredAt`、`reference`，回复另带 `result`（`ACCEPTED` 或 `REPAIR`），退修时可带 `reason`（最多 500 字） |
+| `DUE` / `RECEIPT` | 首次空，更正收款时指向原收款 | `amount`、`currency`、`reference`。收款另带 `occurredAt` 和 `result`（`PENDING`、`VERIFIED` 或 `DISPUTED`） |
+| `SUPPORT` | 已发送的核验序号 | `feedback`、`owner`、`nextStep` 和 `scope`（`AGREED` 或 `NEW`） |
+| `CLOSE` / `VOID` | 售后序号 / 有效收款、用时或费用序号 | `reference`，分别记录关闭依据或作废原因 |
+| `EFFORT` | 空 | `minutes`（1–999999 的整数分钟）、`reference` |
+| `EXPENSE` | 空 | `amount`、`currency`、`reference` |
+| `METHOD` | `acceptedReplies` 中的客户验收回复序号 | 七项必填。`name` 最多 80 字，`purpose`、`inputs`、`output`、`exceptions` 各 500 字，`steps`、`checks` 各 1500 字 |
+
+交付详情的 `acceptedReplies` 按核验版本分别计算。客户回复以实际发生时间较晚者为准，同时发生取后登记的一条。只有当前为 `ACCEPTED` 的回复序号可用于[保存工作方法](TASKS-AND-WORKFLOWS.md#goal-method)。每次编辑追加一条 `METHOD`，沿用 V5 交付记录。
+
+[质量与返工](TASKS-AND-WORKFLOWS.md#goal-quality)使用交付详情的 `quality`。每行列出 `reviewId`、可空的 `sentId` 和 `currentReplyId`、历史客户退修序号 `repairReplyIds`。原因、员工尝试及修订版的退修关联在原条目中。同一核验版本重复提交完全相同的客户回复时，返回已有记录。
+
+[岗位与试岗](TASKS-AND-WORKFLOWS.md#goal-hiring-trial)沿用交付记录的版本校验和所有者范围。GET 的 `hiringTrials` 返回试岗提议序号、状态和最近决定。POST 使用以下操作。
+
+| 操作 | target | fields |
+| --- | --- | --- |
+| `TRIAL_PROPOSAL` | 空 | `capabilities`（分工接口中已排序的能力，用逗号连成字符串）、`name`、`duties`、`sample`、`checks`、`limit`、`currency` |
+| `TRIAL_START`、`TRIAL_REJECT`、`TRIAL_EXIT` | 提议序号 | `reference` |
+| `TRIAL_REVIEW` | 已批准的提议序号 | `result`（`PASS` 或 `FAIL`）、`sampleResult`、`assessment`、`cost`（同一币种） |
+
+`GET /api/r1/goals/{id}/business/trials/{entry}/role` 仅向所属账号返回仍有效的已通过试岗岗位草稿。
+
+[案例与续单](TASKS-AND-WORKFLOWS.md#goal-client-reuse)也使用交付 POST 和原版本校验。GET 的 `reuse` 列出仍有效的 `replyId`、`purpose`、`permissionId`、最新 `draftId` 和提醒是否已关闭（`done`）。完整历史仍在 `entries`。
+
+| 操作 | target | fields |
+| --- | --- | --- |
+| `REUSE_GRANT` | 当前有效的客户验收回复 | `purpose`（`CASE` 或 `RENEWAL`）、`reference` |
+| `REUSE_REVOKE` | 授权记录 | `reference` |
+| `CASE_DRAFT` | 同版本仍有效的案例授权 | `name`、`problem`、`approach`、`outcome` |
+| `RENEWAL_DRAFT` | 同版本仍有效的续单授权 | `date`（按选定时区的今天或之后）、`zone`、`message` |
+| `RENEWAL_DONE` | 当前未关闭的续单草稿 | `reference` |
+
+经营简报可返回最早的有效 `renewal`（日期、时区、相差天数）。案例正文、沟通草稿和授权依据由交付详情提供。
+
+`GET /api/r1/goals/{id}/business/methods/{entry}` 使用 `METHOD` 自身的序号，仅向所属账号返回 `role` 和 `workflow` 两份草稿，不创建员工或启动工作流。序号类型错误返回 400，跨账号返回 403，事项已暂停、愿望已删除、验收失效或该方法已更新返回 409。
+
+`GET /api/r1/goals/{id}/business/economics` 按同一控制台会话和事项所有者校验，读取已确认事项的本人用时、分币种直接费用、内部退修次数及曾被客户退修的版本数。模型费用使用所属账号与事项关联的派工，按每个已记录调用的最新估价汇总，并单列缺少估价的调用数。调用发生费用以实际账单为准。收款和待收沿用交付详情的 `balance`。
+
+实际时间传 ISO 8601 UTC 字符串。金额为正十进制字符串，整数部分最多 18 位，小数最多 6 位。收款时间和依据未知时传空字符串，该笔待核对。余额未知时 `remaining` 为空，多收时为负数。详见[操作说明](TASKS-AND-WORKFLOWS.md#goal-delivery)。
+
+## 本次工作流的知识库引用
+
+[启用只读连接](DEPLOYMENT-AND-OPERATIONS.md#workflow-knowledge)后，以下 POST 使用配置的管理员会话和 `X-CSRF-Token`。路径以 `/api/r1/workflows` 为前缀。
+
+| 路径 | 输入和结果 |
+| --- | --- |
+| `/knowledge/search` | 传 `query`，1 至 200 字。返回最多 5 条可引用的 `items` 及 `complete`、`hasMore`。搜索摘要仅用于定位。 |
+| `/knowledge/preview` | 传 `documentId`、`revision`。返回全文、来源和 `reference`，其中包含文档编号、版本和 `digest`。 |
+| `/start` | 原请求可增加 `knowledge`，值为预览返回的 `reference`。服务端重新读取并比对，成功后以 `knowledge` 资料随本次执行交付，时间线增加 `KNOWLEDGE` 记录。 |
+
+无权使用连接返回 403，引用参数无效返回 422。原库资料不可用、内容已变或版本不符返回 409，连接失败或响应无效返回 503。未选择资料的启动请求沿用原流程。详见[使用说明](TASKS-AND-WORKFLOWS.md#workflow-knowledge)。
+
+## 每周项目简报核验
+
+工作流定义可设 `spec.checkBrief=true`，默认关闭。[可用流程和处理步骤](TASKS-AND-WORKFLOWS.md#weekly-brief)要求每次手动提供原文，`location` 留空。派工时会给出 `source`，即启动输入的 UTF-8 SHA-256，或本次知识库快照在员工资料清单中的 `sourceId`（`knowledge-` 加快照 `digest`）。
+
+员工交回一个 JSON 对象，包含 `source`、`progress`、`risk`、`decision`。后三项各有非空的 `text` 和 `quote`，每个字段最多 400 字符。引文须包含至少四个文字或数字，并完整出现在本期原文中。资料或权限不足时可返回 `{"blocked":"input"}` 或 `{"blocked":"permission"}`。
+
+`POST /api/r1/workflows/brief/check` 用操作员会话和 `X-CSRF-Token` 试算。传原文 `input` 和报告字符串 `report`，分别最多 32000 和 8000 字符。响应禁止缓存，含 `version`、`passed`、`issue` 和逐项的 `items`。不创建执行。正式执行在员工报告 `PASS` 后写入同样内容的 `BRIEF_CHECK` 事件。未通过时写入 `DRAFT_RESULT` 并等待退修要求，通过后写入 `RESULT` 并等待本人验收。
+
+## 经理巡察与委托摘要
+
+`GET /api/r1/workflows/executions/{id}/progress` 只读当前操作员账号可见的执行记录，返回 `executionId`、派工目标 `goal`、执行状态 `state`、有效的 `taskId` 与 `taskState`、员工 `verdict`、最多 480 个 Unicode 码点的 `report` 及 `shortened`、查询时间 `observedMs`。过期租约可显示 `INTERRUPTED`。执行与任务状态可能不同。接口不推进工作流、不触发故障处置，也不返回客户验收或收款结论。
+
+以下相对路径以 `/api/r1/team-members/improvements` 为前缀。使用当前控制台操作员会话，写入带 `X-CSRF-Token`，决定还需批准权限。账号来自会话。所有比较和采用都使用服务端保存的草稿与案例。
+
+| 请求 | 行为与输入 |
+| --- | --- |
+| `GET ?page=0` | 先列待处理建议。每页 20 项，返回 `pending`、`items`、`more` |
+| `POST /scan` | 传空对象，返回本账号新增建议数 `created`。不调用模型 |
+| `GET /{id}` | 查看问题、证据、草稿、比较和决定。可编辑时用 `?ref=...` 从指定共用 Skill 预览新草稿，预览没有已保存的 `digest` |
+| `POST /{id}/draft` | 传 `expectedRevision`、`memberRevision`、`ref`、`baseVersion`、`baseDigest`、`content`。草稿变化会清除旧比较 |
+| `POST /{id}/evaluate` | 传 `expectedRevision`、`digest` 和 `language`（`zh` 或 `en`）。仅限已保存或上次比较失败的草稿。同步调用经理，需先获得用户对内容及可能费用的确认 |
+| `POST /{id}/decision` | 传 `expectedRevision`、`action`（`APPROVE` 或 `DISMISS`）、可选 `note`（最多 1000 字符）。批准须带本次完整比较对应的 `digest` |
+
+使用最近一次响应的 `item.revision`。版本冲突、进行中的重复提交和已关闭建议的重复决定会被拒绝。丢失响应后读取原建议核实。评估不在数据库事务中等待模型，只有保留相同草稿、相同案例和有效版本的完整结果可供批准。新 Skill 版本、决定与审计同一事务提交。参见[操作指南](15-WEB-CONSOLE.md#manager-improvements)。
 
 ## Worker Protocol v1
 
@@ -138,27 +282,39 @@ Content-Type: application/json
 
 读取请求示例：`{"workerId":"worker-east-01","leaseToken":"<lease-token>","attemptId":"ATT-456","bundleId":"BUNDLE-9"}`。响应文件结构由 `StoredFile` 定义；文件二进制通过 Web Console 文件下载接口获取。注册体具体字段以 `TaskOutputService.Registration` 当前 DTO 为准。
 
+<a id="external-workflow"></a>
+
 ## External Workflow API
 
 基础路径：`/api/r1/workflows/{workflowId}`。接口仅在 `aiwde.external-workflow.enabled=true` 时启用。`workflowId` 格式为小写字母开头、包含小写字母/数字/连字符，并以 `@v<数字>` 结尾（例如 `code-review@v1`）。
 
 | 方法与路径 | 功能 | 参数/请求体 | 成功返回 |
 | --- | --- | --- | --- |
-| `POST /requests` | 创建 intake 请求 | `X-Workflow-Token` 使用 request token；JSON `capability`、`instruction` | 202，`workflowId`、新生成的 `runId` |
+| `POST /requests` | 创建 intake 请求 | `X-Workflow-Token` 使用 request token，JSON `capability`、`instruction` | 202，`workflowId`、`runId` |
 | `POST /runs` | 直接提交一组步骤 | `X-Workflow-Token` 使用 submission token；JSON `steps` | 202，`workflowId`、`runId` |
 | `POST /runs/{runId}/steps` | 在 intake 后物化步骤 | submission token；JSON `steps` | 202，原 `workflowId`、`runId` |
 | `GET /runs/{runId}` | 查询运行状态 | `X-Workflow-Token` submission token | Workflow 状态及步骤状态 |
+| `GET /runs/{runId}/attempts/{attemptId}/report` | 找回带编号事件的已完成报告 | submission token 和有效的控制台管理员会话 | `taskId`、`attemptId`、`verdict`、`summary` |
 
-步骤数组长度须为 1–32。每个步骤包含 `key`、`capability`、`instruction`、可选 `repositoryRef`、`baseRevision`、`dependsOn`。key/capability 使用小写字母开头的标识；依赖必须指向请求中较早定义的步骤。intake 后的步骤若未指定依赖，会依赖 intake 步骤。
+**按业务事件去重**　调用方在首次发送前保存一个稳定的事件编号。在 `POST /requests` 或 `POST /runs` 带上 `Idempotency-Key` 请求头，重送时沿用同一入口、工作流版本、编号和请求内容。编号区分大小写，长度 1–128，首字符为英文字母或数字，其余还可用 `._:/-`。多个来源共用一个工作流时，编号需包含来源代号。不要用客户原文、令牌或个人信息。
+
+- 同一入口、同一 `workflowId` 和同一编号下，相同请求返回原 `runId`。更改内容返回 409，编号格式错误返回 400。回执和所有步骤一起提交，失败回滚。每次请求仍须通过原鉴权。
+- 带编号的 intake 首次成功提交步骤后，整组步骤固定。原样重送返回原运行，追加、删减或更改步骤返回 409。执行中的 intake 收到停止请求或租约过期后，不再接受首次提交的计划。
+- 未带编号仍按每次新建处理，沿用原租约恢复行为。不要把旧请求改成带编号请求重发。两种入口的编号彼此独立。
+
+步骤数组长度须为 1–32。每个步骤包含 `key`、`capability`、`instruction`、可选 `repositoryRef`、`baseRevision`、`dependsOn`。能力须对应已登记的[技能配置](../../src/main/resources/worker-skills/index.json)。依赖必须指向请求中较早定义的步骤。intake 后的步骤若未指定依赖，会依赖 intake 步骤。
 
 ```http
 POST /api/r1/workflows/code-review@v1/runs
+Cookie: JSESSIONID=<console-session>
+X-CSRF-Token: <csrf-token>
 X-Workflow-Token: <submission-token>
+Idempotency-Key: source-a:review:42
 Content-Type: application/json
 
 {"steps":[
-  {"key":"inspect","capability":"java","instruction":"Inspect the change."},
-  {"key":"report","capability":"writing","instruction":"Write findings.","dependsOn":["inspect"]}
+  {"key":"inspect","capability":"software-code-reviewer","instruction":"Review the supplied change notes."},
+  {"key":"report","capability":"general-work","instruction":"Summarize the findings.","dependsOn":["inspect"]}
 ]}
 ```
 
@@ -166,7 +322,11 @@ Content-Type: application/json
 {"workflowId":"code-review@v1","runId":"WF-5e96f8ed9f0e4b5ea7f3a4e8fa2c5e99"}
 ```
 
-状态查询响应示例：`{"workflowId":"code-review@v1","runId":"WF-...","state":"RUNNING","steps":[{"taskId":"WF-...~inspect","state":"READY"}]}`。聚合状态为 `FAILED`、`COMPLETED` 或 `RUNNING`。
+`GET /runs/{runId}` 返回聚合状态 `FAILED`、`COMPLETED` 或 `RUNNING`。每步含 `taskId`、`state`、最近一次 `attemptId`、可空的报告结论 `verdict` 和 `outcomeUnknown`。状态查询不返回租约令牌或报告正文。202 仅表示已接收，员工的 `PASS` 也不能证明客户已收到。
+
+需要原报告时，管理员带上有效会话和提交凭证，用上一步取得的原运行及尝试编号读取 `/report`。工作流、运行和尝试必须匹配，同一次尝试和任务均须已完成。编号不匹配、没有报告或未带事件编号的运行返回 404。状态和报告均禁止缓存。
+
+带编号的任务在开始前失联可以重新领取。开始后若租约过期或收到停止确认，平台保留原尝试，不自动重派。看到 `outcomeUnknown=true` 时先核对外部系统的回执。下游执行外部操作时也应按稳定的 `taskId` 去重。平台无法替外部系统确认实际结果。详见[中断处理](TASKS-AND-WORKFLOWS.md#workflow-recovery)。
 
 ## Approval API
 

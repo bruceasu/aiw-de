@@ -19,6 +19,82 @@
     if (activeStatus) $(activeStatus).textContent = text(message);
   };
   const node = (tag, text, className) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (className) n.className = className; return n; };
+  const local=(cn,en)=>window.aiwI18n?.locale==='zh'?cn:en;
+  let progress=null;
+  function serviceBrief(){
+    const brief=$('goal-service-brief');
+    brief.hidden=!current||current.deleted||!!$('goal-body').value||!!data?.managerChat?.secretaryExecution;
+    $('goal-use-brief').textContent=local('插入服务委托模板','Insert service brief');
+    brief.querySelector('span').textContent=local('仅填入草稿。请用客户代号，省略敏感信息。','Draft only. Use a client alias and omit private details.');
+  }
+  $('goal-use-brief').onclick=()=>{
+    const body=$('goal-body');
+    if(busy||!current||current.deleted||body.value||body.readOnly||body.disabled)return;
+    body.value=local('服务对象与要解决的问题\n当前做法和耗时\n可使用的资料\n本次交付物及不包含的工作\n交付时间\n验收人和验收方法\n需要我决定的情况及禁止操作',
+      'Client and problem\nCurrent process and time needed\nPermitted sources\nDeliverables and exclusions\nDue date\nReviewer and acceptance checks\nWhen to ask me and what is off limits')
+      .split('\n').map(line=>line+'  ').join('\n');
+    body.dispatchEvent(new Event('input',{bubbles:true}));
+    body.focus();body.setSelectionRange(body.value.indexOf('\n'),body.value.indexOf('\n'));
+  };
+  function deliveryState({state,taskState,verdict,report}){
+    if(['STOPPED','STOPPING'].includes(state))return local('正在停止或已停止，请核对最后一次执行。','Stopping or stopped. Check the last attempt.');
+    if(taskState==='INTERRUPTED')return local('执行中断。请先核对原任务，避免重复操作。','Interrupted. Check the original task before retrying.');
+    if(state==='FAILED'||['FAILED','CANCELLED'].includes(taskState))return local('任务未完成。打开原任务核对失败原因或迟到的结果。','Unfinished. Check the task for failure details or a late result.');
+    if(state==='PAUSED')return local('工作已暂停。请检查暂停原因。','Work paused. Check why it paused.');
+    if(state==='WAITING_USER'||taskState==='WAITING_INPUT')return local('需要你补充资料或作决定。','Your input or decision is needed.');
+    if(state==='WAITING_MEMBER'||taskState==='BLOCKED')return local('正在等待员工或前置条件。请查看阻塞原因。','Waiting for an employee or a prerequisite. Check the blocker.');
+    if(state==='COMPLETED'){
+      if(!report)return local('执行已结束，未找到正式报告。','Execution ended without a recorded report.');
+      if(verdict==='REPAIR_REQUIRED')return local('员工报告需要返工，请核对未满足的要求。','The employee requested repair. Check the unmet requirements.');
+      return local('已有员工报告，请按约定验收。客户确认和收款需另行核实。','Report ready for review. Check client acceptance and payment separately.');
+    }
+    if(taskState==='READY')return local('已派工，等待员工领取。','Assigned and waiting for an employee.');
+    return local('工作正在推进，尚无最终交付。','Work is in progress. Final delivery is pending.');
+  }
+  function renderProgress(){
+    const box=$('goal-progress'),record=progress;
+    box.replaceChildren();box.hidden=!record;
+    if(!record)return;
+    const {id,turn,snapshot,failed}=record;
+    const heading=node('div',null,'section-title'),title=node('h2',local('委托与交付','Work and delivery'));
+    title.id='goal-progress-title';
+    const refresh=node('button',local('刷新进度','Refresh progress'),'btn ghost small-btn');
+    refresh.type='button';refresh.disabled=!snapshot&&!failed;refresh.onclick=()=>loadProgress();
+    heading.append(title,refresh);box.append(heading);
+    if(dirty||turn&&turn.sourceRevision+1!==current.revision)
+      box.append(node('p',local('以下是此前派工的记录，当前修改尚未交给员工。','This shows the earlier assignment. Current edits are not part of it.'),'help'));
+    const summary=node('p',failed?local('暂时无法核对进度，请刷新或打开原任务。','Progress unavailable. Refresh or open the original task.'):
+      snapshot?deliveryState(snapshot):local('正在核对任务记录…','Checking the task record…'));
+    summary.setAttribute('role','status');box.append(summary);
+    const goal=turn?.agreedGoal||snapshot?.goal;
+    if(goal){
+      const detail=node('details');detail.append(node('summary',local('派工时的要求','Original assignment')),node('pre',goal));box.append(detail);
+    }
+    if(snapshot?.report){
+      box.append(node('strong',snapshot.shortened?local('报告节选','Report excerpt'):local('员工报告','Employee report')),node('pre',snapshot.report));
+    }
+    const actions=node('div',null,'form-actions'),link=node('a',text('View employee task'),'btn ghost');
+    link.href='/ui/tasks?execution='+encodeURIComponent(id);actions.append(link);
+    if(snapshot)actions.append(node('span',[snapshot.taskId||id,new Date(snapshot.observedMs).toLocaleString()].join(' · '),'help'));
+    box.append(actions);
+  }
+  async function loadProgress(){
+    const chat=data?.managerChat;
+    const turn=chat?.secretaryExecution?null:chat?.turns.findLast(item=>item.executionId);
+    const id=chat?.secretaryExecution||turn?.executionId;
+    const record=progress=!current||current.deleted||!id?null:{id,turn};
+    renderProgress();
+    if(!record)return;
+    try{
+      const response=await fetch('/api/r1/workflows/executions/'+encodeURIComponent(id)+'/progress',
+        {credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000)});
+      if(!response.ok||response.redirected)throw new Error();
+      const result=await response.json();
+      if(result.executionId!==id)throw new Error();
+      record.snapshot=result;
+    }catch(_){record.failed=true;}
+    if(progress===record)renderProgress();
+  }
   function wishGuide() {
     const chinese = window.aiwI18n?.locale === 'zh';
     $('wish-guide-softshell').hidden = !chinese;
@@ -52,6 +128,7 @@
     if (!response.ok) throw failure(result?.message || result?.error || result?.detail || `请求失败（HTTP ${response.status}）。`);
     return result;
   }
+  const business=window.aiwGoalBusiness?.({api,node,local,ready:()=>!busy});
   async function run(action, target = null) {
     if (busy) return;
     busy = true;
@@ -126,7 +203,7 @@
     const detail=$('goal-detail');
     if(window.aiwDesktopWindow?.has(detail)){window.aiwDesktopWindow.close(detail);return;}
     if ($('goal-discussion-dialog').open) $('goal-discussion-dialog').close();
-    current = null; data = null; dirty = false;
+    current = null; data = null; dirty = false;progress=null;renderProgress();business?.select(null);
     $('goal-detail').hidden = true; $('goal-catalogue').hidden = false;
     updateGoalLocation();
     clearComposers();
@@ -283,6 +360,7 @@
       $('goal-messages').append(box);
     });
     renderManagerChat();
+    business?.select(current);
     if (!preserveEdits) {
       $('goal-sources').replaceChildren(); selectedSources.forEach(id => sourceChoice({id, preview:'Selected project source'}));
       renderFiles(); renderVersions();
@@ -296,7 +374,7 @@
     const id = current.id;
     replyTimer = setTimeout(async () => {
       if (current?.id !== id) return;
-      if (busy || dirty) { scheduleReplies(); return; }
+      if (busy || dirty || business?.open) { scheduleReplies(); return; }
       replyPolls++;
       await run(async () => {
         const results = [];
@@ -311,7 +389,9 @@
     }, 3000);
   }
   ['goal-title','goal-body'].forEach(id => $(id).addEventListener('input', () => {
+    const wasDirty=dirty;
     dirty = true;
+    serviceBrief();if(!wasDirty&&progress)renderProgress();
     $('goal-manager-compose').hidden=current.deleted||Boolean(data.managerChat.secretaryExecution);
   }));
   $('goal-new').onclick = () => run(async () => {
@@ -419,6 +499,7 @@
     }
   }
   function renderManagerChat() {
+    serviceBrief();loadProgress();
     const chat=data.managerChat, log=$('goal-manager-turns');
     log.replaceChildren();
     function bubble(role,body) {
@@ -589,6 +670,8 @@
       $('goal-versions').append(box);
     });
   }
+  window.addEventListener('aiw:locale-changed',()=>{serviceBrief();renderProgress();});
+  window.addEventListener('aiw:i18n-ready',()=>{serviceBrief();renderProgress();},{once:true});
   run(async () => {
     await list();
     const goal = new URLSearchParams(location.search).get('goal');

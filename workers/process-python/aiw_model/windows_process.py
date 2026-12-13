@@ -105,7 +105,7 @@ class WindowsJob:
             raise RuntimeError("WINDOWS_JOB_LIMIT_FAILED")
 
     def start(self, argv, cwd, environment, *, merge_stderr=False):
-        from aiw_worker.worker.worker_runtime import child_environment
+        from .support import child_environment
         environment = child_environment(environment)
         # The desktop/service may run under pythonw.exe. Use the matching
         # console interpreter for this pipe-only child: pythonw's GUI subsystem

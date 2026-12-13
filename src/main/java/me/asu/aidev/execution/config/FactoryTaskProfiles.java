@@ -59,7 +59,9 @@ public class FactoryTaskProfiles implements WorkerTaskClaimPolicy {
 
     @Override public boolean canClaim(WorkTask task) {return true;}
     @Override public boolean canClaim(WorkTask task,Worker worker) {
-        var profile=read(task);
+        return matches(read(task),worker);
+    }
+    public static boolean matches(AgentFactorySettings.RuntimeProfile profile,Worker worker) {
         if(profile==null)return true;
         String prefix=profile.settings().workerRuntime();
         String runtime=worker.runtimeType();

@@ -12,26 +12,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from datetime import datetime, timezone
 
+from aiw_model.support import child_environment, setting
+
 OWNER = "aiw.worker.attempt.v1"
-def child_environment(environment=None):
-    result = dict(os.environ if environment is None else environment)
-    for name in tuple(result):
-        if name.upper().startswith("AIWDE_"):
-            result.pop(name)
-    if result.get("AIW_MODEL_WORKER_PROOF"):
-        for name in ("AIW_MODEL_WORKER_PROOF", "AIW_WORKER_TOKEN", "AIW_MODEL_CREDENTIAL_KEY", "AIDEV_MODEL_AUTH_KEY",
-                     "SPRING_APPLICATION_JSON", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "JAVA_OPTS", "MAVEN_OPTS"):
-            result.pop(name, None)
-    return result
 _local = threading.local()
 _locks_guard = threading.Lock()
 _locks = {}
-
-def setting(name, default):
-    value = int(os.getenv(name, str(default)))
-    if value < 1:
-        raise ValueError(f"INVALID_{name}")
-    return value
 
 def _regular_parents(target):
     for entry in [*reversed(target.parents), target]:

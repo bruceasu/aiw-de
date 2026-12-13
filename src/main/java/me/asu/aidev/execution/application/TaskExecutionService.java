@@ -627,6 +627,10 @@ public class TaskExecutionService {
                         attempts.findAttemptId(lease.token()).map(id -> id.value()).orElse(null),
                         "RECOMMENDATION_LEASE_EXPIRED", "system", "Analysis lease expired; manual retry required; the original model call may still incur cost",
                         false, now);
+            } else if (recoveredTask.type() == me.asu.aidev.work.domain.TaskType.EXTERNAL_WORK
+                    && recoveredTask.state() == TaskState.FAILED) {
+                record(lease.taskId(), lease.token(), "EXTERNAL_OUTCOME_UNKNOWN", "system",
+                        "Worker disconnected after starting. Check the external result before any retry.", false, now);
             }
             releaseConcurrency(recoveredTask, now);
             if (!workers.releaseCapacity(lease.workerId(), now)) {

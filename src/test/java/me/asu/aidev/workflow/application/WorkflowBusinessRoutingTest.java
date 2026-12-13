@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.Set;
 import me.asu.aidev.goal.application.GoalAttachments;
 import me.asu.aidev.goal.application.GoalImages;
+import me.asu.aidev.goal.application.GoalMethod;
 import me.asu.aidev.authority.AuthorityBoundary;
 import me.asu.aidev.authority.AuthorityRepository;
 import me.asu.aidev.execution.config.AgentFactorySettings;
@@ -16,7 +17,11 @@ import me.asu.aidev.execution.config.FactoryTaskProfiles;
 import me.asu.aidev.execution.config.ManagerProfileSelection;
 import me.asu.aidev.execution.domain.CompletionReport;
 import me.asu.aidev.execution.domain.CompletionVerdict;
+import me.asu.aidev.execution.port.ExecutionAttemptRepository;
 import me.asu.aidev.execution.run.NativePlanOwners;
+import me.asu.aidev.execution.tools.SharedToolAccess;
+import me.asu.aidev.webconsole.security.WebConsoleSecurityInterceptor;
+import me.asu.aidev.webconsole.security.WebConsoleSecurityService;
 import me.asu.aidev.work.domain.TaskId;
 import me.asu.aidev.work.domain.TaskPriority;
 import me.asu.aidev.work.domain.TaskState;
@@ -26,16 +31,21 @@ import me.asu.aidev.work.port.WorkTaskRepository;
 import me.asu.aidev.worker.application.TeamMembers;
 import me.asu.aidev.workflow.domain.WorkflowPlan;
 import me.asu.aidev.workflow.port.WorkflowPlanRepository;
+import me.asu.aidev.workflow.protocol.http.WorkflowConsole;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class WorkflowBusinessRoutingTest {
     @TempDir Path directory;
@@ -78,6 +88,302 @@ class WorkflowBusinessRoutingTest {
         when(provider.getObject()).thenReturn(plans);
         runs=new WorkflowRuns(db,boundary,store,provider,mock(NativePlanOwners.class),locations,tasks,null,null);
         ReflectionTestUtils.setField(runs,"team",mock(TeamMembers.class));
+    }
+
+    @Test void acceptedMethodUsesFreshInputForEachRun() {
+        var method=GoalMethod.from(Map.of("name","Brief editor","purpose","Write a short report","inputs","Approved notes",
+                "steps","Group by topic","output","Summary","checks","Check every claim","exceptions","Flag any missing notes"));
+        var saved=runs.save(null,0,method.workflow());
+        var first=runs.start("order-one",saved.id(),saved.version(),"First trial",null);
+        var second=runs.start("order-two",saved.id(),saved.version(),"Second trial",null);
+        assertThat(first.state).isEqualTo("WAITING_USER");
+        assertThat(second.current).isEqualTo("input");
+        verify(plans,never()).createWorkflowExecution(any(),anyInt(),anyInt(),anyString(),anySet(),anySet());
+
+        var a=runs.control(first.id,first.version,"answer","Alpha private material");
+        var b=runs.control(second.id,second.version,"answer","Beta private material");
+        assertThat(a.context).contains("Alpha private material").doesNotContain("Beta");
+        assertThat(b.context).contains("Beta private material").doesNotContain("Alpha");
+        runs.completed(finishedTask(b),new CompletionReport(CompletionVerdict.PASS,"Draft for Beta"));
+        var waiting=runs.start("order-two",saved.id(),saved.version(),"Second trial",null);
+        assertThat(waiting.state).isEqualTo("WAITING_USER");
+        assertThat(waiting.current).isEqualTo("review");
+        var correction=runs.control(waiting.id,waiting.version,"answer","Request changes");
+        assertThat(correction.current).isEqualTo("changes");
+        assertThat(correction.state).isEqualTo("WAITING_USER");
+        var revised=runs.control(correction.id,correction.version,"answer","Include the missing topic");
+        assertThat(revised.context).contains("Include the missing topic").doesNotContain("Alpha");
+        runs.completed(finishedTask(revised),new CompletionReport(CompletionVerdict.PASS,"Updated report"));
+        var finalCheck=runs.start("order-two",saved.id(),saved.version(),"Second trial",null);
+        assertThat(runs.control(finalCheck.id,finalCheck.version,"answer","Accept").state).isEqualTo("COMPLETED");
+        verify(plans,times(3)).createWorkflowExecution(any(),anyInt(),anyInt(),anyString(),anySet(),anySet());
+    }
+
+    @Test void knowledgeIsFrozenForOnlyOneExecutionAndCountsAgainstSourceLimits() {
+        var method=GoalMethod.from(Map.of("name","Research","purpose","Summarize the records","inputs","This week",
+                "steps","Read the facts","output","One page","checks","Cite versions","exceptions","Stop if missing"));
+        var saved=runs.save(null,0,method.workflow());
+        var material=new WorkflowRuns.Material("knowledge","KB doc_A","Confidential fact A",null);
+        var ref=new WorkflowKnowledge.Ref("doc_A","rev_1",material.digest());
+        var snapshot=new WorkflowKnowledge.Snapshot(ref,"A","2026-06-02T08:00:00Z","current",
+                "kb.example/doc_A\nRevision: rev_1",material.content(),material);
+        var first=runs.start("kb-a",saved.id(),saved.version(),"{}",null,List.of(),snapshot);
+        var retry=runs.start("kb-a",saved.id(),saved.version(),"{}",null,List.of(),snapshot);
+        assertThat(retry.id).isEqualTo(first.id);
+        assertThat(retry.events).filteredOn(event->event.type().equals("KNOWLEDGE")).singleElement()
+                .satisfies(event->assertThat(event.content()).contains("doc_A","rev_1",material.digest()).doesNotContain("Confidential"));
+        assertThatThrownBy(()->runs.start("kb-a",saved.id(),saved.version(),"{}",null))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("different content");
+        assertThat(runs.definition(saved.id()).spec().sources()).isEmpty();
+        var a=runs.control(first.id,first.version,"answer","For this week");
+        assertThat(runs.sources(finishedTask(a))).containsExactly(material);
+        verify(plans).createWorkflowExecution(any(),anyInt(),anyInt(),anyString(),
+                argThat(caps->caps.contains("task-materials-v1")),anySet());
+
+        var second=runs.start("kb-b",saved.id(),saved.version(),"{}",null);
+        var b=runs.control(second.id,second.version,"answer","For next week");
+        assertThat(runs.sources(finishedTask(b))).isEmpty();
+        assertThat(b.events).noneMatch(event->event.type().equals("KNOWLEDGE"));
+        var spec=method.workflow();
+        var full=runs.save(null,0,new WorkflowRuns.Spec(spec.title(),spec.goal(),spec.entry(),spec.nodes(),
+                java.util.Collections.nCopies(8,new WorkflowRuns.Material("knowledge","Shared","General",null))));
+        assertThatThrownBy(()->runs.start("kb-full",full.id(),full.version(),"{}",null,List.of(),snapshot))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("eight");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM workflow_execution",Integer.class)).isEqualTo(2);
+    }
+
+    private static final String RECORDS="新版已完成内测\n客户尚未验收\n周三决定是否上线";
+
+    private WorkflowRuns.Spec checkedBrief(List<WorkflowRuns.Node> nodes) {
+        return new WorkflowRuns.Spec("Weekly brief","Summarize approved records",nodes.getFirst().key(),nodes,
+                List.of(),List.of(),false,false,List.of(),Map.of(),true);
+    }
+
+    private List<WorkflowRuns.Node> briefSteps() {
+        return GoalMethod.from(Map.of("name","Brief editor","purpose","Write a brief","inputs","This week",
+                "steps","Read the facts","output","Three findings","checks","Check claims","exceptions","Stop if missing"))
+                .workflow().nodes();
+    }
+
+    private String report(String version,String risk) {
+        return new AuthorityRepository(jdbc).encode(Map.of("source",version,
+                "progress",Map.of("text","内测完成","quote","新版已完成内测"),
+                "risk",Map.of("text","等待客户","quote",risk),
+                "decision",Map.of("text","决定上线时间","quote","周三决定是否上线")));
+    }
+
+    @Test void briefTrialsRejectUnsupportedEvidenceAndIncompleteJsonWithoutDispatch() {
+        String version=AuthorityRepository.hash(RECORDS);
+        String good=report(version,"客户尚未验收");
+        assertThat(runs.checkBrief(RECORDS,"```json\n"+good+"\n```\n\nWorking directory: /tmp").passed()).isTrue();
+        assertThat(runs.checkBrief("下周\n"+RECORDS,good).issue()).isEqualTo("source");
+        assertThat(runs.checkBrief(RECORDS,report(version,"客户已经验收")).items())
+                .extracting(WeeklyBrief.Item::issue).containsExactly("","quote","");
+        assertThat(runs.checkBrief(RECORDS,report(version,"客")).items().get(1).issue()).isEqualTo("short");
+        assertThat(runs.checkBrief(RECORDS,report(version,"a".repeat(401))).items().get(1).issue()).isEqualTo("format");
+        assertThat(runs.checkBrief(RECORDS,"{\"source\":\""+version+"\"}").items())
+                .extracting(WeeklyBrief.Item::issue).containsExactly("missing","missing","missing");
+        for(String invalid:List.of("",good+" {}",good.replaceFirst("\\{","{\"source\":\"other\","),"null")) {
+            assertThat(runs.checkBrief(RECORDS,invalid).issue()).isEqualTo("format");
+        }
+        for(String reason:List.of("permission","input"))
+            assertThat(runs.checkBrief(RECORDS,"{\"blocked\":\""+reason+"\"}").issue()).isEqualTo(reason);
+        assertThatThrownBy(()->runs.checkBrief(RECORDS,"x".repeat(8001))).isInstanceOf(IllegalArgumentException.class);
+        verify(plans,never()).createWorkflowExecution(any(),anyInt(),anyInt(),anyString(),anySet(),anySet());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM workflow_execution",Integer.class)).isZero();
+    }
+
+    private final WebConsoleSecurityService security=new WebConsoleSecurityService("owner","test-only");
+    private final MockHttpSession session=new MockHttpSession();
+
+    private org.springframework.test.web.servlet.MockMvc workflowConsole() {
+        security.login(session);
+        return MockMvcBuilders.standaloneSetup(new WorkflowConsole(runs,security))
+                .addInterceptors(new WebConsoleSecurityInterceptor(security)).build();
+    }
+
+    @Test void briefTrialUsesOperatorSessionCsrfAndDoesNotCacheMaterial() throws Exception {
+        var mvc=workflowConsole();
+        var url="/api/r1/workflows/brief/check";
+        var request=new AuthorityRepository(jdbc).encode(Map.of("input",RECORDS,"report",report(AuthorityRepository.hash(RECORDS),"客户尚未验收")));
+        mvc.perform(post(url).secure(true)).andExpect(status().isUnauthorized());
+        mvc.perform(post(url).secure(true).session(session)).andExpect(status().isForbidden());
+        mvc.perform(post(url).secure(true).session(session).header("X-CSRF-Token",security.ensureCsrf(session))
+                .contentType("application/json").content(request)).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control","no-store")).andExpect(jsonPath("$.passed").value(true))
+                .andExpect(jsonPath("$.items[1].quote").value("客户尚未验收"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM workflow_execution",Integer.class)).isZero();
+    }
+
+    @Test void consoleSavesBothTheOriginalAndCheckedWorkflowShapes() throws Exception {
+        var db=new AuthorityRepository(jdbc);
+        var mvc=workflowConsole();
+        var normal=new WorkflowRuns.Spec("Report","Write","input",briefSteps(),List.of());
+        assertThat(db.encode(normal)).doesNotContain("checkBrief");
+        for(var spec:List.of(normal,checkedBrief(briefSteps().subList(1,5)))) {
+            // The editor omits unchecked options on new text steps.
+            String body=db.encode(new WorkflowConsole.Save(null,0,spec))
+                    .replace(",\"workspaceTools\":false","").replace(",\"autonomousShell\":false","");
+            var response=mvc.perform(post("/api/r1/workflows/definitions").secure(true).session(session)
+                    .header("X-CSRF-Token",security.ensureCsrf(session)).contentType("application/json").content(body))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.spec.nodes[0].workspaceTools").value(false))
+                    .andExpect(jsonPath("$.spec.autonomousShell").value(false));
+            if(spec.checkBrief())response.andExpect(jsonPath("$.spec.checkBrief").value(true));
+            else response.andExpect(jsonPath("$.spec.checkBrief").doesNotExist());
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM workflow_execution",Integer.class)).isZero();
+    }
+
+    @Test void checkedBriefNeedsFreshInputAndOwnerReviewAndDisallowsTools() {
+        var nodes=new java.util.ArrayList<>(briefSteps().subList(1,5));
+        var saved=runs.save(null,0,checkedBrief(nodes));
+        assertThat(runs.definition(saved.id()).spec().checkBrief()).isTrue();
+        assertThatThrownBy(()->runs.start("empty",saved.id(),saved.version()," \n",null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("source");
+        assertThatThrownBy(()->runs.start("short",saved.id(),saved.version(),"草稿？··",null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("four letters");
+        assertThatThrownBy(()->runs.start("directory",saved.id(),saved.version(),RECORDS,"project"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("location");
+        nodes.set(0,new WorkflowRuns.Node("work","Work",WorkflowRuns.Kind.TASK,"Prepare","review",null,null,
+                WorkflowRuns.Assignment.GENERAL,List.of(),true));
+        assertThatThrownBy(()->checkedBrief(nodes)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("text only");
+        nodes.set(0,new WorkflowRuns.Node("work","Work",WorkflowRuns.Kind.TASK,"Prepare","review",null,null,
+                WorkflowRuns.Assignment.GENERAL,List.of(),false,List.of(),null,null,null,List.of(),List.of(new SharedToolAccess.Ref("notify",1))));
+        assertThatThrownBy(()->checkedBrief(nodes)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("text only");
+        nodes.set(0,new WorkflowRuns.Node("work","Work",WorkflowRuns.Kind.TASK,"Prepare","done",null,null,
+                WorkflowRuns.Assignment.GENERAL,List.of()));
+        assertThatThrownBy(()->checkedBrief(nodes)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("owner review");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM flexible_workflow_plan",Integer.class)).isZero();
+        verify(plans,never()).createWorkflowExecution(any(),anyInt(),anyInt(),anyString(),anySet(),anySet());
+    }
+
+    @Test void workerPassWithInventedQuoteWaitsForRevisionThenRequiresOwnerAcceptance() {
+        var saved=runs.save(null,0,checkedBrief(briefSteps()));
+        var first=runs.start("week-a",saved.id(),saved.version(),RECORDS,null);
+        String version=AuthorityRepository.hash(RECORDS);
+        var work=runs.control(first.id,first.version,"answer","客户已经验收");
+        verify(plans).createWorkflowExecution(any(),anyInt(),anyInt(),
+                argThat(instruction->instruction.contains(version)),anySet(),anySet());
+        var task=finishedTask(work);
+        var invalid=new CompletionReport(CompletionVerdict.PASS,report(version,"客户已经验收"));
+        runs.completed(task,invalid);
+        runs.completed(task,invalid);
+        var blocked=runs.start("week-a",saved.id(),saved.version(),RECORDS,null);
+        assertThat(blocked.state).isEqualTo("WAITING_USER");
+        assertThat(blocked.current).isEqualTo("changes");
+        assertThat(blocked.completedTaskId).isNull();
+        assertThat(blocked.events).extracting(WorkflowRuns.Event::type)
+                .containsSubsequence("BRIEF_CHECK","DRAFT_RESULT","QUESTION").doesNotContain("RESULT");
+        assertThat(blocked.events).filteredOn(e->e.type().equals("BRIEF_CHECK")).singleElement()
+                .satisfies(e->assertThat(e.content()).contains("\"passed\":false","\"issue\":\"quote\""));
+        for(String action:List.of("retry","accept-result"))
+            assertThatThrownBy(()->runs.control(blocked.id,blocked.version,action,null)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(()->runs.control(blocked.id,blocked.version,"answer"," ")).isInstanceOf(IllegalArgumentException.class);
+        var revision=runs.control(blocked.id,blocked.version,"answer","Correct the risk from the original record");
+        assertThatThrownBy(()->runs.control(blocked.id,blocked.version,"answer","Again")).isInstanceOf(IllegalStateException.class);
+        runs.completed(finishedTask(revision),new CompletionReport(CompletionVerdict.PASS,report(version,"客户尚未验收")));
+        var waiting=runs.start("week-a",saved.id(),saved.version(),RECORDS,null);
+        assertThat(waiting.state).isEqualTo("WAITING_USER");
+        assertThat(waiting.current).isEqualTo("review");
+        assertThat(waiting.completedTaskId).isEqualTo(revision.taskId);
+        assertThat(runs.control(waiting.id,waiting.version,"answer","Accept").state).isEqualTo("COMPLETED");
+        verify(plans,times(2)).createWorkflowExecution(any(),anyInt(),anyInt(),anyString(),anySet(),anySet());
+
+        String updated=RECORDS+"\n另一客户的项目";
+        var second=runs.start("week-b",saved.id(),saved.version(),updated,null);
+        var other=runs.control(second.id,second.version,"answer","This week only");
+        runs.completed(finishedTask(other),new CompletionReport(CompletionVerdict.PASS,report(version,"客户尚未验收")));
+        var stale=runs.start("week-b",saved.id(),saved.version(),updated,null);
+        assertThat(stale.current).isEqualTo("changes");
+        assertThat(stale.events).filteredOn(e->e.type().equals("BRIEF_CHECK")).singleElement()
+                .satisfies(e->assertThat(e.content()).contains("\"issue\":\"source\""));
+    }
+
+    @Test void firstPilotKeepsTheRiskUnconfirmedUntilOwnerReviewsTheCorrectedBrief() {
+        String progress="P-17 已完成 8 项检查中的 6 项，余下 2 项排到下一期。";
+        String risk="P-21 交货延迟两天，客户尚未确认新的到货日期。";
+        String decision="P-33 拟于周四决定是否缩小本期交付范围。";
+        String input=String.join("\n",progress,risk,decision);
+        var db=new AuthorityRepository(jdbc);
+        var findings=new HashMap<String,Object>();
+        findings.put("source",AuthorityRepository.hash(input));
+        findings.put("progress",Map.of("text","检查已完成 6/8，余下 2 项排到下一期。","quote",progress));
+        findings.put("risk",Map.of("text","交货延迟两天，新的到货日期已确认。","quote",risk));
+        findings.put("decision",Map.of("text","拟于周四决定是否缩小交付范围。","quote",decision));
+        var definition=runs.save(null,0,checkedBrief(briefSteps().subList(1,5)));
+        var initial=runs.start("first-pilot",definition.id(),definition.version(),input,null);
+        runs.completed(finishedTask(initial),new CompletionReport(CompletionVerdict.PASS,db.encode(findings)));
+        var review=runs.start("first-pilot",definition.id(),definition.version(),input,null);
+        assertThat(review.current).isEqualTo("review");
+        assertThat(review.events).filteredOn(e->e.type().equals("BRIEF_CHECK")).singleElement()
+                .satisfies(e->assertThat(e.content()).contains("\"passed\":true"));
+        // A real quote can still be misread. Only an owner decision may accept the brief.
+        assertThat(review.state).isEqualTo("WAITING_USER");
+        var correction=runs.control(review.id,review.version,"answer","Request changes");
+        var redo=runs.control(correction.id,correction.version,"answer","The delivery date is still unconfirmed.");
+        findings.put("risk",Map.of("text","交货延迟两天，新的到货日期仍待确认。","quote",risk));
+        runs.completed(finishedTask(redo),new CompletionReport(CompletionVerdict.PASS,db.encode(findings)));
+        var revised=runs.start("first-pilot",definition.id(),definition.version(),input,null);
+        assertThat(revised.completedTaskId).isEqualTo(redo.taskId);
+        var accepted=runs.control(revised.id,revised.version,"answer","Accept");
+        assertThat(accepted.state).isEqualTo("COMPLETED");
+        assertThat(accepted.events).filteredOn(e->e.type().equals("BRIEF_CHECK")).hasSize(2);
+        verify(plans,times(2)).createWorkflowExecution(any(),anyInt(),anyInt(),anyString(),anySet(),anySet());
+    }
+
+    @Test void resumingChecksOnlyThePinnedKnowledgeBodyAndExcludesHeadersAndNotes() {
+        var saved=runs.save(null,0,checkedBrief(briefSteps().subList(1,5)));
+        var material=new WorkflowRuns.Material("knowledge","KB doc","Use as reference\nRevision: rev_1\n\n"+RECORDS,null);
+        var ref=new WorkflowKnowledge.Ref("doc","rev_1",material.digest());
+        var snapshot=new WorkflowKnowledge.Snapshot(ref,"A","2026-06-02T08:00:00Z","current","Revision: rev_1",RECORDS,material);
+        var run=runs.start("kb-week",saved.id(),saved.version(),"客户已经验收",null,List.of(),snapshot);
+        String sourceId="knowledge-"+material.digest();
+        assertThat(WeeklyBrief.source(run)).isEqualTo(new WeeklyBrief(sourceId,RECORDS));
+        verify(plans).createWorkflowExecution(any(),anyInt(),anyInt(),argThat(text->text.contains(sourceId)
+                &&text.contains("sourceId")&&!text.contains("Report what is done")),anySet(),anySet());
+        var paused=runs.control(run.id,run.version,"pause",null);
+        var task=finishedTask(run);
+        var attempts=mock(ExecutionAttemptRepository.class);
+        ReflectionTestUtils.setField(runs,"attempts",attempts);
+        var invalid=new CompletionReport(CompletionVerdict.PASS,report(sourceId,"Revision: rev_1"));
+        when(attempts.findCompletionReport(task.id())).thenReturn(Optional.of(invalid));
+        runs.completed(task,invalid);
+        var stopped=runs.control(paused.id,paused.version,"resume",null);
+        assertThat(stopped.state).isEqualTo("WAITING_USER");
+        assertThat(stopped.current).isEqualTo("changes");
+        assertThat(stopped.events).extracting(WorkflowRuns.Event::type)
+                .containsSubsequence("RESUMED","BRIEF_CHECK","DRAFT_RESULT","QUESTION").doesNotContain("RESULT");
+        assertThat(stopped.events).filteredOn(e->e.type().equals("BRIEF_CHECK")).singleElement()
+                .satisfies(e->assertThat(e.content()).contains("\"issue\":\"quote\""));
+        var revision=runs.control(stopped.id,stopped.version,"answer","Check the document body");
+        runs.completed(finishedTask(revision),new CompletionReport(CompletionVerdict.PASS,report(sourceId,"客户尚未验收")));
+        var waiting=runs.start("kb-week",saved.id(),saved.version(),"客户已经验收",null,List.of(),snapshot);
+        assertThat(waiting.current).isEqualTo("review");
+        assertThat(waiting.state).isEqualTo("WAITING_USER");
+        verify(plans,times(2)).createWorkflowExecution(any(),anyInt(),anyInt(),anyString(),anySet(),anySet());
+    }
+
+    @Test void oneScheduledOccurrenceReplaysItsTaskAndResultAndTheNextDayStartsNewWork() {
+        jdbc.execute("CREATE TABLE workflow_schedule(id TEXT PRIMARY KEY,actor TEXT,state TEXT,next_ms INTEGER,spec_json TEXT)");
+        long due=Instant.parse("2025-01-06T00:00:00Z").toEpochMilli();
+        var spec=new WorkflowRuns.Spec("Report","Write a report","write",List.of(
+                new WorkflowRuns.Node("write","Write",WorkflowRuns.Kind.TASK,"Summarize the week","end",Map.of(),null,WorkflowRuns.Assignment.GENERAL,List.of()),
+                new WorkflowRuns.Node("end","End",WorkflowRuns.Kind.END,"",null,Map.of(),null,null,List.of())),List.of());
+        jdbc.update("INSERT INTO workflow_schedule VALUES('daily','owner','ACTIVE',?,?)",due,new AuthorityRepository(jdbc).encode(spec));
+        var first=runs.startScheduled("daily",due);
+        assertThat(runs.startScheduled("daily",due).taskId).isEqualTo(first.taskId);
+        runs.completed(finishedTask(first),new CompletionReport(CompletionVerdict.PASS,"Report version 1"));
+        var replay=runs.startScheduled("daily",due);
+        assertThat(replay.id).isEqualTo(first.id);
+        assertThat(replay.state).isEqualTo("COMPLETED");
+        assertThat(replay.events).filteredOn(event->event.type().equals("RESULT"))
+                .extracting(WorkflowRuns.Event::content).containsExactly("Report version 1");
+        verify(plans).createWorkflowExecution(any(),anyInt(),anyInt(),anyString(),anySet(),anySet());
+
+        long next=WorkflowSchedules.next("DAILY","Asia/Tokyo","09:00",1,due);
+        jdbc.update("UPDATE workflow_schedule SET next_ms=?",next);
+        assertThat(runs.startScheduled("daily",next).id).isNotEqualTo(first.id);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM workflow_execution",Integer.class)).isEqualTo(2);
     }
 
     @Test void simpleTaskDispatchesOneTaskAndCompletesWithoutAnEndNode() {

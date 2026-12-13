@@ -3,14 +3,9 @@ from __future__ import annotations
 
 import re
 from aiw_worker.models.api_connection import compatible, efforts as api_efforts
-from typing import Any
+from aiw_model.support import preference_rejected
 
 _VALUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}\Z")
-_REJECTION = re.compile(r"(?:model|reasoning[_ .]effort|effort).{0,100}(?:not supported|unsupported|not found|does not exist|not available)|(?:unsupported|invalid).{0,30}(?:model|reasoning[_ .]effort)", re.I)
-
-
-def preference_rejected(error: Any) -> bool:
-    return bool(_REJECTION.search(str(error)))
 
 
 def step_selection(task, runtime, baseline, model, effort):

@@ -6,20 +6,14 @@ import json
 import os
 import sys
 import tempfile
-import threading
 import time
 from pathlib import Path
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from aiw_worker.models.app_server_runtime import StdioSession, preflight
-from aiw_worker.worker.worker_runtime import Attempt
-
-
-class Metadata:
-    def record(self, *_args, **_values):
-        pass  # Never persist RPC bodies, credentials or account details.
+from aiw_model.codex import StdioSession, preflight
+from platform_adapters.model_runtime import ModelCall
 
 
 class CatalogCredential:
@@ -62,7 +56,7 @@ def read_catalog(session):
 
 
 def probe(executable, guard_home, credential):
-    attempt = Attempt(None, {}, threading.Event(), evidence=Metadata(), timeout_ms=20000)
+    attempt = ModelCall(20, "MODEL_DIRECTORY_TIMEOUT")
     environment = dict(os.environ)
     if guard_home:
         environment["CODEX_HOME"] = guard_home
@@ -73,7 +67,7 @@ def probe(executable, guard_home, credential):
     try:
         try:
             command = preflight(executable)
-        except ValueError:
+        except (ValueError, RuntimeError):
             raise RuntimeError("MODEL_DIRECTORY_CODEX_UNAVAILABLE") from None
         session = StdioSession(attempt, directory, argv=[command, "app-server", "--listen", "stdio://"], environment=environment,
                                **({"credential_provider": source} if source else {}))
@@ -92,7 +86,6 @@ def probe(executable, guard_home, credential):
             if session:
                 session.close()
         finally:
-            attempt.close()
             try:
                 Path(directory).rmdir()  # Retain unexpected contents; never recursively delete a probe directory.
             except OSError:

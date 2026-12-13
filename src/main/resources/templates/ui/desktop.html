@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>System overview · AIW:DE</title>
+  <title th:text="${canOperate ? 'Business home · AIW:DE' : 'System overview · AIW:DE'}">System overview · AIW:DE</title>
   <link rel="stylesheet" href="/ui/console.css">
   <link rel="stylesheet" href="/ui/appearance.css">
   <script src="/ui/appearance.js"></script>
@@ -11,8 +11,20 @@
 <body><div class="app">
   <nav th:replace="~{ui/fragments :: nav('desktop')}"></nav>
   <main class="main">
-    <header th:replace="~{ui/fragments :: topbar('System overview','Manager inspection')}"></header>
+    <header th:replace="~{ui/fragments :: topbar(${canOperate ? 'Business home' : 'System overview'},'Manager inspection')}"></header>
     <div class="content desktop-overview">
+      <section th:if="${canOperate}" class="business-home" data-business-home data-i18n-skip aria-labelledby="business-home-title">
+        <div class="business-top">
+          <h2 id="business-home-title">Business home</h2>
+          <span data-home-stamp></span>
+          <button class="btn ghost" type="button" data-home-assignments>Manager plan</button>
+          <a class="btn ghost" href="/ui/goals#business/active" data-home-queue>All follow-ups</a>
+          <button class="btn ghost" type="button" data-home-refresh>Refresh brief</button>
+        </div>
+        <p data-home-status role="status"></p>
+        <div data-home-body></div>
+      </section>
+      <script th:if="${canOperate}" src="/ui/business-home.js?v=2" defer></script>
       <div class="section-title"><h2>Fleet capacity</h2><a href="/ui">Refresh</a></div>
       <section class="grid desktop-metrics" aria-label="Fleet capacity">
         <a class="card desktop-metric-link" href="/ui/workers">

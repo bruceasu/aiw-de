@@ -26,6 +26,7 @@
 
 | 要做什么 | 参考 |
 | --- | --- |
+| 接续 AIW-DE 改进工作 | [一人公司路线图、验证记录与下一步](current-zh/ROADMAP.md) · [经理复盘与员工 Skill 改进](current-zh/MANAGER-IMPROVEMENTS.md) |
 | 了解模块、数据库迁移和扩展方法 | [平台实现与扩展](current-zh/PLATFORM-IMPLEMENTATION.md) |
 | 查询接口、鉴权、请求和响应 | [Control Plane API](current-zh/16-CONTROL-PLANE-API.md) |
 | 核对图执行和软件交付契约 | [工作流执行契约](WORKFLOW-GRAPHS.md) |

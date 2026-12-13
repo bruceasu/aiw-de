@@ -56,6 +56,17 @@ class PersonalSkills:
     def __init__(self, root: Path = SKILLS_ROOT):
         self.root = root.resolve()
 
+    def requested_name(self, text: str) -> str | None:
+        """Resolve a leading use request, never names buried in quoted source material."""
+        first = next((line.strip() for line in text.splitlines()
+                      if line.strip() and not line.lstrip().startswith("#")), "")
+        match = re.match(r"(?:(?:請|请|麻煩|麻烦)?(?:使用|用|套用)|(?:please\s+)?use\s+)"
+                         r"\s*[`「『'\"]?([a-z0-9][a-z0-9._/-]*)", first, re.I)
+        if not match:
+            return None
+        name = match[1].rstrip(".").casefold()
+        return next((key for key, _ in self._packages() if key.casefold() == name), None)
+
     def _packages(self) -> list[tuple[str, Path]]:
         if not self.root.is_dir():
             raise ValueError("Personal Skill catalog is unavailable.")

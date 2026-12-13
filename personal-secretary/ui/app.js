@@ -214,7 +214,7 @@ const detailLabels = {
 };
 const actionLabels = {
   finish: "生成回复", search: "搜索资料", web_search: "搜索公开资料", fetch: "读取网页", read_url: "读取网页",
-  read_file: "读取文件", write_file: "写入文件", list_files: "列出文件", delete_file: "删除文件",
+  read_file: "读取文件", write_file: "写入文件", list_files: "列出文件", delete_file: "删除文件", pc_status: "读取电脑状态",
   delegate_task: "提交专业任务", read: "读取资料", write: "保存资料", mkdir: "创建目录"
 };
 function readableValue(value, key = "") {
@@ -1831,6 +1831,7 @@ function renderSecretaryEfforts() {
 function renderSecretaryModels() {
   const form = formFor("settings");
   if (!form || !snapshot?.assistant) return;
+  byId("model-engine").hidden = snapshot.assistant.engine !== "corps-v1";
   const service = byId("model-service").value;
   const sdk = form.elements.provider.value === "openai-agents" && !!service;
   const mode = form.elements.authMode.value;
@@ -1879,10 +1880,9 @@ function renderSecretaryModels() {
   byId("model-login-cancel").hidden = service !== "chatgpt";
   const descriptions = {
     chatgpt: "使用秘书本机的 ChatGPT 登录和 Responses 接口；首次登录需要在秘书主机打开浏览器。",
-    openai: "使用 OpenAI API Key 和 Responses 接口；按 API 用量计费。",
-    deepseek: "使用 DeepSeek API Key 和 Responses 接口，由秘书的 Agents SDK 循环处理工具。",
-    responses: "使用支持 Responses 接口的兼容服务和 API Key；服务须支持所选模型和工具调用。",
-    chat: "使用兼容 Chat Completions 的服务。当前采用秘书原有文本处理路径，尚不是 SDK 原生工具调用。",
+    openai: "使用 OpenAI API Key 和所选 API 协议，按 API 用量计费。",
+    deepseek: "使用 DeepSeek API Key 和所选 API 协议。",
+    responses: "使用兼容服务的 API Key。服务须支持所选协议、模型和工具调用。",
     codex: "使用本机已登录的 Codex，作为备用方式。",
     command: "使用已配置的自定义程序处理模型请求。"
   };
@@ -1949,6 +1949,20 @@ function renderSecretaryRuns() {
     const section = node("section", "record-card");
     const work = (snapshot.work || []).find(row => row.id === run.workId);
     section.append(node("h3", "", work?.title || "私人会话"), node("p", "help", `${labels[run.state] || run.state} · 模型 ${run.modelCalls || 0} 次 · 工具 ${run.toolCalls || 0} 次`));
+    const phases = { PLANNING: "Corps · 规划", EXECUTE: "Corps · 执行", VERIFY: "Corps · 核对" };
+    const engine = run.engine === "corps-v1" ? phases[run.phase] || "Corps v1" : run.engine;
+    section.append(node("p", "help", !engine || engine === "legacy" ? "旧版执行方式" : engine));
+    if (run.engine === "corps-v1") {
+      const job = (snapshot.decisions || []).find(item => item.kind === "DAILY_PLAN" && "secretary-run:" + item.id === run.id);
+      const plan = job?.steps?.slice().reverse().find(item => item.action?.action === "corps_plan")?.action;
+      if (plan && Array.isArray(plan.steps)) {
+        const summary = node("details", "raw-details");
+        const items = node("ol");
+        for (const step of plan.steps) items.append(node("li", "", step));
+        summary.append(node("summary", "", "工作步骤与完成条件"), items, node("p", "help", plan.success));
+        section.append(summary);
+      }
+    }
     section.append(node("p", "help", run.usageKnown ? `执行回合用量：输入 ${run.inputTokens}，输出 ${run.outputTokens} tokens（不含单独的会话摘要）` : "执行回合用量尚未完整获知；不按零费用计算。"));
     if (run.note) section.append(node("p", "help", run.note));
     if (run.hasUnknownEffect) section.append(node("p", "help", "仍有未知副作用；取消后续操作不表示原操作未执行，原始记录继续保留。"));
@@ -2205,8 +2219,18 @@ function renderAssistant() {
     item.dataset.inboxWork = decision.workId;
     item.append(node("h3", "", decision.message));
     const action = decision.action;
-    const names = { read_file: "读取文件", create_file: "创建文件", write_file: "写入文件", prepare_edit: "准备文件修订副本", apply_edit: "修改文件", restore_file: "恢复文件副本", delete_file: "不可恢复删除" };
-    item.append(node("p", "", (names[action.action] || action.action) + "：" + (action.path || "")));
+    const names = { read_file: "读取文件", create_file: "创建文件", write_file: "写入文件", prepare_edit: "准备文件修订副本", apply_edit: "修改文件", restore_file: "恢复文件副本", delete_file: "不可恢复删除", pc_status: "读取电脑状态" };
+    if (action.action === "corps_execute" && action.step) {
+      const step = action.step;
+      const display = { source: step.source, cwd: step.cwd, program: step.program, arguments: step.arguments, argv: step.argv };
+      // Show the original command and inputs without translation or hidden direction changes.
+      const visible = text => text.replace(/[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g,
+        ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+      item.append(rawNode("p", "", visible(`Corps · ${action.name} · #${step.ordinal} · ${step.kind} / ${step.name}`)),
+        rawNode("pre", "", visible(JSON.stringify(display, null, 2))));
+    } else {
+      item.append(node("p", "", (names[action.action] || action.action) + (action.path ? "：" + action.path : "")));
+    }
     if (typeof action.text === "string") {
       const preview = node("details", "raw-details");
       preview.append(node("summary", "", "查看将写入的完整内容"), node("pre", "", action.text));

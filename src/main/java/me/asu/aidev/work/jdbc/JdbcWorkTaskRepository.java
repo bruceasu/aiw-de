@@ -26,6 +26,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class JdbcWorkTaskRepository implements WorkTaskRepository {
+    // An expired lease or an acknowledged stop cannot prove that an external action did not happen.
+    private static final String RUNNING_EVENT = """
+            state='RUNNING' AND task_type='EXTERNAL_WORK' AND EXISTS (
+                SELECT 1 FROM external_workflow_receipt r
+                WHERE r.run_id=work_task.subject_id AND r.workflow_id=work_task.subject_type
+            )
+            """;
     private final JdbcTemplate jdbc;
     private final DataSource dataSource;
     private final WorkDatabaseDialect dialect;
@@ -121,11 +128,15 @@ public class JdbcWorkTaskRepository implements WorkTaskRepository {
                                   LeaseToken leaseToken, Instant updatedAt) {
         return jdbc.update("""
                 UPDATE work_task
-                   SET state='READY', current_worker_id=NULL, lease_token=NULL,
+                   SET state=CASE WHEN %s AND EXISTS (
+                           SELECT 1 FROM execution_attempt a WHERE a.lease_token=work_task.lease_token
+                           AND a.stop_acknowledged_at_epoch_ms IS NOT NULL
+                       ) THEN 'FAILED' ELSE 'READY' END,
+                       current_worker_id=NULL, lease_token=NULL,
                        lease_acquired_at_epoch_ms=NULL, lease_expires_at_epoch_ms=NULL,
                        lease_heartbeat_at_epoch_ms=NULL, version=version+1, updated_at_epoch_ms=?
                  WHERE id=? AND state=? AND current_worker_id=? AND lease_token=?
-                """, updatedAt.toEpochMilli(), id.value(), expectedState.name(),
+                """.formatted(RUNNING_EVENT), updatedAt.toEpochMilli(), id.value(), expectedState.name(),
                 workerId.value(), leaseToken.value()) == 1;
     }
 
@@ -360,7 +371,10 @@ public class JdbcWorkTaskRepository implements WorkTaskRepository {
     public boolean requeueExpired(TaskId taskId, WorkerId workerId, LeaseToken leaseToken, Instant updatedAt) {
         boolean changed = jdbc.update("""
                 UPDATE work_task
-                   SET state=CASE WHEN subject_type='workflow-recommendation' THEN 'FAILED' ELSE 'READY' END,
+                   SET state=CASE
+                           WHEN subject_type='workflow-recommendation' THEN 'FAILED'
+                           WHEN %s THEN 'FAILED'
+                           ELSE 'READY' END,
                        current_worker_id=NULL, lease_token=NULL,
                        lease_acquired_at_epoch_ms=NULL, lease_expires_at_epoch_ms=NULL, lease_heartbeat_at_epoch_ms=NULL,
                        version=version+1, updated_at_epoch_ms=?
@@ -372,7 +386,7 @@ public class JdbcWorkTaskRepository implements WorkTaskRepository {
                         OR EXISTS (SELECT 1 FROM work_task_workspace_replacement r
                                     WHERE r.source_task_id=work_task.id AND r.status='PENDING_STOP'
                                       AND r.lease_token=work_task.lease_token))
-                """, updatedAt.toEpochMilli(), taskId.value(), workerId.value(), leaseToken.value(),
+                """.formatted(RUNNING_EVENT), updatedAt.toEpochMilli(), taskId.value(), workerId.value(), leaseToken.value(),
                 updatedAt.toEpochMilli()) == 1;
         if (changed) conflictPendingReplacement(taskId, "Worker lease expired before stop acknowledgement", updatedAt);
         return changed;

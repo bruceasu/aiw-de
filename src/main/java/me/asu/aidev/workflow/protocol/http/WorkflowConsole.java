@@ -1,11 +1,14 @@
 package me.asu.aidev.workflow.protocol.http;
 
 import jakarta.servlet.http.HttpSession;
+import java.io.IOException;
 import java.util.*;
 import me.asu.aidev.goal.application.GoalImages.Image;
 import me.asu.aidev.execution.config.ManagerProfileSelection;
 import me.asu.aidev.webconsole.security.WebConsoleSecurityService;
+import me.asu.aidev.workflow.application.WorkflowKnowledge;
 import me.asu.aidev.workflow.application.WorkflowRuns;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -21,9 +24,14 @@ public class WorkflowConsole {
     private me.asu.aidev.execution.config.AgentFactorySettings factory;
     @org.springframework.beans.factory.annotation.Autowired
     private ManagerProfileSelection manager;
+    @org.springframework.beans.factory.annotation.Autowired
+    private WorkflowKnowledge knowledge;
     public WorkflowConsole(WorkflowRuns workflows,WebConsoleSecurityService security) {this.workflows=workflows;this.security=security;}
     public record Save(String id,long version,WorkflowRuns.Spec spec) {}
-    public record Start(String requestId,String definitionId,long version,String input,String location,List<Image> images) {}
+    public record Start(String requestId,String definitionId,long version,String input,String location,List<Image> images,
+                        WorkflowKnowledge.Ref knowledge) {}
+    public record Search(String query) {}
+    public record BriefTrial(String input,String report) {}
     public record Simple(String requestId,String instruction,String location,String memberId,WorkflowRuns.Assignment assignment,java.util.List<String> requiredSkills,java.util.List<WorkflowRuns.Material> sources,boolean workspaceTools,java.util.List<me.asu.aidev.execution.guard.GuardContract.Command> commands,boolean autonomousShell,String acceptance,List<String> requiredCheckIds,String runtimeProfile,List<me.asu.aidev.execution.tools.SharedToolAccess.Ref> sharedTools,List<Image> images) {}
     public record Control(long version,String action,String answer,List<Image> images) {}
     public record Supplement(String requestId,String text,String mode,List<Image> images) {}
@@ -46,7 +54,10 @@ public class WorkflowConsole {
         requireSharedToolAdmin(id,session);
         security.requireOperator(session);return workflows.decideProposal(id,input.version(),input.proposalId(),input.apply());
     }
-    @GetMapping("/ui/workflows") public String page(Model model) {return page(model,"workflows");}
+    @GetMapping("/ui/workflows") public String page(Model model,HttpSession session) {
+        model.addAttribute("workflowKnowledge",canReadKnowledge(session));
+        return page(model,"workflows");
+    }
     @GetMapping("/api/r1/workflows/runtime-profiles") @ResponseBody public Object runtimeProfiles(HttpSession session) {
         security.requireOperator(session);
         return factory.runtimeProfiles().items().stream().filter(p->p.enabled()).map(p->Map.of(
@@ -109,8 +120,33 @@ public class WorkflowConsole {
     @GetMapping("/api/r1/workflows/definitions/{id}") @ResponseBody public Object definition(@PathVariable String id,HttpSession session) {
         security.requireOperator(session);return workflows.definition(id);
     }
-    @PostMapping("/api/r1/workflows/start") @ResponseBody public Object start(@RequestBody Start input,HttpSession session) {
+    @PostMapping("/api/r1/workflows/brief/check") @ResponseBody
+    public ResponseEntity<?> checkBrief(@RequestBody BriefTrial trial,HttpSession session) {
         security.requireOperator(session);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(workflows.checkBrief(trial.input(),trial.report()));
+    }
+    private boolean canReadKnowledge(HttpSession session) {
+        return knowledge.enabled() && security.role(session).canAdmin()
+                && security.configuredAdministratorActor().equals(security.actor(session));
+    }
+    @PostMapping("/api/r1/workflows/knowledge/search") @ResponseBody
+    public ResponseEntity<?> search(@RequestBody Search input,HttpSession session) throws IOException {
+        if(!canReadKnowledge(session))throw new SecurityException();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(knowledge.search(input.query()));
+    }
+    @PostMapping("/api/r1/workflows/knowledge/preview") @ResponseBody
+    public ResponseEntity<?> preview(@RequestBody WorkflowKnowledge.Ref input,HttpSession session) throws IOException {
+        if(!canReadKnowledge(session))throw new SecurityException();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(knowledge.read(input));
+    }
+    @PostMapping("/api/r1/workflows/start") @ResponseBody public Object start(@RequestBody Start input,HttpSession session) throws IOException {
+        security.requireOperator(session);
+        if(input.knowledge()!=null) {
+            if(!canReadKnowledge(session))throw new SecurityException();
+            // Fetch before opening the execution transaction. Only the server-supplied bytes are attached.
+            var snapshot=knowledge.verify(input.knowledge());
+            return workflows.start(input.requestId(),input.definitionId(),input.version(),input.input(),input.location(),input.images(),snapshot);
+        }
         if(!security.role(session).canAdmin()&&workflows.definition(input.definitionId()).spec().nodes().stream().anyMatch(n->!n.sharedTools().isEmpty()))
             security.requireAdmin(session);
         return workflows.start(input.requestId(),input.definitionId(),input.version(),input.input(),input.location(),input.images());
@@ -135,6 +171,10 @@ public class WorkflowConsole {
         workflows.manageFinishedTask(id,action);
         return Map.of("action",action);
     }
+    @GetMapping("/api/r1/workflows/executions/{id}/progress") @ResponseBody
+    public WorkflowRuns.Progress progress(@PathVariable String id,HttpSession session) {
+        security.requireOperator(session);return workflows.progress(id);
+    }
     @GetMapping("/api/r1/workflows/executions/{id}") @ResponseBody public Object view(@PathVariable String id,HttpSession session) {
         security.requireOperator(session);return workflows.view(id);
     }
@@ -147,6 +187,9 @@ public class WorkflowConsole {
     }
     @PostMapping("/api/r1/workflows/executions/{id}/inputs") @ResponseBody public Object supplement(@PathVariable String id,@RequestBody Supplement input,HttpSession session) {
         security.requireOperator(session);return workflows.supplement(id,input.requestId(),input.text(),input.mode(),input.images());
+    }
+    @ExceptionHandler(IOException.class) @ResponseBody public ResponseEntity<?> unavailable() {
+        return ResponseEntity.status(503).body(Map.of("error","Knowledge is unavailable or returned an invalid response. Check the connection and retry."));
     }
     @ExceptionHandler(SecurityException.class) @ResponseBody public ResponseEntity<?> denied() {
         return ResponseEntity.status(403).body(Map.of("error","This workflow belongs to another user or needs a current login."));

@@ -60,7 +60,7 @@ aiwde.agent-factory.worker-root=D:/aiw/workers/process-python
 
 平台收到符合条件的任务时，用 Agent 工厂配置的 Python 执行该目录下的 [`managed_worker.py`](managed_worker.py)，同时把该目录设为子进程的工作目录。入口随后导入 [`aiw_worker.worker.process_worker`](aiw_worker/worker/process_worker.py) 并启动员工。因此，只复制入口脚本不足以运行，源码包、`profiles/` 和 `skills/` 要一起部署。
 
-经理咨询、模型目录和 OAuth 的辅助程序位于 [`platform_adapters/`](platform_adapters/)，由控制平面在本机调用。部署控制平面时，应将 Java 程序与该 Python 目录一起更新。OAuth 所需的凭据文件操作和令牌校验代码随这个目录交付，控制平面和秘书可各自部署。
+经理咨询、模型目录和 OAuth 由控制平面 JAR 内的模型组件处理。仅部署远程员工时，控制平面主机无需安装本目录。`aiwde.plane-runtime.python` 独立于工厂的员工解释器。
 
 ### 工作区权限
 
@@ -109,7 +109,7 @@ aiwde.agent-factory.worker-root=D:/aiw/workers/process-python
 | [`aiw_worker/runs/`](aiw_worker/runs/) | 运行协议、上下文和完成校验。 |
 | [`aiw_worker/workspace/`](aiw_worker/workspace/) | 工作区、技能文件和任务资料。 |
 | [`aiw_worker/tools/`](aiw_worker/tools/) | 受控工具调度和宿主操作。 |
-| [`platform_adapters/`](platform_adapters/) | 控制平面本地使用的经理咨询、模型目录和 OAuth 辅助程序。 |
+| [`aiw_model/`](aiw_model/) | 员工和控制平面共用的 Codex 通信、图片校验和进程管理代码。构建时会把所需模块复制到 JAR。 |
 
 <a id="tests"></a>
 

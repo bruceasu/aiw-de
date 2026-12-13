@@ -1,8 +1,8 @@
 # Plane 管理 OpenAI 凭证
 
-同机 OAuth 协议和凭据文件由 [模型认证适配器](../workers/process-python/platform_adapters/model_auth_protocol.py)处理。Plane 保存文件引用、归属及状态，并校验员工身份与租约。默认目录为启动账户的 `~/.aiw/model-credentials`，可用 `AIW_MODEL_CREDENTIAL_DIR` 修改。该目录只供同机进程使用。
+同机 OAuth 协议和凭据文件由 [模型认证适配器](../src/main/python/platform_adapters/model_auth_protocol.py)处理。Plane 保存文件引用、归属及状态，并校验员工身份与租约。默认目录为启动账户的 `~/.aiw/model-credentials`，可用 `AIW_MODEL_CREDENTIAL_DIR` 修改。该目录只供同机进程使用。
 
-Windows 文件使用当前账户 DPAPI。其他系统使用账户私有目录和权限为 0600 的文件。部署时保留完整的 `platform_adapters/` 及其 Python 依赖，包括 `PyJWT[crypto]`。凭据目录应排除在 Git 和普通备份之外。
+Windows 文件使用当前账户 DPAPI。其他系统使用账户私有目录和权限为 0600 的文件。经理、模型目录和 OAuth 程序随 JAR 分发。为 `aiwde.plane-runtime.python` 指定的解释器安装[独立依赖](../src/main/python/requirements.txt)，其中包括 `PyJWT[crypto]`。升级时将旧工厂中用于登录的解释器路径迁移到这一配置，或使用安装器创建的 `plane-runtime/.venv`。凭据目录应排除在 Git 和普通备份之外。
 
 刷新使用文件锁；每次旋转产生新文件引用，旧引用不能读到下一代 Token。不确定的刷新停止使用并要求重新登录，不自动重发。V50 保留旧连接元数据和历史，但清空旧 Java 密文并标记需重新登录；需要显式登录或重新导入。异机 Worker 自行管理模型连接。
 

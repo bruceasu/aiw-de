@@ -362,6 +362,8 @@ window.aiwConsoleCatalog = [
   ["Open pages","已打开页面"],
   ["Close page","关闭页面"],
   ["System overview","系统概览"],
+  ["Business home","经营首页"],
+  ["Business home · AIW:DE","经营首页 · AIW:DE"],
   ["System overview · AIW:DE","系统概览 · AIW:DE"],
   ["Manager inspection","经理巡察"],
   ["Fleet capacity","Worker 容量"],

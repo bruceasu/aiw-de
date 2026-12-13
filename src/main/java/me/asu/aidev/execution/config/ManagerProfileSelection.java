@@ -19,7 +19,7 @@ import java.util.concurrent.TimeoutException;
 import me.asu.aidev.authority.AuthorityBoundary;
 import me.asu.aidev.authority.AuthorityGrantService;
 import me.asu.aidev.authority.AuthorityRepository;
-import org.springframework.beans.factory.annotation.Value;
+import me.asu.aidev.modelauth.PlaneModelRuntime;
 import org.springframework.stereotype.Service;
 
 /** Runs bounded, model-only manager requests. */
@@ -29,6 +29,10 @@ public class ManagerProfileSelection {
     public record Result(String requestId,String profileId,long version,String reason) {}
     public record SkillDraft(String title,String content,String language,List<GoalImages.Image> images) {}
     public record Assessment(String requestId,String kind,String advice,String content) {}
+    public record CheckCase(String id,String requirements,String report) {}
+    public record Grade(String id,String verdict,String reason) {}
+    public record Comparison(String profileId,long profileVersion,String model,List<Grade> baseline,List<Grade> proposed) {}
+    private record Grades(String requestId,List<Grade> ratings) {}
     private record Output(String requestId,String profileId,String reason) {}
     private static class InferenceFailure extends IllegalStateException {
         InferenceFailure(String reason) {super(reason);}
@@ -37,14 +41,14 @@ public class ManagerProfileSelection {
     private final AuthorityRepository repo;
     private final AuthorityBoundary boundary;
     private final AuthorityGrantService grants;
-    private final Path helper;
+    private final PlaneModelRuntime runtime;
     private final Semaphore running=new Semaphore(1);
     private final LinkedHashSet<ProcessHandle> remainingProcesses=new LinkedHashSet<>();
 
     public ManagerProfileSelection(AgentFactorySettings factory,AuthorityRepository repo,AuthorityBoundary boundary,
-            AuthorityGrantService grants,@Value("${aiwde.agent-factory.worker-root:workers/process-python}") String root) {
+            AuthorityGrantService grants,PlaneModelRuntime runtime) {
         this.factory=factory;this.repo=repo;this.boundary=boundary;this.grants=grants;
-        this.helper=Path.of(root).toAbsolutePath().normalize().resolve("platform_adapters").resolve("manager_model.py");
+        this.runtime=runtime;
     }
 
     public Result choose(Request input) {
@@ -79,7 +83,7 @@ public class ManagerProfileSelection {
         if(!running.tryAcquire())throw new IllegalStateException("The manager is already evaluating another request.");
         try {
             repo.audit(target,null,id,actor,"MANAGER_SELECTION_REQUESTED",manager.id());
-            Output output=invoke(settings.python(),request,Output.class);
+            Output output=invoke(request,Output.class);
             if(!id.equals(output.requestId())||output.reason()==null||output.reason().isBlank()||output.reason().length()>512)
                 throw new IllegalStateException("Invalid manager response.");
             var selected=candidates.stream().filter(p->p.id().equals(output.profileId())).findFirst()
@@ -110,6 +114,59 @@ public class ManagerProfileSelection {
             throw new IllegalArgumentException("Manager input is too large. Shorten the draft and try again.");
         return assess(actor,"PLATFORM_SKILLS","skill",draft.language(),Map.of("title",draft.title(),"content",draft.content()),
                 GoalImages.checked(draft.images()));
+    }
+
+    /** Keep each version in a fresh model-only session. Neither call receives labels or the other result. */
+    public Comparison compareSkill(String actor,String proposalId,String baseline,String candidate,
+                                   List<CheckCase> cases,String language) {
+        if(cases.size()<2 || cases.size()>6 || cases.stream().anyMatch(c->c.requirements().isBlank() || c.report().isBlank()))
+            throw new IllegalArgumentException("Each case needs requirements and a report.");
+        var profiles=factory.runtimeProfiles();
+        var manager=managerProfile(profiles);
+        String first=UUID.randomUUID().toString(), second=UUID.randomUUID().toString();
+        byte[] before=checkRequest(first,manager.settings(),baseline,cases,language);
+        byte[] after=checkRequest(second,manager.settings(),candidate,cases,language);
+        if(!running.tryAcquire())throw new IllegalStateException("The manager is already evaluating another request.");
+        String target="IMPROVEMENT:"+proposalId;
+        try {
+            repo.audit(target,null,first,actor,"MANAGER_SKILL_COMPARISON_REQUESTED",manager.id()+" v"+manager.version());
+            var original=grade(profiles,first,before,cases);
+            var proposed=grade(profiles,second,after,cases);
+            repo.audit(target,null,first,actor,"MANAGER_SKILL_COMPARISON_RECORDED",second);
+            return new Comparison(manager.id(),manager.version(),manager.settings().model(),original,proposed);
+        } catch(RuntimeException error) {
+            repo.audit(target,null,first,actor,"MANAGER_SKILL_COMPARISON_FAILED","No complete comparison.");
+            throw error;
+        } finally {
+            running.release();
+        }
+    }
+
+    private byte[] checkRequest(String id,AgentFactorySettings.Settings settings,String content,
+                                List<CheckCase> cases,String language) {
+        byte[] bytes=repo.encode(Map.of("requestId",id,"mode","skill_eval","settings",modelSettings(settings),
+                "language","zh".equals(language)?"Chinese":"English","draft",Map.of("skill",content,"cases",cases)))
+                .getBytes(StandardCharsets.UTF_8);
+        if(bytes.length>65_536)throw new IllegalArgumentException("Skill evaluation input is too large.");
+        return bytes;
+    }
+
+    private List<Grade> grade(AgentFactorySettings.RuntimeProfiles profiles,String id,byte[] request,List<CheckCase> cases) {
+        var result=invoke(request,Grades.class);
+        if(!profiles.revision().equals(factory.runtimeProfiles().revision()))
+            throw new IllegalStateException("Profiles changed during the comparison. Review the manager settings.");
+        if(!id.equals(result.requestId()) || result.ratings()==null || result.ratings().size()!=cases.size())
+            throw new IllegalStateException("Incomplete manager comparison.");
+        var ratings=new LinkedHashMap<String,Grade>();
+        for(var rating:result.ratings()) {
+            if(rating==null || !("PASS".equals(rating.verdict()) || "REPAIR_REQUIRED".equals(rating.verdict()))
+                    || rating.reason()==null || rating.reason().isBlank() || rating.reason().length()>512
+                    || rating.reason().indexOf(0)>=0 || ratings.put(rating.id(),rating)!=null)
+                throw new IllegalStateException("Invalid manager rating.");
+        }
+        if(!ratings.keySet().equals(cases.stream().map(CheckCase::id).collect(java.util.stream.Collectors.toSet())))
+            throw new IllegalStateException("Manager case IDs do not match.");
+        return cases.stream().map(c->ratings.get(c.id())).toList();
     }
 
     public Assessment discussWish(String actor,String wish,String language,Map<String,String> context) {
@@ -144,7 +201,7 @@ public class ManagerProfileSelection {
         if(!running.tryAcquire())throw new IllegalStateException("The manager is already evaluating another request.");
         try {
             repo.audit(target,null,id,actor,"MANAGER_ADVICE_REQUESTED",mode+" "+manager.id());
-            var output=invoke(settings.python(),request,Assessment.class);
+            var output=invoke(request,Assessment.class);
             boolean validDraft=mode.equals("skill")
                     ? "SKILL".equals(output.kind())&&output.content()!=null&&!output.content().isBlank()
                     : (output.content()==null||mode.equals("wish_chat")&&!output.content().isBlank()
@@ -176,13 +233,12 @@ public class ManagerProfileSelection {
                 "executable",settings.executable(),"apiProvider",settings.apiProvider(),"apiProtocol",settings.apiProtocol());
     }
 
-    private <T> T invoke(String python,byte[] request,Class<T> responseType) {
+    private <T> T invoke(byte[] request,Class<T> responseType) {
         stopModelProcesses();
         Path directory=null;
         try {
             directory=Files.createTempDirectory("aiw-manager-");
-            var builder=new ProcessBuilder(python,helper.toString()).directory(directory.toFile())
-                    .redirectError(ProcessBuilder.Redirect.DISCARD);
+            var builder=runtime.command("manager_model").directory(directory.toFile());
             var inherited=new LinkedHashMap<>(builder.environment());builder.environment().clear();
             for(String name:List.of("PATH","SystemRoot","WINDIR","TEMP","TMP","HOME","USERPROFILE","LOCALAPPDATA","APPDATA",
                     "PATHEXT","CODEX_HOME","OPENAI_API_KEY","DEEPSEEK_API_KEY","OPENAI_BASE_URL","SSL_CERT_FILE","SSL_CERT_DIR")) {

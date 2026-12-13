@@ -148,6 +148,15 @@ class DailyTools:
 
     def perform(self, action, approved=False):
         kind = action.get("action")
+        if kind == "pc_status":
+            if set(action) != {"action"}:
+                raise ValueError("电脑状态查询不接受路径或命令。")
+            if not approved:
+                raise ConfirmationRequired(
+                    "允许本次读取系统版本、逻辑处理器数量、内存和系统盘容量？结果会保存到私人运行记录，并交给当前模型。",
+                    {"action": "pc_status"})
+            from secretary.assistant.pc import pc_status
+            return pc_status()
         if kind in {"knowledge_search", "knowledge_read", "knowledge_save_note", "knowledge_note_status"}:
             return self.knowledge(action)
         if kind in {"create_file", "write_file", "prepare_edit", "apply_edit", "restore_file"} and not approved and not explicit_file_write(

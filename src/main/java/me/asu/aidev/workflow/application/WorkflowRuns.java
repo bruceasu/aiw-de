@@ -1,5 +1,7 @@
 package me.asu.aidev.workflow.application;
 
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import java.time.Instant;
 import java.util.*;
 import me.asu.aidev.goal.application.GoalImages;
@@ -18,6 +20,7 @@ import me.asu.aidev.execution.run.RunContract;
 import me.asu.aidev.execution.pricing.ModelUsageView;
 import me.asu.aidev.work.domain.*;
 import me.asu.aidev.work.port.WorkTaskRepository;
+import me.asu.aidev.worker.application.TeamMembers;
 import me.asu.aidev.workflow.domain.*;
 import me.asu.aidev.workflow.port.WorkflowPlanRepository;
 import org.springframework.beans.factory.ObjectProvider;
@@ -45,7 +48,8 @@ public class WorkflowRuns {
         }
     }
     public record Node(String key, String title, Kind kind, String instruction, String next,
-                       Map<String,String> branches,String memberId,Assignment assignment,List<String> requiredSkills,boolean workspaceTools,
+                       Map<String,String> branches,String memberId,Assignment assignment,List<String> requiredSkills,
+                       @JsonSetter(nulls=Nulls.AS_EMPTY) boolean workspaceTools,
                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
                        List<String> requiredCheckIds,
                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
@@ -134,13 +138,20 @@ public class WorkflowRuns {
             digest=actual;
         }
     }
-    public record Spec(String title,String goal,String entry,List<Node> nodes,List<Material> sources,List<GuardContract.Command> commands,boolean autonomousShell,
+    public record Spec(String title,String goal,String entry,List<Node> nodes,List<Material> sources,List<GuardContract.Command> commands,
+                       @JsonSetter(nulls=Nulls.AS_EMPTY) boolean autonomousShell,
                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
-                       boolean simpleTask,
+                       @JsonSetter(nulls=Nulls.AS_EMPTY) boolean simpleTask,
                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
                        List<Image> images,
                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
-                       Map<String,List<Image>> nodeImages) {
+                       Map<String,List<Image>> nodeImages,
+                       @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+                       @JsonSetter(nulls=Nulls.AS_EMPTY) boolean checkBrief) {
+        public Spec(String title,String goal,String entry,List<Node> nodes,List<Material> sources,List<GuardContract.Command> commands,
+                    boolean autonomousShell,boolean simpleTask,List<Image> images,Map<String,List<Image>> nodeImages) {
+            this(title,goal,entry,nodes,sources,commands,autonomousShell,simpleTask,images,nodeImages,false);
+        }
         public Spec(String title,String goal,String entry,List<Node> nodes,List<Material> sources,List<GuardContract.Command> commands,boolean autonomousShell,boolean simpleTask){
             this(title,goal,entry,nodes,sources,commands,autonomousShell,simpleTask,List.of(),Map.of());
         }
@@ -186,6 +197,7 @@ public class WorkflowRuns {
             } else if(nodes.stream().noneMatch(n->n.kind()==Kind.END)) {
                 throw new IllegalArgumentException("An end node is required");
             }
+            if(checkBrief)WeeklyBrief.correction(entry,nodes);
         }
     }
     public record Definition(String id,long version,Spec spec) {}
@@ -288,7 +300,7 @@ public class WorkflowRuns {
     private static Spec withNodes(Spec spec,List<Node> nodes) {
         var scoped=new LinkedHashMap<>(spec.nodeImages());
         scoped.keySet().retainAll(nodes.stream().map(Node::key).toList());
-        return new Spec(spec.title(),spec.goal(),spec.entry(),nodes,spec.sources(),spec.commands(),spec.autonomousShell(),spec.simpleTask(),spec.images(),scoped);
+        return new Spec(spec.title(),spec.goal(),spec.entry(),nodes,spec.sources(),spec.commands(),spec.autonomousShell(),spec.simpleTask(),spec.images(),scoped,spec.checkBrief());
     }
     private String actor() {
         String actor=boundary.human();
@@ -457,18 +469,28 @@ public class WorkflowRuns {
         return start(request,definitionId,expectedVersion,input,location,List.of());
     }
     @Transactional public Run start(String request,String definitionId,long expectedVersion,String input,String location,List<Image> images) {
+        return start(request,definitionId,expectedVersion,input,location,images,null);
+    }
+    @Transactional public Run start(String request,String definitionId,long expectedVersion,String input,String location,
+                                    List<Image> images,WorkflowKnowledge.Snapshot knowledge) {
         requireOrdinaryRequest(request);
         images=GoalImages.checked(images);
         var parts=new ArrayList<Object>(Arrays.asList("workflow",definitionId,expectedVersion,input,location));
         if(!images.isEmpty())parts.add(images);
+        if(knowledge!=null)parts.add(knowledge.reference());
         String digest=AuthorityRepository.hash(db.encode(parts));
         var previous=replay(request,digest);if(previous!=null)return previous;
         var definition=definition(definitionId);
         if(definition.version()!=expectedVersion) throw new IllegalStateException("Workflow changed; reload before starting");
         var spec=definition.spec();
-        if(!images.isEmpty())spec=new Spec(spec.title(),spec.goal(),spec.entry(),spec.nodes(),spec.sources(),spec.commands(),spec.autonomousShell(),
-                spec.simpleTask(),GoalImages.merge(spec.images(),images),spec.nodeImages());
-        return start(request,digest,definitionId,expectedVersion,spec,input,location);
+        if(!images.isEmpty() || knowledge!=null) {
+            var sources=new ArrayList<>(spec.sources());
+            if(knowledge!=null)sources.add(knowledge.material());
+            spec=new Spec(spec.title(),spec.goal(),spec.entry(),spec.nodes(),sources,spec.commands(),spec.autonomousShell(),
+                    spec.simpleTask(),GoalImages.merge(spec.images(),images),spec.nodeImages(),spec.checkBrief());
+        }
+        String citation=knowledge==null?null:knowledge.citation()+"\nSnapshot SHA-256: "+knowledge.reference().digest();
+        return start(request,digest,definitionId,expectedVersion,spec,input,location,null,null,0,null,null,citation);
     }
     @Transactional public Run simple(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<Material> sources) {
         return simple(request,instruction,location,memberId,assignment,requiredSkills,sources,false);
@@ -531,11 +553,61 @@ public class WorkflowRuns {
         return UUID.nameUUIDFromBytes((purpose+":"+worker+":"+request).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
     }
 
+    private static String projectRequest(String worker,String request) {
+        return AGENT_PROJECT_REQUEST+delegationKey(worker,request,"agent-project");
+    }
+
+    public record WishExecution(String id,String state,String memberWaitReason) {}
+
+    /** Read the same wish bindings as the goal detail without loading employee reports or changing execution state. */
+    public Map<String,WishExecution> wishExecutions(String actor,long now) {
+        var selected=new HashMap<String,String>();
+        db.jdbc().query("""
+                SELECT p.worker_id,p.request_id,p.goal_id FROM selected_goal_proposal p
+                JOIN authority_owner o ON o.id=p.owner_id WHERE o.actor=? AND p.goal_id IS NOT NULL
+                """,rs->{selected.put(projectRequest(rs.getString(1),rs.getString(2)),rs.getString(3));},actor);
+        var states=new HashMap<String,WishExecution>();
+        db.jdbc().query("""
+                SELECT t.goal_id,e.request_id,e.id,CASE WHEN e.state='WAITING_MEMBER' THEN e.run_json END AS member_wait_json,
+                    CASE
+                        WHEN NOT (%s) THEN NULL
+                        WHEN e.state='RUNNING' AND EXISTS (
+                            SELECT 1 FROM work_task w WHERE w.subject_type='flexible-plan'
+                            AND w.subject_id=e.id AND w.lease_expires_at_epoch_ms<=?) THEN 'INTERRUPTED'
+                        WHEN e.state='RUNNING' AND EXISTS (
+                            SELECT 1 FROM work_task w WHERE w.subject_type='flexible-plan'
+                            AND w.subject_id=e.id AND w.state='WAITING_INPUT') THEN 'WAITING_USER'
+                        ELSE e.state
+                    END AS state
+                FROM workflow_execution e
+                LEFT JOIN goal_manager_turn t ON t.execution_id=e.id AND t.source_revision=(
+                    SELECT MAX(m.source_revision) FROM goal_manager_turn m
+                    WHERE m.goal_id=t.goal_id AND m.execution_id IS NOT NULL)
+                WHERE e.actor=? AND (t.goal_id IS NOT NULL OR e.request_id LIKE ?)
+                """.formatted(VISIBLE_EXECUTION),rs->{
+            String wish=selected.get(rs.getString("request_id"));
+            String state=rs.getString("state");
+            String memberWaitReason=null;
+            if("WAITING_MEMBER".equals(state)) {
+                var run=db.decode(rs.getString("member_wait_json"),Run.class);
+                if(TeamMembers.NO_SKILL_MATCH.equals(run.memberWait))memberWaitReason="MEMBER_SKILLS";
+                else if(TeamMembers.MATCHING_MEMBERS_STOPPED.equals(run.memberWait))memberWaitReason="MEMBER_STOPPED";
+                else if(run.selectingRuntimeProfile)memberWaitReason="PROFILE_SELECTION";
+            }
+            var execution=state==null?null:new WishExecution(rs.getString("id"),state,memberWaitReason);
+            // A hidden secretary execution must not bring an older manager assignment back into the brief.
+            if(wish!=null)states.put(wish,execution);
+            String managerWish=rs.getString("goal_id");
+            if(managerWish!=null && !states.containsKey(managerWish))states.put(managerWish,execution);
+        },now,now,actor,AGENT_PROJECT_REQUEST+"%");
+        return states;
+    }
+
     public String secretaryExecutionForWish(String actor,String wish) {
         var keys=db.jdbc().query("""
             SELECT p.worker_id,p.request_id FROM selected_goal_proposal p JOIN authority_owner o ON o.id=p.owner_id
              WHERE p.goal_id=? AND o.actor=?
-            """,(rs,n)->AGENT_PROJECT_REQUEST+delegationKey(rs.getString(1),rs.getString(2),"agent-project"),wish,actor);
+            """,(rs,n)->projectRequest(rs.getString(1),rs.getString(2)),wish,actor);
         if(keys.isEmpty())return null;
         return db.jdbc().queryForList("SELECT id FROM workflow_execution WHERE actor=? AND request_id=?",
                 String.class,actor,keys.getFirst()).stream().findFirst().orElse(null);
@@ -598,7 +670,7 @@ public class WorkflowRuns {
         var checks=project.commands().stream().map(GuardContract.Command::id).toList();
         var spec=new Spec(project.project().name(),task,"task",List.of(new Node("task","Task",Kind.TASK,task,
             null,Map.of(),null,Assignment.AUTO,List.of(),true,checks,null)),materials,project.commands(),false,true,images,Map.of());
-        start(key,digest,null,0,spec,"",project.location(),agent,null,0,null,project);
+        start(key,digest,null,0,spec,"",project.location(),agent,null,0,null,project,null);
     }
     @Transactional public Map<String,Object> wishDelegation(AuthorityBoundary.Principal agent,String request) {
         String key=AGENT_PROJECT_REQUEST+delegationKey(agent,request,"agent-project");
@@ -684,15 +756,20 @@ public class WorkflowRuns {
         return start(request,digest,null,0,spec,"",null,null,null,0,task);
     }
     private Run start(String request,String digest,String definition,long definitionVersion,Spec spec,String input,String declaredLocation,AuthorityBoundary.Principal agent,String schedule,long due,String failedTask) {
-        return start(request,digest,definition,definitionVersion,spec,input,declaredLocation,agent,schedule,due,failedTask,null);
+        return start(request,digest,definition,definitionVersion,spec,input,declaredLocation,agent,schedule,due,failedTask,null,null);
     }
     private Run start(String request,String digest,String definition,long definitionVersion,Spec spec,String input,String declaredLocation,AuthorityBoundary.Principal agent,String schedule,long due,String failedTask,
-            me.asu.aidev.software.SecretaryWishWorkspace.ApprovedProject wishProject) {
+            me.asu.aidev.software.SecretaryWishWorkspace.ApprovedProject wishProject,String citation) {
         if((agent!=null||schedule!=null)&&spec.nodes().stream().anyMatch(n->!n.sharedTools().isEmpty()))
             throw new SecurityException("Shared tool grants require an administrator starting the workflow in the Console.");
         String actor=failedTask!=null?db.jdbc().queryForObject("SELECT o.actor FROM work_task t JOIN plan_run_owner o ON o.plan_id=t.subject_id WHERE t.id=?",String.class,failedTask):
                 schedule!=null?db.jdbc().queryForObject("SELECT actor FROM workflow_schedule WHERE id=? AND state='ACTIVE' AND next_ms=?",String.class,schedule,due):agent==null?actor():db.actor(agent.owner());
         input=input==null?"":input;
+        if(spec.checkBrief()) {
+            if(schedule!=null)throw new IllegalArgumentException("A checked brief needs a new source for each manual start.");
+            if(declaredLocation!=null&&!declaredLocation.isBlank())throw new IllegalArgumentException("Leave the working location empty for a text brief.");
+            WeeklyBrief.source(input,citation==null?null:spec.sources().getLast());
+        }
         var assigned=new LinkedHashMap<String,me.asu.aidev.worker.application.TeamMembers.Profile>();
         for(var node:spec.nodes()){
             if(node.memberId()!=null)assigned.put(node.key(),team.forRun(actor,node.memberId(),node.requiredSkills()));
@@ -731,6 +808,7 @@ public class WorkflowRuns {
             if(wishProject==null)guard.confirm(policy);else guard.confirmSecretaryWish(policy,wishProject);
         }
         event(run,"STARTED",input);
+        if(citation!=null)event(run,"KNOWLEDGE",citation);
         db.jdbc().update("INSERT INTO workflow_execution VALUES(?,?,?,?,?,?,?,?,?)",run.id,definition,actor,0,run.state,db.encode(run),System.currentTimeMillis(),request,digest);
         assigned.forEach((key,member)->team.freeze(run.id,key,member));
         continueRun(run);persist(run);return run;
@@ -782,7 +860,7 @@ public class WorkflowRuns {
         if(!node.requiredCheckIds().isEmpty())value+="\nRequired completion checks (run these configured command IDs after making changes): "+db.encode(node.requiredCheckIds());
         if(node.kind()==Kind.DECISION) value+="\nChoose exactly one declared branch. Return only one JSON object with string fields choice and reason."
                 +"\nAllowed choice values: "+db.encode(node.branches().keySet());
-        else {
+        else if(!spec.checkBrief()) {
             if(node.kind()==Kind.TASK&&!node.workspaceTools())value+="\nCheck the requested deliverable before doing the work. A request to create a file needs a file on disk. A request to show source code can be answered with text. If a file is required, ask whether source text is acceptable or they need a new task with file access. If the user confirms they need a file, report Status: BLOCKED and explain that a new file task is needed. If you cannot ask a formal question, report Status: BLOCKED and include the question.";
             value+="\nBefore finishing, check the requested completion conditions against the actual result. Report what is done, what is missing, and which checks were run or not run. Do not run checks without authorization. Ask a formal question if essential input is missing; do not invent an answer or claim completion.";
         }
@@ -1249,6 +1327,18 @@ public class WorkflowRuns {
             }
         }
     }
+    public WeeklyBrief.Check checkBrief(String input,String report) {
+        if(report!=null && report.length()>8000)throw new IllegalArgumentException("The trial report exceeds 8000 characters.");
+        return WeeklyBrief.source(input,null).check(report,db);
+    }
+    static String resultJson(String report,boolean fromTask) {
+        String raw=report==null?"":report.strip();
+        int footer=raw.lastIndexOf("\n\nWorking directory: ");
+        if(fromTask && footer>=0 && raw.indexOf('\n',footer+2)<0)raw=raw.substring(0,footer).strip();
+        if((raw.startsWith("```json\n") || raw.startsWith("```json\r\n")) && raw.endsWith("```"))
+            raw=raw.substring(raw.indexOf('\n')+1,raw.length()-3).strip();
+        return raw;
+    }
     private void applyRule(Run run,Node node) {
         var rule=node.rule();
         boolean fromTask=rule.source().equals("TASK_RESULT");
@@ -1256,13 +1346,7 @@ public class WorkflowRuns {
                 :run.events.reversed().stream().filter(e->e.type().equals("RESULT")).findFirst();
         String branch;
         try {
-            String raw=source.orElseThrow(()->new IllegalArgumentException("Rule has no input")).content().strip();
-            if(fromTask) {
-                int footer=raw.lastIndexOf("\n\nWorking directory: ");
-                if(footer>=0&&raw.indexOf('\n',footer+2)<0)raw=raw.substring(0,footer).strip();
-            }
-            if((raw.startsWith("```json\n")||raw.startsWith("```json\r\n"))&&raw.endsWith("```"))
-                raw=raw.substring(raw.indexOf('\n')+1,raw.length()-3).strip();
+            String raw=resultJson(source.orElseThrow(()->new IllegalArgumentException("Rule has no input")).content(),fromTask);
             var data=db.decodeComplete(raw,Map.class);
             if(data==null)throw new IllegalArgumentException("Expected a JSON object");
             Object value=data.get(rule.field());
@@ -1365,6 +1449,7 @@ public class WorkflowRuns {
             if(node.acceptance()==null&&member.settings().acceptance()!=null)
                 instruction+="\nAcceptance criteria:\n"+member.settings().acceptance();
         }
+        if(run.spec.checkBrief())instruction+="\n"+WeeklyBrief.source(run).instructions();
         instruction+=dispatchHandoff(run,16384-instruction.length());
         List<Material> references;
         try {
@@ -1397,7 +1482,11 @@ public class WorkflowRuns {
             for(int source=0;source<references.size();source++){var ref=references.get(source);frozen.add(new GuardContract.FrozenRef(ref.kind(),"task-source-"+source,"1",ref.digest()));}
             String profile=node.workspaceTools()?"workspace-work":"general-work";
             try {
-                String content=java.nio.file.Files.readString(java.nio.file.Path.of(workerRoot,"profiles",profile+".toml"));
+                var local=java.nio.file.Path.of(workerRoot,"profiles",profile+".toml");
+                String content=java.nio.file.Files.notExists(local)
+                        ? new org.springframework.core.io.ClassPathResource("plane-runtime/profiles/"+profile+".toml")
+                                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8)
+                        : java.nio.file.Files.readString(local);
                 frozen.add(new GuardContract.FrozenRef("worker-profile",profile,"1",AuthorityRepository.hash(content.replace("\r\n","\n"))));
             } catch(java.io.IOException error){throw new IllegalStateException("Cannot read the selected Worker profile",error);}
             var policy=guard.policyRow(run.id);
@@ -1512,6 +1601,18 @@ public class WorkflowRuns {
             return;
         }
         var node=node(run);String next=node.next();
+        if(run.spec.checkBrief()) {
+            var check=WeeklyBrief.source(run).check(report.summary(),db);
+            event(run,"BRIEF_CHECK",db.encode(check));
+            if(!check.passed()) {
+                event(run,"DRAFT_RESULT",report.summary());
+                run.completedTaskId=null;
+                run.taskId=null;
+                run.current=WeeklyBrief.correction(run.spec.entry(),run.spec.nodes());
+                advanceWorkflow(run);
+                return;
+            }
+        }
         if(node.kind()==Kind.DECISION) {
             try {
                 String raw=report.summary().strip();
@@ -1558,6 +1659,41 @@ public class WorkflowRuns {
     public boolean hasSharedTools(String id,String actor) {
         return db.jdbc().queryForList("SELECT run_json FROM workflow_execution WHERE id=? AND actor=?",String.class,id,actor)
                 .stream().map(json->db.decode(json,Run.class)).anyMatch(run->run.spec.nodes().stream().anyMatch(n->!n.sharedTools().isEmpty()));
+    }
+
+    public record Progress(String executionId,String goal,String state,String taskId,String taskState,
+                           String verdict,String report,boolean shortened,long observedMs) {}
+
+    private Optional<Run> visibleRun(String id,long now) {
+        String owner=actor();
+        return db.jdbc().query("SELECT e.run_json FROM workflow_execution e WHERE e.id=? AND e.actor=? AND "+VISIBLE_EXECUTION,
+                (r,n)->db.decode(r.getString(1),Run.class),id,owner,now).stream().findFirst()
+                .filter(run->id.equals(run.id) && owner.equals(run.actor));
+    }
+
+    @Transactional(readOnly=true)
+    public Optional<String> completedTaskForDelivery(String id) {
+        return visibleRun(id,System.currentTimeMillis())
+                .filter(run->"COMPLETED".equals(run.state) && run.taskId==null).map(run->run.completedTaskId);
+    }
+
+    /** A wish can show its delivery without running the reconciliation paths in the task detail page. */
+    @Transactional(readOnly=true)
+    public Progress progress(String id) {
+        long now=System.currentTimeMillis();
+        var run=visibleRun(id,now).orElseThrow();
+        var task=currentTask(run);
+        if(task==null && "COMPLETED".equals(run.state) && run.completedTaskId!=null)
+            task=tasks.find(new TaskId(run.completedTaskId)).orElse(null);
+        if(task!=null && !id.equals(task.subjectId()))throw new NoSuchElementException();
+        String taskState=task==null?null:tasks.findLease(task.id()).filter(l->l.expiresAt().toEpochMilli()<=now)
+                .map(l->"INTERRUPTED").orElse(task.state().name());
+        var report=task!=null && task.state()==TaskState.COMPLETED ? attempts.findCompletionReport(task.id()).orElse(null):null;
+        String summary=report==null?null:report.summary();
+        boolean shortened=summary!=null && summary.codePointCount(0,summary.length())>480;
+        if(shortened)summary=summary.substring(0,summary.offsetByCodePoints(0,480))+"…";
+        return new Progress(id,run.spec.goal(),run.state,task==null?null:task.id().value(),taskState,
+                report==null?null:report.verdict().name(),summary,shortened,now);
     }
 
     @Transactional public View view(String id) {
@@ -1672,7 +1808,10 @@ public class WorkflowRuns {
         switch(action) {
             case "answer" -> {
                 if(!run.state.equals("WAITING_USER"))throw new IllegalStateException("No workflow question is waiting");
-                var node=node(run);answer=withImageDescription(answer,images,8000);
+                var node=node(run);
+                if(run.spec.checkBrief() && (answer==null||answer.isBlank()))
+                    throw new IllegalArgumentException("Write your instructions before continuing this brief.");
+                answer=withImageDescription(answer,images,8000);
                 if(!node.branches().isEmpty() && !node.branches().containsKey(answer))throw new IllegalArgumentException("Choose one of the declared options");
                 checkContextImages(run,images);
                 run.answerImages=GoalImages.merge(run.answerImages,images);

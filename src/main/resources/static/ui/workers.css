@@ -16,6 +16,72 @@
 .team-model-options .field{margin:14px 0}
 @media(max-width:720px){.factory-page .content>.card,.factory-page .content>.team-members{padding:20px 18px}}
 .team-skill-panel{margin:12px 0}.team-skill-panel>summary,.team-skill-history>summary{cursor:pointer;font-weight:600}.team-skill-history{margin:10px 0;padding:10px}.team-skill-diff{max-height:32rem;overflow:auto;white-space:pre-wrap;font-family:var(--font-mono,monospace);font-size:.85rem}
+.team-members .team-reviews{width:min(1040px,96vw);max-width:96vw;max-height:92dvh;padding:24px;overflow:auto;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--text);overflow-wrap:anywhere}
+.team-reviews::backdrop{background:rgb(0 0 0 / 55%)}
+.team-reviews>.workers-heading{position:sticky;top:-24px;background:var(--panel);z-index:1;margin:-12px -4px 0;padding:12px 4px}
+.team-reviews .workers-heading{justify-content:space-between}
+.team-reviews .record-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0}
+.team-reviews [data-review-case]{scroll-margin-top:84px}
+.team-reviews .review-source{color:var(--muted);font-size:.875rem}
+.review-source dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px}
+.review-source dd{margin:0;user-select:all;color:var(--text)}
+.review-counts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:18px 0 8px}
+.review-counts>div{border-left:2px solid var(--line);padding-left:12px;color:var(--muted)}
+.review-counts strong{display:block;font-size:1.45rem;color:var(--text);font-variant-numeric:tabular-nums}
+.review-counts .review-error strong{color:var(--warn)}
+.review-trial{padding:12px 0;border-block:1px solid var(--line)}
+.team-reviews summary{cursor:pointer;font-weight:600}
+.team-reviews .review-trial form{display:flex;align-items:end;flex-wrap:wrap;gap:12px;margin:12px 0}
+.team-reviews .review-trial label{flex:1;min-width:140px}
+.review-layout{display:grid;grid-template-columns:minmax(210px,1fr) minmax(0,2.2fr);gap:24px}
+.review-list{display:grid;gap:6px;max-height:48dvh;overflow:auto;margin:12px 0}
+.review-list .btn{display:block;text-align:left;white-space:normal;overflow-wrap:anywhere;padding:10px;min-width:0}
+.review-list .btn[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--panel));box-shadow:inset 3px 0 0 var(--accent)}
+.review-list small{display:block;color:var(--muted);margin-top:4px}
+.review-preview{display:block;margin:4px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:400}
+.team-reviews article{min-width:0}
+.team-reviews article h3{margin:0}
+.team-reviews pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;max-height:14rem;overflow:auto;background:var(--bg);padding:12px;border-radius:8px}
+.team-reviews [data-review-status]:not(:empty){color:var(--warn);scroll-margin-top:84px}
+.team-reviews .field{margin:8px 0}
+.team-reviews [data-review-comparison] a{display:block;margin-top:6px}
+.team-reviews .review-trial table{width:100%;min-width:0;table-layout:fixed}
+.team-reviews .review-trial :is(th,td){padding:10px;text-transform:none;white-space:normal;overflow-wrap:anywhere}
+.team-reviews .review-trial th:first-child{width:40%}
+@media(max-width:720px){.team-members .team-reviews{padding:16px}.review-counts{grid-template-columns:repeat(3,minmax(0,1fr))}.review-layout{grid-template-columns:minmax(0,1fr);gap:16px}.review-list{max-height:24dvh}}
+.patrol-notice{padding:12px 16px;margin:14px 0;border:1px solid var(--line);border-radius:8px;background:color-mix(in srgb,var(--accent) 4%,var(--panel))}
+.patrol-notice .help{flex:1;margin:0;min-width:7em}
+.team-improvements fieldset{display:block;min-inline-size:0;margin:0;padding:0;border:0}
+.team-improvements h3{margin:18px 0 12px;font-size:1.06rem}
+.team-improvements [data-patrol-status]{color:var(--warn);scroll-margin-top:84px}
+.team-improvements [data-patrol-status]:empty{display:none}
+.patrol-list,.patrol-sources{display:grid;gap:8px;margin:16px 0}
+.patrol-list .btn{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto auto;gap:14px;align-items:center;padding:16px;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.patrol-list small{color:var(--muted);font-weight:400}
+.patrol-list .pill{justify-self:end}
+.team-improvements .review-trial{margin:12px 0}
+.team-improvements .review-trial details{margin:10px 0}
+.team-improvements .team-skill-diff,.team-improvements textarea{font: .875rem/1.55 var(--font-mono,monospace)}
+.team-improvements .team-skill-diff{margin:8px 0 12px;border-left:3px solid var(--accent)}
+.team-improvements textarea{width:100%;resize:vertical}
+.team-improvements .patrol-stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+.patrol-case{border:1px solid var(--line);border-radius:8px;margin:8px 0}
+.patrol-case>summary{display:grid;grid-template-columns:1.1fr 1.4fr 1.6fr 1fr;gap:10px;align-items:center;padding:12px}
+.patrol-case>summary strong:first-child::before{content:'▸ ';color:var(--accent)}
+.patrol-case[open]>summary strong:first-child::before{content:'▾ '}
+.patrol-case>summary span{font-weight:400}
+.patrol-case>div{padding:12px 16px;border-top:1px solid var(--line)}
+.patrol-case>div p{white-space:pre-wrap}
+.team-improvements .patrol-warning{color:var(--warn)}
+.patrol-decision{margin-top:20px;padding-top:8px;border-top:1px solid var(--line)}
+@media(max-width:720px){
+  .team-improvements>.workers-heading{top:-16px}
+  .patrol-list .btn,.patrol-case>summary,.team-improvements .patrol-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .patrol-list .btn>span:nth-child(2){grid-area:2/1/3/3}
+  .patrol-list .btn>small{grid-area:3/1/4/3}
+  .patrol-notice{padding:10px;gap:8px}
+  .team-improvements .btn,.patrol-notice .btn{white-space:normal;overflow-wrap:anywhere}
+}
 [data-workers-list] small{display:block;color:var(--muted);margin-top:5px;overflow-wrap:anywhere}[data-workers-list] td{vertical-align:top}
 [data-workers-list] .pill{display:inline-block;margin:3px}.workers-detail .workers-links{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}
 @media(max-width:800px){.workers-filters{grid-template-columns:1fr}.workers-detail dl{grid-template-columns:1fr}.workers-detail dd{margin-bottom:8px}}

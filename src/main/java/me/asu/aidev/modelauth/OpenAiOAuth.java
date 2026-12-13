@@ -7,24 +7,20 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import me.asu.aidev.execution.config.AgentFactorySettings;
 import static me.asu.aidev.modelauth.ModelAuthContract.*;
 
 /** Local script bridge. Python owns provider protocols and protected token files. */
 @Component
 public class OpenAiOAuth {
     private final ObjectMapper json=new ObjectMapper();
-    private final AgentFactorySettings settings;
-    @Value("${aiwde.agent-factory.worker-root:workers/process-python}") private String workerRoot="workers/process-python";
+    private final PlaneModelRuntime runtime;
     @Value("${aiwde.model-auth.directory:${user.home}/.aiw/model-credentials}") private String directory;
-    public OpenAiOAuth(AgentFactorySettings settings){this.settings=settings;}
+    public OpenAiOAuth(PlaneModelRuntime runtime){this.runtime=runtime;}
     JsonNode call(Map<String,Object> request){
         Process process=null;
         try{
             var input=new LinkedHashMap<>(request);input.put("directory",Path.of(directory).toAbsolutePath().normalize().toString());
-            var config=settings.current();String python=config==null?"python":config.python();
-            process=new ProcessBuilder(python,"-I",Path.of(workerRoot).toAbsolutePath().resolve("platform_adapters").resolve("model_auth_protocol.py").toString())
-                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            process=runtime.command("model_auth_protocol").start();
             var child=process;var output=new CompletableFuture<byte[]>();
             Thread.ofVirtual().start(()->{try{output.complete(child.getInputStream().readNBytes(262145));}catch(Exception e){output.completeExceptionally(e);}});
             try(var stream=process.getOutputStream()){stream.write(json.writeValueAsBytes(input));}

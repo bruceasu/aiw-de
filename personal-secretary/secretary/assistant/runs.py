@@ -7,6 +7,7 @@ import threading
 import time
 import uuid
 import os
+from secretary.models.corps import ENGINE
 
 
 TERMINAL = {"SUCCEEDED", "FAILED", "CANCELLED"}
@@ -90,6 +91,8 @@ class RunJournal:
             if row:
                 if row.get("format") != "secretary-run-v1":
                     raise ValueError("运行记录版本不受支持，原记录已保留，未自动执行。")
+                if "engine" in row and row["engine"] != ENGINE:
+                    raise ValueError("无法使用这次运行原有的推理核心，未切换或重放。")
                 if row.get("binding") != binding:
                     raise ValueError("本次运行的模型连接已经变化，请停止原运行并新建请求。")
                 if row["state"] in TERMINAL:
@@ -98,7 +101,10 @@ class RunJournal:
                     raise ValueError("原运行有待核对的操作，不能自动恢复。请先查看运行和文件记录。")
                 row = self.save(row, state="RUNNING", hasWaitingTool=False if job.get("approvedAction") or job.get("resumePlatformAction") else row.get("hasWaitingTool", False))
             else:
-                row = self.store.put("runtime", identity, {"kind": "SECRETARY_RUN", "format": "secretary-run-v1", "workId": job["workId"],
+                # Some pre-journal jobs have a pending business decision but no checkpoint.
+                legacy = job.get("approvedAction") or job.get("resumePlatformAction")
+                row = self.store.put("runtime", identity, {"kind": "SECRETARY_RUN", "format": "secretary-run-v1",
+                    **({} if legacy else {"engine": ENGINE}), "workId": job["workId"],
                     "jobId": job["id"], "messageId": job.get("messageId"), "state": "RUNNING", "sequence": 0,
                     "generation": 0, "createdAt": int(time.time() * 1000), "binding": binding,
                     "modelCalls": 0, "toolCalls": 0, "history": [], "knowledgeCounts": {}, "notes": []}, 0)
@@ -246,7 +252,7 @@ class RunJournal:
         self.check(identity)
         encoded = json.dumps(action, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
         effect = action.get("action") in {"write_file", "create_file", "prepare_edit", "apply_edit", "restore_file", "delete_file",
-            "knowledge_save_note", "platform_action", "platform_answer", "delegate_task", "create_work"}
+            "knowledge_save_note", "platform_action", "platform_answer", "delegate_task", "create_work", "corps_execute"}
         key = self.call_key(identity, action) if effect else identity + ":tool:" + uuid.uuid4().hex
         with self.lock:
             prior = self.store.get("runtime", key)
@@ -264,16 +270,18 @@ class RunJournal:
             result = execute(action)
         except Exception as error:
             waiting = error.__class__.__name__ in {"ConfirmationRequired", "AuthorizationRequired"} or isinstance(error, RunYield) and error.reason in {"confirmation", "authorization", "waiting"}
-            rejected = error.__class__.__name__ in {"FileNotExecuted", "KnowledgeNotExecuted"} or isinstance(error, RunYield) and not waiting
+            rejected = error.__class__.__name__ in {"FileNotExecuted", "KnowledgeNotExecuted", "CorpsNotExecuted"} or isinstance(error, RunYield) and not waiting
             self.save(receipt, state="WAITING" if waiting else "NOT_EXECUTED" if rejected else "UNKNOWN" if effect else "FAILED")
             if effect and not waiting and not rejected:
                 self.save(self.get(identity), hasUnknownEffect=True)
             if waiting:
                 self.save(self.get(identity), hasWaitingTool=True)
-            self.event(identity, "tool-end", tool=action["action"], status="waiting" if waiting else "unknown" if effect else "failed")
+            status = "waiting" if waiting else "not_executed" if rejected else "unknown" if effect else "failed"
+            self.event(identity, "tool-end", tool=action["action"], status=status)
             raise
-        self.save(receipt, state="SUCCEEDED", result=result)
-        self.event(identity, "tool-end", tool=action["action"], status="completed")
+        declined = isinstance(result, dict) and result.get("status") == "NOT_EXECUTED"
+        self.save(receipt, state="NOT_EXECUTED" if declined else "SUCCEEDED", result=result)
+        self.event(identity, "tool-end", tool=action["action"], status="not_executed" if declined else "completed")
         return result
 
     @staticmethod
@@ -288,6 +296,31 @@ class RunJournal:
             raise ValueError("找不到原工具的待确认记录，未创建替代授权。")
         return max(candidates, key=lambda row: row.get("ordinal", 0))["id"]
 
+    def pending_tool(self, identity):
+        # Corps dispatches sequentially and stops at the first permission gap.
+        waiting = [row for row in self.records("SECRETARY_TOOL", identity) if row.get("state") == "WAITING"]
+        if len(waiting) != 1:
+            raise ValueError("找不到唯一的原工具确认记录，未执行。")
+        receipt = waiting[0]
+        call_id = receipt.get("callId")
+        if call_id and not any(item.get("type") == "function_call" and item.get("call_id") == call_id
+                               and item.get("name") == receipt["action"]["action"]
+                               for item in self.get(identity).get("history", [])):
+            raise ValueError("原模型请求与待确认工具不匹配，未执行。")
+        return receipt
+
+    def check_confirmation(self, identity, key, action):
+        receipt = self.pending_tool(identity)
+        if receipt["id"] != key or receipt["action"]["action"] != action.get("action"):
+            raise ValueError("确认记录与原工具请求不一致，未执行。")
+
+    def not_executed(self, identity, receipt):
+        completed = len(receipt.get("corpsSteps", []))
+        state = "PARTIAL" if completed else "NOT_EXECUTED"
+        self.save(receipt, state=state)
+        if self.get(identity).get("engine") == ENGINE and receipt.get("callId"):
+            self.record_approved_output(identity, receipt["id"], {"status": state, "completedSteps": completed}, state=state)
+
     def admitted(self, key, execute):
         receipt = self.begin_admitted(key)
         try:
@@ -295,8 +328,11 @@ class RunJournal:
         except Exception as error:
             if receipt is not None:
                 waiting = error.__class__.__name__ in {"ConfirmationRequired", "AuthorizationRequired"}
-                rejected = error.__class__.__name__ in {"FileNotExecuted", "KnowledgeNotExecuted"}
-                self.save(receipt, state="WAITING" if waiting else "NOT_EXECUTED" if rejected else "UNKNOWN")
+                rejected = error.__class__.__name__ in {"FileNotExecuted", "KnowledgeNotExecuted", "CorpsNotExecuted"}
+                if rejected and receipt["action"]["action"] == "corps_execute":
+                    self.not_executed(receipt["runId"], self.store.get("runtime", receipt["id"]))
+                else:
+                    self.save(receipt, state="WAITING" if waiting else "NOT_EXECUTED" if rejected else "UNKNOWN")
                 self.save(self.get(receipt["runId"]), hasWaitingTool=waiting, hasUnknownEffect=not waiting and not rejected)
             raise
         self.approved(key, result)
@@ -327,14 +363,18 @@ class RunJournal:
                 raise ValueError("原授权操作不再等待，未重复执行。")
             return self.save(row, state="STARTED")
 
-    def record_approved_output(self, identity, key, result):
+    def save_source(self, identity, call_id, result):
+        self.store.put("runtime", identity + ":source:" + call_id,
+                       {"kind": "SECRETARY_SOURCE", "runId": identity, "result": result}, 0)
+
+    def record_approved_output(self, identity, key, result, *, state="SUCCEEDED"):
         if not key:
             return  # Historical confirmations may not have a run receipt.
         with self.lock:
             receipt = self.store.get("runtime", key)
             if receipt is None:
                 return  # The legacy admission path has no run receipt to update.
-            if receipt.get("kind") != "SECRETARY_TOOL" or receipt.get("runId") != identity or receipt.get("state") != "SUCCEEDED":
+            if receipt.get("kind") != "SECRETARY_TOOL" or receipt.get("runId") != identity or receipt.get("state") != state:
                 raise ValueError("原工具结果尚未确认，不能恢复模型会话。")
             call_id = receipt.get("callId")
             if not call_id:
@@ -347,6 +387,8 @@ class RunJournal:
             matches = [i for i, item in enumerate(history) if item.get("type") == "function_call_output" and item.get("call_id") == call_id]
             if len(matches) > 1:
                 raise ValueError("原模型工具结果重复，不能自动续接。")
+            if state == "SUCCEEDED" and run.get("engine") == ENGINE:
+                self.save_source(identity, call_id, result)
             if matches:
                 history[matches[0]] = {"type": "function_call_output", "call_id": call_id, "output": output}
             else:
@@ -367,7 +409,7 @@ class RunJournal:
                 # Cancellation closes it without granting or executing it.
                 for receipt in self.records("SECRETARY_TOOL", identity):
                     if receipt.get("state") == "WAITING":
-                        self.save(receipt, state="NOT_EXECUTED")
+                        self.not_executed(identity, receipt)
                 row = self.save(row, hasWaitingTool=False,
                     hasUnknownEffect=bool(row.get("hasUnknownEffect") or self.unresolved_effects(identity)))
             self.save(row, state=state, note=note[:1000])
@@ -431,6 +473,7 @@ class RunJournal:
             usage[run["id"]] = {"usageKnown": known,
                 **({"inputTokens": sum(event["inputTokens"] for event in observed), "outputTokens": sum(event["outputTokens"] for event in observed)} if known else {})}
         return [{**{key: r.get(key) for key in ("id", "revision", "workId", "state", "sequence", "modelCalls", "toolCalls", "note")},
+                 "engine": r.get("engine") or "legacy", "phase": r.get("phase"),
                  **usage[r["id"]], "hasUnknownEffect": bool(r.get("hasUnknownEffect") or self.unresolved_effects(r["id"])),
                  "queuedControls": [{"control": c["payload"]["control"], "text": c["payload"]["text"], "state": c["state"], "note": c.get("note", "")}
                                     for c in controls if c.get("runId") == r["id"] and c.get("state") in {"QUEUED", "STARTING", "UNKNOWN", "NOT_APPLIED"}]}
@@ -567,7 +610,7 @@ class RunJournal:
         tools = []
         for receipt in self.records("SECRETARY_TOOL", identity):
             tools.append(export_value({key: receipt[key] for key in (
-                "id", "createdAt", "ordinal", "callId", "action", "state", "result", "note",
+            "id", "createdAt", "ordinal", "callId", "action", "state", "result", "note", "corpsSteps",
             ) if key in receipt}))
         tools.sort(key=lambda receipt: (receipt.get("ordinal", 0), receipt.get("createdAt", 0)))
 
@@ -601,7 +644,7 @@ class RunJournal:
             "id": row["id"], "messageId": row.get("messageId"), "createdAt": row.get("createdAt"),
             "state": row.get("state"), "note": export_value(row.get("note", "")),
             "modelCalls": row.get("modelCalls", 0), "toolCalls": row.get("toolCalls", 0),
-            "modelHistoryStatus": history_status, "modelHistory": exported_history,
+            "engine": row.get("engine") or "legacy", "modelHistoryStatus": history_status, "modelHistory": exported_history,
             "providerResponses": provider_responses,
             "events": events, "tools": tools, "controls": controls,
         }

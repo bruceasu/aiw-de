@@ -39,6 +39,10 @@
 
 ## 开始使用
 
+**部署发行版**可直接使用 [Windows 和 Linux 统一安装入口](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#distribution)。在仓库根目录运行 `python scripts/package-aiwde.py` 生成 ZIP 和 SHA-256。解压后执行 `python aiwde.py install --prefix D:\apps\aiwde`，只部署控制平面时加 `--profile plane`。安装完成后进入安装目录运行 `python aiwde.py start plane`。Linux 使用 `python3` 并替换安装路径。
+
+以下步骤适用于从源码启动。
+
 从本机文字任务开始即可，不要求 Git、工作区或 Codex CLI。Windows、Linux／macOS 及远程连接的步骤见 [快速开始](docs/current-zh/QUICK-START.md) / [Quick Start](docs/current/QUICK-START.md)。
 
 ### 1. 启动控制平面
@@ -71,6 +75,8 @@ Python 依赖与 Runtime 须事先准备好。私人秘书可通过 `personal-se
 
 如需放弃尚未保存的正文和草稿图片，点「重新拾起已保存的愿望」。愿望详情读取失败时，草稿仍可继续编辑。确认放弃并关闭愿望窗口会清除该窗口中待发送的文字和图片。
 
+有客户委托时，在愿望里点「记录业务事项」，单独保存客户代号、交期、约定版本和下一步。从许愿池的「业务跟进」查看各单的日期，再打开原愿望核对进展。详见[第一单的操作示例](docs/current-zh/TASKS-AND-WORKFLOWS.md#goal-business)。
+
 在 Web Console 可查看任务、员工、时间线和结果，按需暂停、恢复、取消运行或处理人工审批。详见 [Web Console 指南](docs/current-zh/15-WEB-CONSOLE.md)。
 
 ## 技术基础与运行边界
@@ -83,12 +89,11 @@ Python 依赖与 Runtime 须事先准备好。私人秘书可通过 `personal-se
 | 配置 | 环境变量使用 `AIW_` 前缀；具体配置键见配置参考 |
 | Java 命名空间 | `me.asu.aidev` |
 
-所有平台控制台业务页面均要求真实登录，登录页始终可用。配置用户名和非空密码：
+仅绑定回环地址并从本机直接访问时，控制台可自动建立本机会话。远程访问需要登录，启动前配置用户名和非空密码。
 
 ```text
 AIW_WEB_CONSOLE_USERNAME=admin
 AIW_WEB_CONSOLE_PASSWORD=<strong secret>
-AIW_WEB_CONSOLE_ROLE=ADMIN
 ```
 
 控制台角色包括 `VIEWER`、`OPERATOR`、`APPROVER`、`ADMIN`。浏览器认证仅保护控制台；管理 REST API 仍有独立的信任边界。部署时应限制控制平面只能从本机或受保护的内网访问，或为管理 API 单独提供保护。
@@ -102,10 +107,13 @@ AIW_WEB_CONSOLE_ROLE=ADMIN
 | 需要了解 | 文档 |
 | --- | --- |
 | 向团队介绍项目 | [3～5 分钟介绍](docs/SYSTEM-OVERVIEW.md) |
-| 浏览文档 | [文档导航](docs/README.md) · [English Quick Start](docs/current/QUICK-START.md) |
+| 浏览文档 | [文档导航](docs/index.md) · [English Quick Start](docs/current/QUICK-START.md) |
+| 用 AIW-DE 经营一人公司 | [产品路线图、首 90 天与当前进度](docs/current-zh/ROADMAP.md) · [经理复盘计划](docs/current-zh/MANAGER-IMPROVEMENTS.md) |
 | 理解系统结构 | [系统概览](docs/SYSTEM-OVERVIEW.md) |
 | 接入 Worker | [Worker 协议与参考实现](docs/current-zh/16-CONTROL-PLANE-API.md#worker-protocol-v1) |
 | 使用 API | [Control Plane API](docs/current-zh/16-CONTROL-PLANE-API.md) |
+| 完整部署 | [Windows 单机](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#windows-deployment) · [整套 ZIP 和桌面秘书打包](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#distribution) · [Linux 主机](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#linux-deployment) |
+| 常驻与跨机运行 | [开机启动](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#startup) · [远程员工和秘书](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#remote-deployment) · [知识库](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#knowledge-service) · [升级回退](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#upgrade) |
 | 部署与运维 | [运维手册](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md) · [配置参考](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#configuration) |
 | 使用容器环境 | [Java 25、Node.js 24 与 Codex 容器](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#docker) |
 | 设计委派方案 | [Flexible Workflow 方案](docs/current-zh/TASKS-AND-WORKFLOWS.md#flexible-plan) |

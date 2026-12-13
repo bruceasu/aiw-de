@@ -29,7 +29,7 @@ def storage_capability():
 def capabilities(config):
     root = Path(__file__).resolve().parents[2]
     modules = ("aiw_worker/runs/native_run.py", "aiw_worker/runs/run_channel.py", "aiw_worker/runs/run_contract.py", "aiw_worker/worker/process_worker.py", "aiw_worker/worker/worker_runtime.py",
-               "aiw_worker/models/app_server_runtime.py", "aiw_worker/workspace/plan_workspace.py", "aiw_worker/models/agent_runtime.py", "aiw_worker/worker/process_profiles.py", "aiw_worker/workspace/skill_files.py", "aiw_worker/models/model_credentials.py", "aiw_worker/workspace/price_repair_materials.py")
+               "aiw_worker/models/app_server_runtime.py", "aiw_model/codex.py", "aiw_model/images.py", "aiw_model/support.py", "aiw_model/windows_process.py", "aiw_worker/workspace/plan_workspace.py", "aiw_worker/models/agent_runtime.py", "aiw_worker/worker/process_profiles.py", "aiw_worker/workspace/skill_files.py", "aiw_worker/models/model_credentials.py", "aiw_worker/workspace/price_repair_materials.py")
     if config.runtime == "openai-agents":
         # A successor must run the same model adapter and host tools as its
         # source attempt, including when OAuth changes the model transport.

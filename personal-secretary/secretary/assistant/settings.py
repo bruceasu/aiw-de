@@ -5,6 +5,7 @@ import os
 import urllib.parse
 
 from secretary.storage.private import read_private, write_private
+from secretary.models.corps import ENGINE
 from secretary.knowledge_support import KNOWLEDGE_AVAILABLE, KnowledgeError, KnowledgeSettings
 from secretary.models.credentials import ModelConnections, api_key_environment, missing_api_key_environment
 
@@ -17,7 +18,7 @@ class AssistantSettings:
         self.legacy_command = legacy_command
         self.value.setdefault("provider", "command" if legacy_command else "openai-agents")
         if self.value.get("provider") == "chat":
-            # Existing Chat Completions settings now use the same SDK tool loop.
+            # Keep the existing Chat Completions endpoint and model credentials.
             self.value.update(provider="openai-agents", apiProtocol="chat-completions", authMode="api-key")
         self.connections = ModelConnections(self.directory)
         if "authMode" not in self.value:
@@ -28,7 +29,7 @@ class AssistantSettings:
         self.knowledge = KnowledgeSettings(self.directory, self.value)
 
     def public(self):
-        return {"configured": self.configured(), "paused": self.value.get("paused", False),
+        return {"engine": ENGINE, "configured": self.configured(), "paused": self.value.get("paused", False),
                 "provider": self.value.get("provider", "codex-app-server"), "endpoint": self.value.get("endpoint", ""),
                 "apiProtocol": self.value.get("apiProtocol", "responses"),
                 "model": self.value.get("model", ""), "hasKey": bool(self.value.get("key")),

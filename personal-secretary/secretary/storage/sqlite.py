@@ -258,7 +258,7 @@ class SQLiteStore:
         return self.get(kind, identity)
 
     def runtime_records(self, record_kind, run_id=None, view=False):
-        fields = ("kind", "state", "workId", "jobId", "messageId", "sequence", "generation", "createdAt",
+        fields = ("kind", "state", "engine", "phase", "workId", "jobId", "messageId", "sequence", "generation", "createdAt",
                   "modelCalls", "toolCalls", "note", "binding", "hasUnknownEffect", "hasWaitingTool", "steerPending", "format")
         projection = "json_object(" + ",".join("'" + key + "',json_extract(data,'$." + key + "')" for key in fields) + ")" if view else "data"
         clauses, arguments = ["kind='runtime'", "json_extract(data,'$.kind')=?"], [record_kind]

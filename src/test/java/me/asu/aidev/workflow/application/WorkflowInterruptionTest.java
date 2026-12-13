@@ -97,6 +97,10 @@ class WorkflowInterruptionTest {
         assertThat(result.state).isEqualTo("COMPLETED");
         assertThat(result.context).isEmpty();
         assertThat(result.events).anyMatch(event->event.type().equals("RESULT")&&event.content().equals("Actual result"));
+        workflows.completed(completed,new CompletionReport(CompletionVerdict.PASS,"Duplicate late notification"));
+        assertThat(saved().version).isEqualTo(result.version);
+        assertThat(saved().events).filteredOn(event->event.type().equals("RESULT"))
+                .extracting(WorkflowRuns.Event::content).containsExactly("Actual result");
         verify(tasks,never()).retryFailed(any(),any());
     }
     @Test void largeAcceptedResultDoesNotFillWorkflowInput() {

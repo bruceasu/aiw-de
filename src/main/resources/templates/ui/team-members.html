@@ -4,12 +4,61 @@
   <p class="help" data-team-label="A team member is a stable specialist identity with responsibilities and Skills. A Worker is the running process that performs a task; creating a member does not start a process or grant tools.">A team member is a stable specialist identity with responsibilities and Skills. A Worker is the running process that performs a task; creating a member does not start a process or grant tools.</p>
   <p class="help" data-team-label="Member work currently uses the read-only text runtime. Skills do not enable file edits.">Member work currently uses the read-only text runtime. Skills do not enable file edits.</p>
   <p data-team-status class="help" role="status"></p>
+  <div data-team-patrol data-i18n-skip hidden>
+    <div class="workers-heading patrol-notice">
+      <strong data-patrol-label></strong><span class="help" data-patrol-count aria-live="polite"></span>
+      <button type="button" class="btn ghost" data-patrol-open></button>
+    </div>
+    <dialog class="workspace-confirm team-reviews team-improvements" data-improvements aria-labelledby="improvement-title">
+      <div class="workers-heading">
+        <h2 id="improvement-title"></h2>
+        <button type="button" class="btn ghost" data-patrol-close></button>
+      </div>
+      <p class="help" role="status" data-patrol-status></p>
+      <fieldset data-patrol-body></fieldset>
+    </dialog>
+  </div>
   <div class="console-list-toolbar">
     <label class="field"><span data-team-label="Search members">Search members</span><input type="search" data-team-search maxlength="160"></label>
     <label class="field" data-team-archive-filter><span data-team-label="Member list">Member list</span><select data-team-archived><option value="false" data-team-label="Current members">Current members</option><option value="true" data-team-label="Dissolved members (read-only)">Dissolved members (read-only)</option></select></label>
   </div>
   <div class="table-wrap"><table aria-labelledby="team-members-title"><thead><tr><th scope="col" data-team-label="Team member">Team member</th><th scope="col" data-team-label="Status">Status</th><th scope="col" data-team-label="Skills">Skills</th><th scope="col" data-team-label="Active work">Active work</th></tr></thead><tbody data-team-list></tbody></table></div>
   <section data-team-detail hidden></section>
+  <dialog class="workspace-confirm team-reviews" data-team-reviews aria-labelledby="team-review-title">
+    <div class="workers-heading">
+      <h2 id="team-review-title" data-team-label="Review outcomes">Review outcomes</h2>
+      <strong data-review-name data-i18n-skip></strong>
+      <button type="button" class="btn ghost" data-review-close data-team-label="Close">Close</button>
+    </div>
+    <div class="review-counts" data-review-counts></div>
+    <p class="help" data-team-label="Only human-rated reports are compared. Failed attempts are counted separately.">Only human-rated reports are compared. Failed attempts are counted separately.</p>
+    <details class="review-trial" data-review-trial>
+      <summary data-team-label="Try a required check on past reports">Try a required check on past reports</summary>
+      <p class="help" data-team-label="Compare up to 30 recent ratings. Without a passing receipt, a reported pass would need repair. No commands run and no policies change.">Compare up to 30 recent ratings. Without a passing receipt, a reported pass would need repair. No commands run and no policies change.</p>
+      <form data-review-trial-form>
+        <label class="field"><span data-team-label="Command ID">Command ID</span><input required maxlength="80" name="commandId" autocomplete="off"></label>
+        <button type="submit" class="btn ghost" data-team-label="Compare results">Compare results</button>
+      </form>
+      <div data-review-comparison aria-live="polite"></div>
+    </details>
+    <p class="help" role="status" data-review-status></p>
+    <div class="review-layout">
+      <div>
+        <label class="field"><span data-team-label="Show attempts">Show attempts</span>
+          <select data-review-filter>
+            <option value="ALL" data-team-label="All attempts">All attempts</option>
+            <option value="PENDING" data-team-label="Not yet rated">Not yet rated</option>
+            <option value="DISAGREEMENTS" data-team-label="Disagreements">Disagreements</option>
+            <option value="REVIEWED" data-team-label="Reviewed">Reviewed</option>
+            <option value="FAILED" data-team-label="Execution failures">Execution failures</option>
+          </select>
+        </label>
+        <div class="review-list" data-review-list></div>
+        <div class="record-actions" data-review-navigation></div>
+      </div>
+      <article data-review-case></article>
+    </div>
+  </dialog>
   <form data-team-form hidden><fieldset data-team-fields>
     <label class="field"><span data-team-label="Member name">Member name</span><input name="name" required maxlength="80"></label>
     <label class="field"><span data-team-label="Responsibilities and strengths">Responsibilities and strengths</span><textarea name="purpose" required maxlength="4000" rows="3"></textarea></label>

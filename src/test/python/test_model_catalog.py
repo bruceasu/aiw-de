@@ -1,12 +1,18 @@
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from html.parser import HTMLParser
 from pathlib import Path
 
-from platform_adapters.model_catalog import read_catalog, CatalogCredential
+from platform_adapters.model_catalog import read_catalog, CatalogCredential, probe
 
 
 class ModelCatalogTest(unittest.TestCase):
+    def test_missing_codex_has_one_error_on_windows_and_linux(self):
+        for error in (ValueError("CODEX_EXECUTABLE_UNAVAILABLE"), RuntimeError("CODEX_NATIVE_EXE_REQUIRED")):
+            with patch("platform_adapters.model_catalog.preflight", side_effect=error):
+                with self.assertRaisesRegex(RuntimeError, "MODEL_DIRECTORY_CODEX_UNAVAILABLE"):
+                    probe("missing", "", {})
+
     def test_only_model_list_rpc_is_used_for_pagination(self):
         session = Mock()
         session.rpc.side_effect = [

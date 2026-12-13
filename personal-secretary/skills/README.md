@@ -10,6 +10,7 @@
 - `delegation-planning`：讨论是否需要专业委托并准备边界清楚的交接；不会自行启动委托。
 - `handoff`：为其他人或 Agent 起草有依据的交接文稿；不会自行发送或分派。
 - `personal-research`：用秘书现有的搜索与阅读能力核实资料、分析证据并给出来源。
+- [`ai-agent-brief`](ai-agent-brief/SKILL.md)：按日期核对 AI Agent 动态，区分独立讨论、研究、功能发布、试点与生产使用。每次生成一期，附[验收示例和评分表](../examples/ai-agent-brief/README.md)。
 - `teach`：围绕用户想学的内容进行简明讲解和可选练习。
 - `edit-article`：起草或修改报告、文章和备忘录。
 - `polish-and-translate`：总结、扩写、润色或翻译文本，适配目标读者和语气。

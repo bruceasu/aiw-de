@@ -53,6 +53,9 @@ class TeamMemberSettingsTest {
             var jdbc=new org.springframework.jdbc.core.JdbcTemplate(connection);
             jdbc.execute("CREATE TABLE worker_team_member(id TEXT,actor TEXT)");
             jdbc.execute("CREATE TABLE worker_team_experience(task_id TEXT,actor TEXT,member_id TEXT,run_id TEXT,experience TEXT,created_ms INTEGER)");
+            jdbc.execute("CREATE TABLE execution_attempt(id TEXT,task_id TEXT,completion_verdict TEXT)");
+            new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+                    new org.springframework.core.io.ClassPathResource("db/migration/V2__worker_team_review.sql")).execute(connection);
             jdbc.execute("CREATE TABLE workflow_execution(id TEXT,actor TEXT,run_json TEXT)");
             jdbc.execute("CREATE TABLE worker_team_task(task_id TEXT,run_id TEXT,node_key TEXT)");
             jdbc.execute("CREATE TABLE worker_team_assignment(run_id TEXT,node_key TEXT,member_id TEXT,profile_json TEXT)");

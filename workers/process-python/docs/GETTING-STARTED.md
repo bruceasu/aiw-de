@@ -48,7 +48,7 @@ Linux 或 WSL 可用 `./scripts/setup-uv.sh` 创建环境，再用 `./.venv/bin/
 | 注册、领取、续租、任务提交 | [`worker/process_worker.py`](../aiw_worker/worker/process_worker.py) 中的 `ControlPlaneClient`、`LeaseHeartbeat` 和 `ProcessSlot` |
 | 任务匹配什么场景、加载哪个技能、交付什么 | [`worker/process_profiles.py`](../aiw_worker/worker/process_profiles.py)、[`profiles/`](../profiles/) 和 [`skills/`](../skills/) |
 | 模型调用、会话、回合失败 | [`models/agent_runtime.py`](../aiw_worker/models/agent_runtime.py) 定义共用接口。后端分别看 [`app_server_runtime.py`](../aiw_worker/models/app_server_runtime.py) 和 [`openai_api_runtime.py`](../aiw_worker/models/openai_api_runtime.py) |
-| 控制平面的经理咨询、模型目录和 OAuth | [`platform_adapters/`](../platform_adapters/) 中的三个本地进程入口 |
+| 控制平面的经理咨询、模型目录和 OAuth | [控制平面模型组件](../../../src/main/python/platform_adapters/) 的三个入口随 JAR 交付，独立于员工环境 |
 | 工作区、输入清单、锁和执行证据 | [`workspace/plan_workspace.py`](../aiw_worker/workspace/plan_workspace.py)、[`worker/worker_runtime.py`](../aiw_worker/worker/worker_runtime.py) |
 | 受控工具能做什么、审批或提问如何回到平台 | [`tools/execution_guard.py`](../aiw_worker/tools/execution_guard.py)、[`runs/run_channel.py`](../aiw_worker/runs/run_channel.py) |
 | 模型重复读取、循环和完成校验 | [`runs/progress_monitor.py`](../aiw_worker/runs/progress_monitor.py)、[`runs/automation_loop.py`](../aiw_worker/runs/automation_loop.py) 和 [`runs/completion_validation.py`](../aiw_worker/runs/completion_validation.py) |

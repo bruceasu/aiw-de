@@ -18,7 +18,8 @@ def validate_completion(request, answer, steps):
             raise ValueError("没有原文件写回成功的回执，不能声称原文件已更新。")
     paths = explicit_paths(request)
     if paths and re.search(r"修改|编辑|修订|\bedit\b|\bmodify\b", request, re.I):
-        changes = [step.get("result", {}) for step in steps if step.get("action", {}).get("action") in {"prepare_edit", "write_file", "apply_edit"}]
+        changes = [step.get("result", {}) for step in steps if step.get("action", {}).get("action") in {"prepare_edit", "write_file", "apply_edit"}
+                   or step.get("action", {}).get("action") == "corps_execute" and step["action"].get("name") in {"write-file", "edit-file"}]
         if not any(result.get("status") in {"DRAFT_READY", "UPDATED"} for result in changes):
             raise ValueError("没有可验证的文件修订结果，不能声称已修改文件。")
         if re.search(r"写回原文件|直接修改原文件|覆盖原文件|edit (?:the )?original", request, re.I):

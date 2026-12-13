@@ -14,7 +14,7 @@ Java 控制平面拥有任务与尝试的状态、匹配规则、租约、审批
 | `aiw_worker/models/` | 统一模型运行接口、Codex App Server 和 API 实现，处理凭据、图片及请求用量。[运行接口](../aiw_worker/models/agent_runtime.py) |
 | `aiw_worker/runs/` | 冻结配置、运行通道、人工输入、正式问题、上下文投影与完成校验。[运行协议](../aiw_worker/runs/run_contract.py) |
 | `aiw_worker/tools/` | 宿主工具、授权核对、受控操作、进程收尾与并发协调。[受控工具入口](../aiw_worker/tools/execution_guard.py) |
-| `platform_adapters/` | Plane 本机启动的经理咨询、模型目录和 OAuth 助手。它们与员工领取循环使用不同的进程入口。[平台适配器](../platform_adapters/) |
+| `aiw_model/` | 员工和控制平面共用的 [Codex 通信](../aiw_model/codex.py)和[图片校验](../aiw_model/images.py)。Maven 将这部分代码打入 JAR。 |
 
 ## 2. 启动、登记和并发
 
@@ -108,7 +108,7 @@ sequenceDiagram
 
 ### Codex App Server
 
-`CodexAppServerRuntime` 启动系统安装的 Codex CLI，以 stdio JSON-RPC 初始化服务、检查登录状态、创建 thread 和 turn，再处理匹配该 turn 的事件。会话适配负责中断和本地进程终止。Windows 使用 Job Object，Unix 使用新进程组。[App Server 适配器](../aiw_worker/models/app_server_runtime.py)、[Windows 进程封装](../aiw_worker/worker/windows_process.py)
+`CodexAppServerRuntime` 启动系统安装的 Codex CLI，以 stdio JSON-RPC 初始化服务、检查登录状态、创建 thread 和 turn，再处理匹配该 turn 的事件。会话适配负责中断和本地进程终止。Windows 使用 Job Object，Unix 使用新进程组。[App Server 适配器](../aiw_worker/models/app_server_runtime.py)、[Windows 进程封装](../aiw_model/windows_process.py)
 
 受控 Codex 有两条实现路径。配置为 `host-actions` 时，`guarded_text_runtime` 读取模型返回的结构化操作，由宿主工具执行并将结果投影到下一回合。另一条路径由 `guarded_app_server` 使用 App Server 的受控协议与动态工具。两条路径均交由 `GuardBroker` 核对实际操作。
 
@@ -174,9 +174,9 @@ API 连接的服务商与协议由 `api_connection.py` 决定。OpenAI Responses
 
 | 助手或维护场景 | 查看位置 |
 | --- | --- |
-| 经理为任务推荐运行配置或生成建议 | Plane 启动本机助手，复用模型调用接口。[经理模型助手](../platform_adapters/manager_model.py) |
-| 工厂刷新或核对模型目录 | 本机助手经 App Server 获取目录和运行环境信息。[模型目录助手](../platform_adapters/model_catalog.py) |
-| 托管 OAuth 连接的验证、刷新或撤销 | 独立的本机凭据协议助手。[OAuth 协议](../platform_adapters/model_auth_protocol.py) |
+| 经理为任务推荐运行配置或生成建议 | 控制平面通过独立的 Python 环境使用 Codex 或 OpenAI 兼容 API。[经理模型助手](../../../src/main/python/platform_adapters/manager_model.py) |
+| 工厂刷新或核对模型目录 | 本机助手经 App Server 获取目录和运行环境信息。[模型目录助手](../../../src/main/python/platform_adapters/model_catalog.py) |
+| 托管 OAuth 连接的验证、刷新或撤销 | 独立的本机凭据协议助手。[OAuth 协议](../../../src/main/python/platform_adapters/model_auth_protocol.py) |
 | 改动场景匹配或技能装配 | 查看 [Profile 测试](../test/test_process_profiles.py) 与[当前基线测试](../test/test_current_baseline.py)。 |
 | 改动工作区保留、锁或检查点 | 查看[目录锁测试](../test/test_plan_workspace_lock.py)与[普通执行测试](../test/test_native_run.py)。 |
 | 改动回合、完成校验、运行控制或用量 | 查看[完成校验](../test/test_completion_validation.py)、[受控完成](../test/test_guarded_completion.py)、[运行通道](../test/test_run_channel.py)和[用量证据](../test/test_evidence_usage.py)测试。 |

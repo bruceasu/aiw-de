@@ -2,12 +2,10 @@ package me.asu.aidev.modelauth;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
 import me.asu.aidev.authority.AuthorityRepository;
 import me.asu.aidev.execution.config.AgentFactorySettings;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import static me.asu.aidev.modelauth.ModelAuthContract.*;
 
@@ -23,9 +21,10 @@ public class FactoryModelCatalog {
     private final ModelConnections connections;private final OpenAiOAuth oauth;private final AgentFactorySettings settings;private final AuthorityRepository repo;
     private final Semaphore probes=new Semaphore(2);
     private final Map<String,Catalog> cache=new LinkedHashMap<>();
-    @Value("${aiwde.agent-factory.worker-root:workers/process-python}") private String workerRoot;
-    public FactoryModelCatalog(ModelConnections connections,OpenAiOAuth oauth,AgentFactorySettings settings,AuthorityRepository repo) {
+    private final PlaneModelRuntime runtime;
+    public FactoryModelCatalog(ModelConnections connections,OpenAiOAuth oauth,AgentFactorySettings settings,AuthorityRepository repo,PlaneModelRuntime runtime) {
         this.connections=connections;this.oauth=oauth;this.settings=settings;this.repo=repo;
+        this.runtime=runtime;
     }
     String environment(String name) {return System.getenv(name);}
     public Object context() {
@@ -103,13 +102,12 @@ public class FactoryModelCatalog {
         return List.copyOf(models.values());
     }
     private JsonNode codex(AgentFactorySettings.Settings config,AccessToken token) {
-        var root=Path.of(workerRoot).toAbsolutePath().normalize();var helper=root.resolve("platform_adapters").resolve("model_catalog.py");
-        if(!Files.isRegularFile(helper,LinkOption.NOFOLLOW_LINKS))throw new IllegalStateException("MODEL_DIRECTORY_HELPER_NOT_FOUND");
         String executable=config==null||config.executable().isBlank()?Objects.toString(environment("AIW_CODEX_PATH"),"codex"):config.executable();
         if(executable.isBlank())executable="codex";
-        var args=new ArrayList<>(List.of(config==null?"python":config.python(),helper.toString(),"--codex",executable));
+        var builder=runtime.command("model_catalog");
+        var args=builder.command();
+        args.addAll(List.of("--codex",executable));
         if(config!=null&&!config.guardHome().isBlank()&&token==null)args.addAll(List.of("--guard-home",config.guardHome()));
-        var builder=new ProcessBuilder(args).directory(root.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
         builder.environment().keySet().removeIf(name->name.startsWith("AIW_")||name.startsWith("AIDEV_")||name.toUpperCase(Locale.ROOT).startsWith("AIWDE_")||name.startsWith("SPRING_")||Set.of("JAVA_TOOL_OPTIONS","JDK_JAVA_OPTIONS","JAVA_OPTS","MAVEN_OPTS").contains(name));
         builder.environment().remove("DEEPSEEK_API_KEY");
         if(token!=null) {builder.environment().remove("OPENAI_API_KEY");builder.environment().remove("OPENAI_BASE_URL");}

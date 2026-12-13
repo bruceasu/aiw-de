@@ -44,6 +44,18 @@
 .wf-skill-option{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:5px;background:var(--panel);cursor:pointer}
 .wf-skill-option:has(input:checked){border-color:var(--accent);color:var(--accent)}
 .wf-skill-settings{margin:14px 0}
+.wf-brief-toggle{display:flex;align-items:center;gap:9px;margin:16px 0;cursor:pointer;font-weight:650}
+.wf-brief-toggle input{margin:0;width:auto}
+.wf-brief-notice{color:var(--warn,#d49c32);font-weight:600}
+.wf-brief-notice:empty{display:none}
+.wf-brief{min-width:0;overflow-wrap:anywhere;margin:12px 0;padding:14px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.wf-brief p{margin:6px 0}
+.wf-brief .wf-brief{padding:0;border:0;margin-bottom:0}
+.wf-brief-item{margin:12px 0;padding-left:12px;border-left:3px solid var(--accent)}
+.wf-brief-item[data-issue]{border-color:var(--warn,#d49c32)}
+.wf-brief-item q{display:block;margin:4px 0;font-size:.9em}
+.wf-brief details{margin-top:10px}
+.wf-brief summary{cursor:pointer}
 .wf-skill-settings summary{cursor:pointer;font-weight:650}
 .wf-skill-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:8px;margin:8px 0}
 .wf-skill-choice{display:grid;align-content:start;gap:8px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:5px;background:var(--panel)}

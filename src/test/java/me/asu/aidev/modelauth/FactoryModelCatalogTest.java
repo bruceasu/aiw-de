@@ -12,7 +12,7 @@ class FactoryModelCatalogTest {
         var connections=mock(ModelConnections.class);when(connections.actor()).thenReturn("web:admin");
         var oauth=mock(OpenAiOAuth.class);var settings=mock(me.asu.aidev.execution.config.AgentFactorySettings.class);
         when(settings.snapshot()).thenReturn(new me.asu.aidev.execution.config.AgentFactorySettings.Snapshot(null,"v1"));when(settings.version()).thenReturn("v1");
-        var catalog=spy(new FactoryModelCatalog(connections,oauth,settings,null));
+        var catalog=spy(new FactoryModelCatalog(connections,oauth,settings,null,null));
         doReturn("deepseek-test-key").when(catalog).environment("DEEPSEEK_API_KEY");
         doReturn("https://another-provider.invalid").when(catalog).environment("OPENAI_BASE_URL");
         when(oauth.models("deepseek-test-key","https://api.deepseek.com")).thenReturn(json.readTree("{\"data\":[{\"id\":\"account-model\"}]}"));
@@ -25,7 +25,7 @@ class FactoryModelCatalogTest {
         var connections=mock(ModelConnections.class);when(connections.actor()).thenReturn("web:admin");
         var oauth=mock(OpenAiOAuth.class);var settings=mock(me.asu.aidev.execution.config.AgentFactorySettings.class);
         when(settings.snapshot()).thenReturn(new me.asu.aidev.execution.config.AgentFactorySettings.Snapshot(null,"v1"));
-        var catalog=spy(new FactoryModelCatalog(connections,oauth,settings,null));
+        var catalog=spy(new FactoryModelCatalog(connections,oauth,settings,null,null));
         doReturn("").when(catalog).environment("DEEPSEEK_API_KEY");doReturn("other-key").when(catalog).environment("OPENAI_API_KEY");
         assertThatThrownBy(()->catalog.models(new FactoryModelCatalog.Query("openai-agents","api-key",null,null,false,"deepseek")))
             .hasMessage("MODEL_DIRECTORY_DEEPSEEK_KEY_NOT_CONFIGURED");
@@ -75,7 +75,7 @@ class FactoryModelCatalogTest {
     @Test void catalogReadRequiresAHumanBeforeAnyCredentialOrNetworkAccess() {
         var connections=mock(ModelConnections.class);var oauth=mock(OpenAiOAuth.class);
         when(connections.actor()).thenThrow(new SecurityException());
-        var catalog=new FactoryModelCatalog(connections,oauth,null,null);
+        var catalog=new FactoryModelCatalog(connections,oauth,null,null,null);
         assertThatThrownBy(()->catalog.models(new FactoryModelCatalog.Query("openai-agents","api-key",null,null,false))).isInstanceOf(SecurityException.class);
         verifyNoInteractions(oauth);
     }
@@ -84,7 +84,7 @@ class FactoryModelCatalogTest {
         var settings=mock(me.asu.aidev.execution.config.AgentFactorySettings.class);
         var config=new me.asu.aidev.execution.config.AgentFactorySettings.Settings("openai-agents","model-a","medium",true,"python","","");
         when(settings.snapshot()).thenReturn(new me.asu.aidev.execution.config.AgentFactorySettings.Snapshot(config,"source-a"));when(settings.version()).thenReturn("source-b");
-        var catalog=spy(new FactoryModelCatalog(connections,oauth,settings,null));doReturn("test-api-key").when(catalog).environment("OPENAI_API_KEY");
+        var catalog=spy(new FactoryModelCatalog(connections,oauth,settings,null,null));doReturn("test-api-key").when(catalog).environment("OPENAI_API_KEY");
         when(oauth.models(anyString(),anyString())).thenReturn(json.readTree("{\"data\":[{\"id\":\"old-source-model\"}]}"));
         var query=new FactoryModelCatalog.Query("openai-agents","api-key",null,null,false);
         assertThatThrownBy(()->catalog.models(query)).hasMessage("MODEL_DIRECTORY_SOURCE_CHANGED");

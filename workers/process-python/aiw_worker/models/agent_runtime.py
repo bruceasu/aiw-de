@@ -5,20 +5,9 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 
+from aiw_model.support import HOST_ACTION_INSTRUCTIONS
 from aiw_worker.worker.process_profiles import ProcessProfile
 from aiw_worker.worker.worker_runtime import Attempt
-
-
-HOST_ACTION_INSTRUCTIONS = """You run inside a host application.
-The host can provide tools through JSON action messages instead of native tool calls.
-When requesting a host tool, return exactly one JSON action using its protocol.
-The host executes the action and supplies its result in the next input.
-When the task allows a plain-text final answer, you may return ordinary text.
-Use only the actions declared by the host. Do not execute native Codex tools.
-An empty native tool list does not mean that host actions are unavailable.
-Use current tool definitions and results, not capability claims in chat history.
-Never claim that an action succeeded without a successful host result.
-"""
 
 
 @dataclass(frozen=True)

@@ -26,7 +26,16 @@ public class TeamMembers implements TaskClaimPolicy {
     @Autowired private AiProfileCatalog models;
     @Autowired private org.springframework.beans.factory.ObjectProvider<me.asu.aidev.execution.config.AgentFactorySettings> factory;
     public TeamMembers(AuthorityRepository db,AuthorityBoundary boundary,SkillFiles skills) {this.db=db;this.boundary=boundary;this.skills=skills;}
-    public record Experience(String sourceRun,String text) {
+    public record ReviewSource(String attemptId,int revision) {
+        public ReviewSource {
+            attemptId=TeamMembers.text(attemptId,128,false);
+            if(revision<1)throw new IllegalArgumentException("Review revision required");
+        }
+    }
+    public record Experience(String sourceRun,String text,
+                             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                             ReviewSource review) {
+        public Experience(String sourceRun,String text){this(sourceRun,text,null);}
         public Experience {sourceRun=TeamMembers.text(sourceRun,80,false);text=TeamMembers.text(text,2000,false);}
     }
     public record Settings(String model,String effort,List<AiProfileCatalog.NamedProfile> allowedProfiles,List<Material> knowledge,List<Experience> experience,
@@ -123,6 +132,31 @@ public class TeamMembers implements TaskClaimPolicy {
     private void requireSelectedSkill(Profile profile,String ref) {
         if(ref==null||!ref.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,95}")||!skills.available().contains(ref)||profile.skills()==null||!profile.skills().contains(ref))
             throw new IllegalArgumentException("Skill is not configured for this member");
+    }
+    /** Read an existing revision for a proposal without creating a baseline or changing the member. */
+    SkillContent currentSkill(String actor,String member,String ref) {
+        requireSelectedSkill(get(actor,member),ref);
+        var row=db.jdbc().queryForList("""
+                SELECT version,content,content_hash,reason FROM worker_team_skill_revision
+                WHERE member_id=? AND skill_ref=? ORDER BY version DESC LIMIT 1
+                """,member,ref).stream().findFirst().orElseThrow(()->new IllegalStateException("Skill version not found"));
+        String text=(String)row.get("content"),hash=(String)row.get("content_hash");
+        if(!skillHash(text).equals(hash))throw new IllegalStateException("Stored member Skill revision is corrupted");
+        return new SkillContent(((Number)row.get("version")).intValue(),text,hash,(String)row.get("reason"));
+    }
+    /** Called in the same transaction as the human decision, under the authority lock. */
+    int adoptImprovement(String actor,String member,long memberRevision,String ref,int baseVersion,
+                         String baseDigest,String content,String proposalId) {
+        if(db.jdbc().update("""
+                UPDATE worker_team_member SET updated_ms=updated_ms
+                WHERE id=? AND actor=? AND revision=? AND state<>'ARCHIVED'
+                """,member,actor,memberRevision)!=1)
+            throw new IllegalStateException("Member changed or is archived; refresh before saving");
+        var current=currentSkill(actor,member,ref);
+        if(current.version()!=baseVersion || !current.digest().equals(baseDigest))
+            throw new IllegalStateException("The base Skill changed. Prepare a new draft.");
+        appendSkillRevision(member,ref,content,"Human-approved manager proposal "+proposalId,null,null,System.currentTimeMillis());
+        return baseVersion+1;
     }
     private void ensureSkillBaselines(String actor,String member,List<String> selected) {
         var missing=new ArrayList<String>();
@@ -233,7 +267,7 @@ public class TeamMembers implements TaskClaimPolicy {
         if(!approved.containsAll(input.settings().allowedProfiles()))throw new IllegalArgumentException("Select only approved workflow model profiles");
         if(!approved.isEmpty()&&(input.settings().model()!=null||input.settings().effort()!=null)&&approved.stream().filter(p->input.settings().allowedProfiles().isEmpty()||input.settings().allowedProfiles().contains(p)).noneMatch(p->matches(p,input.settings())))
             throw new IllegalArgumentException("Member defaults must match an approved workflow model profile");
-        for(var experience:input.settings().experience())evidence(actor,input.id(),experience.sourceRun());
+        checkExperiences(actor,input);
         materials(new Profile(input.id(),input.revision(),name,purpose,selected,notes,"ACTIVE",input.settings()),List.of());
         long now=System.currentTimeMillis();String encoded=db.encode(selected);
         if(input.revision()==0) {
@@ -249,6 +283,33 @@ public class TeamMembers implements TaskClaimPolicy {
             throw new IllegalStateException("Member changed or is archived; refresh before saving");
         ensureSkillBaselines(actor,input.id(),selected);
         return get(actor,input.id());
+    }
+    private void checkExperiences(String actor, Save input) {
+        Set<String> attempts = new HashSet<>();
+        for (var experience : input.settings().experience()) {
+            var source = experience.review();
+            if (source == null) {
+                evidence(actor,input.id(),experience.sourceRun());
+                continue;
+            }
+            if (!attempts.add(source.attemptId()))
+                throw new IllegalArgumentException("Use one lesson per attempt");
+            // A retry can replace the current result for the node. Cite the exact human revision instead.
+            var latest = db.jdbc().queryForList("""
+                    SELECT r.revision,r.lesson FROM worker_team_review r
+                    JOIN execution_attempt e ON e.id=r.attempt_id
+                    JOIN worker_team_task t ON t.task_id=e.task_id
+                    JOIN worker_team_assignment a ON a.run_id=t.run_id AND a.node_key=t.node_key AND a.member_id=r.member_id
+                    JOIN workflow_execution w ON w.id=t.run_id AND w.actor=r.actor
+                    WHERE r.actor=? AND r.member_id=? AND r.attempt_id=? AND t.run_id=?
+                    ORDER BY r.revision DESC LIMIT 1
+                    """,actor,input.id(),source.attemptId(),experience.sourceRun());
+            if (!latest.isEmpty() && ((Number)latest.getFirst().get("revision")).intValue()==source.revision()
+                    && experience.text().equals(latest.getFirst().get("lesson"))) continue;
+            // A later review must never silently rewrite a previously adopted, pinned lesson.
+            if (input.revision()>0 && get(actor,input.id()).settings().experience().contains(experience)) continue;
+            throw new IllegalStateException("The reviewed lesson changed. Reload the review.");
+        }
     }
     @Transactional public Profile state(String actor,String member,long revision,String action) {
         boundary.lock();var current=get(actor,member);
@@ -292,13 +353,15 @@ public class TeamMembers implements TaskClaimPolicy {
         return result;
     }
     public record Selection(Profile member,String reason,boolean noMembers) {}
+    public static final String NO_SKILL_MATCH="No member has all required Skills. Update the requirements or member settings.";
+    public static final String MATCHING_MEMBERS_STOPPED="Matching members have stopped accepting work. Resume a matching member.";
     /** Caller holds authority_lock until the selected snapshot and task are committed. */
     public Selection choose(String actor,List<String> required) {
         var candidates=db.jdbc().queryForList("SELECT * FROM worker_team_member WHERE actor=? AND state<>'ARCHIVED' ORDER BY id LIMIT 100",actor)
                 .stream().map(this::profile).toList();
         if(candidates.isEmpty())return new Selection(null,"No team members exist. Create one in Agent factory.",true);
         var matching=candidates.stream().filter(m->supports(m,required)).toList();
-        if(matching.isEmpty())return new Selection(null,"No member has all required Skills. Update the requirements or member settings.",false);
+        if(matching.isEmpty())return new Selection(null,NO_SKILL_MATCH,false);
         var load=db.jdbc().queryForList("""
             SELECT a.member_id,
               SUM(CASE WHEN w.state IN ('READY','BLOCKED','CLAIMED','RUNNING','YIELDING','WAITING_INPUT') THEN 1 ELSE 0 END) AS pending,
@@ -318,7 +381,7 @@ public class TeamMembers implements TaskClaimPolicy {
         var chosen=matching.stream().filter(m->m.state().equals("ACTIVE"))
                 .min(Comparator.comparingLong((Profile m)->pending.getOrDefault(m.id(),0L))
                         .thenComparingLong(m->last.getOrDefault(m.id(),0L)).thenComparing(Profile::id)).orElse(null);
-        return new Selection(chosen,chosen==null?"Matching members have stopped accepting work. Resume a matching member.":null,false);
+        return new Selection(chosen,chosen==null?MATCHING_MEMBERS_STOPPED:null,false);
     }
     private static boolean pending(String state) {return Set.of("READY","BLOCKED","CLAIMED","RUNNING","YIELDING","WAITING_INPUT").contains(state);}
     private List<Map<String,Object>> discussionAssignments(String actor) {
@@ -402,6 +465,12 @@ public class TeamMembers implements TaskClaimPolicy {
               JOIN worker_team_task t ON t.task_id=e.task_id AND t.run_id=e.run_id
               JOIN worker_team_assignment a ON a.run_id=t.run_id AND a.node_key=t.node_key AND a.member_id=e.member_id
              WHERE e.actor=(SELECT actor FROM worker_team_member WHERE id=?)
+               AND NOT EXISTS (
+                 SELECT 1 FROM execution_attempt x JOIN worker_team_review r ON r.attempt_id=x.id
+                  WHERE x.task_id=e.task_id AND x.completion_verdict='PASS'
+                    AND r.member_id=e.member_id AND r.actor=e.actor AND r.human_verdict='REPAIR_REQUIRED'
+                    AND r.revision=(SELECT MAX(v.revision) FROM worker_team_review v WHERE v.attempt_id=x.id)
+               )
              ORDER BY e.created_ms DESC,e.task_id DESC LIMIT 128
             """,member.id());
         record Match(String id,int score) {}
@@ -419,7 +488,9 @@ public class TeamMembers implements TaskClaimPolicy {
         if(member==null)return List.of();var result=new ArrayList<>(member.settings().knowledge());
         if(!member.notes().isBlank())result.add(new Material("knowledge","Member notes",member.notes(),null));
         var experience=new ArrayList<String>();
-        member.settings().experience().forEach(e->experience.add("Source workflow: "+e.sourceRun()+"\nHuman-confirmed lesson:\n"+e.text()));
+        member.settings().experience().forEach(e->experience.add("Source workflow: "+e.sourceRun()
+                +(e.review()==null?"":"; Attempt: "+e.review().attemptId()+"; Review revision: "+e.review().revision())
+                +"\nHuman-confirmed lesson:\n"+e.text()));
         if(!lessonIds.isEmpty()){
             var args=new ArrayList<>(lessonIds);args.addFirst(member.id());
             var rows=db.jdbc().queryForList("""

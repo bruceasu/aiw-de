@@ -22,7 +22,7 @@ def run_shell(workspace, command, attempt):
     env = {key: os.environ[key] for key in ("PATH", "PATHEXT", "SystemRoot", "WINDIR", "ComSpec",
                                            "JAVA_HOME", "LANG", "LC_ALL") if key in os.environ}
     env["NO_COLOR"] = "1"
-    from aiw_worker.worker.windows_process import WindowsJob
+    from aiw_model.windows_process import WindowsJob
     # Encode the script as data so PowerShell receives the exact command text.
     script = "[Console]::OutputEncoding = [Text.UTF8Encoding]::new();\n" + command
     argv = [shell, "-NoProfile", "-NonInteractive", "-EncodedCommand",

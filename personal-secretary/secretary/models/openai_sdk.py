@@ -1,4 +1,4 @@
-"""SDK-owned tool loop with host-owned authority, history and completed responses."""
+"""Secretary-owned model transports and receipts for Corps and saved SDK runs."""
 from __future__ import annotations
 
 import asyncio
@@ -14,6 +14,7 @@ import importlib.metadata
 import hashlib
 
 from secretary.assistant.runs import RunYield
+from secretary.models.corps import ENGINE, drive
 from secretary.models.credentials import ModelAuthRequired, api_key_environment
 from secretary.assistant.tools import ConfirmationRequired
 from secretary.platform.authorization import AuthorizationRequired
@@ -50,6 +51,9 @@ async def chat_completion(client, config, instruction, history, schemas):
     actual = await client.chat.completions.create(**parameters)
     if len(actual.choices) != 1 or actual.choices[0].finish_reason not in {"stop", "tool_calls"}:
         raise ValueError("模型响应整体未完成，没有执行其中的工具请求。")
+    choice = actual.choices[0]
+    if (choice.finish_reason == "tool_calls") != bool(getattr(choice.message, "tool_calls", None)):
+        raise ValueError("模型的结束状态与工具请求不一致，没有执行工具。")
     usage = actual.usage
     incoming, outgoing = getattr(usage, "prompt_tokens", None), getattr(usage, "completion_tokens", None)
     known = type(incoming) is int and incoming >= 0 and type(outgoing) is int and outgoing >= 0
@@ -99,9 +103,9 @@ def matches(value, schema):
                 and (schema.get("additionalProperties", True) or not set(value) - set(schema.get("properties", {})))
                 and all(k not in schema.get("properties", {}) or matches(v, schema["properties"][k]) for k, v in value.items()))
     if kind == "array":
-        return isinstance(value, list) and len(value) <= schema.get("maxItems", 100) and all(matches(v, schema.get("items", {})) for v in value)
+        return isinstance(value, list) and schema.get("minItems", 0) <= len(value) <= schema.get("maxItems", 100) and all(matches(v, schema.get("items", {})) for v in value)
     if kind == "string":
-        return isinstance(value, str) and len(value) <= schema.get("maxLength", 100000)
+        return isinstance(value, str) and len(value.strip()) >= schema.get("minLength", 0) and len(value) <= schema.get("maxLength", 100000)
     if kind == "integer":
         return type(value) is int and schema.get("minimum", 0) <= value <= schema.get("maximum", 1000000)
     if kind == "boolean":
@@ -242,38 +246,84 @@ def oauth_text(token, model, instruction, history, check, on_completed=None, rea
         raise ValueError("模型请求被拒绝（HTTP " + str(status) + "）。请检查登录、组织许可、模型和额度；未切换账户。") from None
 
 
-def run(settings, instructions, context, execute, journal, identity, after_tool=None, on_confirmation=None, images=None):
-    return asyncio.run(_run(settings, instructions, context, execute, journal, identity, after_tool, on_confirmation, images))
+def text_output(reply, *, require_finish=False, max_characters=None):
+    """Translate one completed Codex/command decision into the same private history."""
+    import re
+    if not isinstance(reply, str) or not reply.strip() or len(reply.encode()) > MAX_OUTPUT:
+        raise ValueError("模型未返回有效的有限完成结果。")
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", reply.strip())
+    if cleaned.startswith(("{", "[", "```")):
+        action = object_json(cleaned)
+        name = action.pop("action", None)
+        if not isinstance(name, str):
+            raise ValueError("模型没有返回可用的处理步骤。")
+        if name != "finish":
+            return [{"type": "function_call", "call_id": "call_" + uuid.uuid4().hex, "name": name,
+                     "arguments": json.dumps(action, ensure_ascii=False), "status": "completed"}]
+        if (require_finish and max_characters and action.get("completed") is True
+                and isinstance(action.get("text"), str) and len(action["text"].strip()) > max_characters):
+            raise ValueError(f"核对稿超过本次要求的 {max_characters} 字上限，未标记完成。")
+        reply = cleaned
+    elif require_finish:
+        raise ValueError("个人技能核对未返回明确的完成状态，不能将这次工作标记为完成。")
+    return [{"type": "message", "role": "assistant", "status": "completed",
+             "content": [{"type": "output_text", "text": reply}]}]
 
 
-async def _run(settings, instructions, context, execute, journal, identity, after_tool, on_confirmation, images=None):
-    os.environ.setdefault("OPENAI_AGENTS_DONT_LOG_MODEL_DATA", "1")
-    os.environ.setdefault("OPENAI_AGENTS_DONT_LOG_TOOL_DATA", "1")
-    try:
-        from agents import Agent, FunctionTool, ModelSettings, RunConfig, Runner, set_tracing_disabled
-        from agents.models.interface import Model
-        from agents.items import ModelResponse
-        from agents.usage import Usage
-        from openai import AsyncOpenAI, DefaultAsyncHttpxClient
-        from openai.types.responses import ResponseFunctionToolCall, ResponseOutputMessage, ResponseOutputText
-    except ImportError:
-        raise ValueError("秘书的 SDK 执行需要安装 requirements.txt 中的可选依赖；未自动改用 Codex。") from None
-    set_tracing_disabled(True)
-    required = ((FunctionTool, {"name", "params_json_schema", "on_invoke_tool", "strict_json_schema"}),
-                (ModelResponse, {"output", "usage", "response_id"}), (Runner.run, {"run_config", "max_turns"}))
-    if any(not names.issubset(inspect.signature(target).parameters) for target, names in required):
-        raise ValueError("当前 Agents SDK 不具备秘书需要的工具/回合接口，请检查 Python 环境及依赖版本；未开始模型调用。")
+def run(settings, instructions, context, execute, journal, identity, after_tool=None, on_confirmation=None, images=None, *, text_model=None):
+    return asyncio.run(_run(settings, instructions, context, execute, journal, identity, after_tool, on_confirmation, images, text_model))
+
+
+async def _run(settings, instructions, context, execute, journal, identity, after_tool, on_confirmation, images=None, text_model=None):
+    engine = journal.get(identity).get("engine")
+    if engine not in {None, ENGINE} or (text_model is not None and not engine):
+        raise ValueError("当前运行的推理核心不可用，未启动替代执行方式。")
+    if text_model is None:
+        os.environ.setdefault("OPENAI_AGENTS_DONT_LOG_MODEL_DATA", "1")
+        os.environ.setdefault("OPENAI_AGENTS_DONT_LOG_TOOL_DATA", "1")
+        try:
+            from agents import set_tracing_disabled
+            if not engine:
+                from agents import Agent, FunctionTool, ModelSettings, RunConfig, Runner
+                from agents.models.interface import Model
+            from agents.items import ModelResponse
+            from agents.usage import Usage
+            from openai import AsyncOpenAI, DefaultAsyncHttpxClient
+            from openai.types.responses import ResponseFunctionToolCall, ResponseOutputMessage, ResponseOutputText
+        except ImportError:
+            raise ValueError("所选模型连接需要安装 requirements.txt 中的 SDK 依赖，未自动改用其他连接。") from None
+        set_tracing_disabled(True)
+        if not engine:
+            required = ((FunctionTool, {"name", "params_json_schema", "on_invoke_tool", "strict_json_schema"}),
+                        (ModelResponse, {"output", "usage", "response_id"}), (Runner.run, {"run_config", "max_turns"}))
+            if any(not names.issubset(inspect.signature(target).parameters) for target, names in required):
+                raise ValueError("当前 Agents SDK 不具备秘书需要的工具/回合接口，请检查 Python 环境及依赖版本；未开始模型调用。")
+        try:
+            sdk_version = importlib.metadata.version("openai-agents")
+        except importlib.metadata.PackageNotFoundError:
+            sdk_version = "unknown"
+        journal.save(journal.get(identity), sdkVersion=sdk_version, historyFormat="responses-items-v1")
+    else:
+        journal.save(journal.get(identity), historyFormat="responses-items-v1")
     config = dict(settings.value)
-    try:
-        sdk_version = importlib.metadata.version("openai-agents")
-    except importlib.metadata.PackageNotFoundError:
-        sdk_version = "unknown"
-    journal.save(journal.get(identity), sdkVersion=sdk_version, historyFormat="responses-items-v1")
     schemas = definitions(settings.value.get("knowledgeEnabled") and settings.knowledge_available())
     capabilities = set(settings.value.get("knowledgeCapabilities", []))
     for name, capability in {"knowledge_search": "search", "knowledge_read": "read", "knowledge_save_note": "create_note", "knowledge_note_status": "creation_status"}.items():
         if capability not in capabilities:
             schemas.pop(name, None)
+    if engine == ENGINE:
+        schemas["pc_status"] = {"type": "object", "properties": {}, "additionalProperties": False}
+        short = {"type": "string", "minLength": 1, "maxLength": 400}
+        schemas["corps_plan"] = {"type": "object", "additionalProperties": False, "required": ["steps", "success"],
+            "properties": {"steps": {"type": "array", "minItems": 2, "maxItems": 6, "items": short}, "success": short}}
+        schemas["corps_catalog"] = {"type": "object", "additionalProperties": False, "properties": {"name": short}}
+        schemas["corps_execute"] = {"type": "object", "additionalProperties": False, "required": ["kind", "name", "arguments"],
+            "properties": {"kind": {"type": "string", "enum": ["tool", "skill", "extension", "mcp", "prompt", "memory"]},
+                           "name": short, "arguments": {"type": "object"}}}
+    if text_model is not None:
+        schemas.pop("read_run_source")
+        schemas["delete_file"] = {"type": "object", "additionalProperties": False,
+                                  "properties": {"path": {"type": "string", "maxLength": 4096}}, "required": ["path"]}
     pending, client, client_binding = [], None, None
     tool_lock = asyncio.Lock()
     batch_failure = None
@@ -282,128 +332,179 @@ async def _run(settings, instructions, context, execute, journal, identity, afte
         row = journal.get(identity)
         journal.save(row, history=history)
 
-    class GuardedModel(Model):
-        async def get_response(self, system_instructions, input, model_settings, tools, output_schema, handoffs, tracing, **kwargs):
-            nonlocal client, client_binding
-            journal.check(identity)
-            if batch_failure is not None:
-                raise ValueError("上一批工具未完整执行，请核对已记录的结果后继续。")
-            if kwargs.get("previous_response_id") or kwargs.get("conversation_id"):
-                raise ValueError("本地会话不能同时使用服务端历史续接。")
-            journal.count(identity, "modelCalls", 12)
-            history = normalized(input) if not isinstance(input, str) else [{"role": "user", "content": input}]
-            save_history(history)
-            history = project(history, identity)
-            if len(json.dumps({"instructions": system_instructions, "input": history, "tools": schemas}, ensure_ascii=False).encode()) > MAX_INPUT:
-                raise ValueError("模型指令、工具和历史的总输入超过本次上限。")
-            journal.event(identity, "model-start")
-            if config.get("authMode") == "chatgpt":
-                access = settings.connections.access(config["connectionId"], config["connectionVersion"], "chatgpt")
-                header = (system_instructions or "") + "\nThe model channel has no native tools. Return one JSON object: "
-                header += '{"action":"tool","name":"declared tool","arguments":{}} or {"action":"finish","text":"final answer","completed":true}. '
-                header += "Tool schemas: " + json.dumps(schemas, ensure_ascii=False)
-                def completed(actual):
-                    journal.store.put("runtime", identity + ":wire:" + uuid.uuid4().hex,
-                        {"kind": "SECRETARY_WIRE", "runId": identity,
-                         "sequence": journal.get(identity).get("modelCalls"),
-                         "createdAt": int(time.time() * 1000), "response": actual}, 0)
-                text, usage, response_id = await asyncio.to_thread(oauth_text, access["token"], config["model"], header, history,
-                    lambda: journal.check(identity), completed, config.get("effort", ""), *([images] if images else []))
-                action = object_json(text)
-                if action.get("action") == "tool":
-                    name, arguments = action.get("name"), action.get("arguments")
-                    if set(action) != {"action", "name", "arguments"} or name not in schemas or not matches(arguments, schemas[name]):
-                        raise ValueError("模型工具请求不符合声明接口，没有执行。")
-                    output = [ResponseFunctionToolCall(type="function_call", id="fc_" + uuid.uuid4().hex, call_id="call_" + uuid.uuid4().hex,
-                        name=name, arguments=json.dumps(arguments, ensure_ascii=False), status="completed")]
-                elif action.get("action") == "finish" and isinstance(action.get("text"), str) and type(action.get("completed")) is bool:
-                    output = [ResponseOutputMessage(type="message", id="msg_" + uuid.uuid4().hex, role="assistant", status="completed",
-                        content=[ResponseOutputText(type="output_text", text=json.dumps(action, ensure_ascii=False), annotations=[])])]
-                else:
-                    raise ValueError("模型没有返回有效的完成结果或工具请求。")
-                incoming, outgoing = usage.get("input_tokens"), usage.get("output_tokens")
-                known = type(incoming) is int and type(outgoing) is int and incoming >= 0 and outgoing >= 0
-                if not known:
-                    incoming, outgoing = 0, 0  # SDK accounting placeholder, never published as measured usage.
-                response = ModelResponse(output=output, usage=Usage(requests=1, input_tokens=incoming, output_tokens=outgoing, total_tokens=incoming + outgoing), response_id=response_id)
-                journal.event(identity, "model-end", status="completed", usageKnown=known,
-                    **({"inputTokens": incoming, "outputTokens": outgoing} if known else {}))
+    async def complete(system_instructions, input, *, turn=None, draft=""):
+        nonlocal client, client_binding
+        journal.check(identity)
+        if batch_failure is not None:
+            raise ValueError("上一批工具未完整执行，请核对已记录的结果后继续。")
+        journal.count(identity, "modelCalls", 12)
+        original = normalized(input) if not isinstance(input, str) else [{"role": "user", "content": input}]
+        if not engine:
+            save_history(original)
+        history = project(original, identity)
+        available = schemas if turn is None or turn["tools"] else {}
+        if len(json.dumps({"instructions": system_instructions, "input": history, "tools": available}, ensure_ascii=False).encode()) > MAX_INPUT:
+            raise ValueError("模型指令、工具和历史的总输入超过本次上限。")
+        journal.event(identity, "model-start")
+        if text_model is not None:
+            checks = turn.get("checks", {})
+            output = text_output(text_model(turn, draft), require_finish=bool(context.get("requestedSkill"))
+                                 and turn["phase"] == "VERIFY", max_characters=checks.get("maxCharacters"))
+            if turn["phase"] == "PLANNING" and checks.get("planFirst") and output[0].get("name") != "corps_plan":
+                raise ValueError("用户要求先列工作计划，模型未提供有效计划。未执行其他操作。")
+            journal.event(identity, "model-end", status="completed", usageKnown=False)
+        elif config.get("authMode") == "chatgpt":
+            access = settings.connections.access(config["connectionId"], config["connectionVersion"], "chatgpt")
+            header = (system_instructions or "") + "\nThe model channel has no native tools. Return one JSON object: "
+            header += '{"action":"tool","name":"declared tool","arguments":{}} or {"action":"finish","text":"final answer","completed":true}. '
+            header += "Tool schemas: " + json.dumps(available, ensure_ascii=False)
+            def completed(actual):
+                journal.store.put("runtime", identity + ":wire:" + uuid.uuid4().hex,
+                    {"kind": "SECRETARY_WIRE", "runId": identity,
+                     "sequence": journal.get(identity).get("modelCalls"),
+                     "createdAt": int(time.time() * 1000), "response": actual}, 0)
+            text, usage, response_id = await asyncio.to_thread(oauth_text, access["token"], config["model"], header, history,
+                lambda: journal.check(identity), completed, config.get("effort", ""), *([images] if images else []))
+            action = object_json(text)
+            if action.get("action") == "tool":
+                name, arguments = action.get("name"), action.get("arguments")
+                if (set(action) != {"action", "name", "arguments"} or not isinstance(name, str)
+                        or name not in available or not matches(arguments, available[name])):
+                    raise ValueError("模型工具请求不符合声明接口，没有执行。")
+                output = [ResponseFunctionToolCall(type="function_call", id="fc_" + uuid.uuid4().hex, call_id="call_" + uuid.uuid4().hex,
+                    name=name, arguments=json.dumps(arguments, ensure_ascii=False), status="completed")]
+            elif action.get("action") == "finish" and isinstance(action.get("text"), str) and type(action.get("completed")) is bool:
+                output = [ResponseOutputMessage(type="message", id="msg_" + uuid.uuid4().hex, role="assistant", status="completed",
+                    content=[ResponseOutputText(type="output_text", text=json.dumps(action, ensure_ascii=False), annotations=[])])]
             else:
-                if config.get("connectionId"):
-                    access = settings.connections.access(config["connectionId"], config["connectionVersion"], "api-key")
-                    key, base = access["token"], access["baseUrl"]
+                raise ValueError("模型没有返回有效的完成结果或工具请求。")
+            incoming, outgoing = usage.get("input_tokens"), usage.get("output_tokens")
+            known = type(incoming) is int and type(outgoing) is int and incoming >= 0 and outgoing >= 0
+            if not known:
+                incoming, outgoing = 0, 0  # SDK accounting placeholder, never published as measured usage.
+            response = ModelResponse(output=output, usage=Usage(requests=1, input_tokens=incoming, output_tokens=outgoing, total_tokens=incoming + outgoing), response_id=response_id)
+            journal.event(identity, "model-end", status="completed", usageKnown=known,
+                **({"inputTokens": incoming, "outputTokens": outgoing} if known else {}))
+        else:
+            if config.get("connectionId"):
+                access = settings.connections.access(config["connectionId"], config["connectionVersion"], "api-key")
+                key, base = access["token"], access["baseUrl"]
+            else:
+                key = config.get("key") or (os.environ.get(api_key_environment(config.get("endpoint")), "").strip() if config.get("credentialSource") == "environment" else None)
+                base = config.get("endpoint")
+            if not key:
+                raise ValueError("请明确配置 API Key 连接。")
+            binding = (hashlib.sha256(key.encode()).hexdigest(), base)
+            if client is None:
+                client = AsyncOpenAI(api_key=key, base_url=base or "https://api.openai.com/v1", timeout=120, max_retries=0,
+                    http_client=DefaultAsyncHttpxClient(follow_redirects=False))
+                client_binding = binding
+            elif binding != client_binding:
+                raise ModelAuthRequired("运行中的连接凭据发生变化，未自动替换；请重新安排。")
+            try:
+                from secretary.images import with_images
+                model_input = with_images(history, images)
+                if config.get("apiProtocol", "responses") == "chat-completions":
+                    response, known = await asyncio.wait_for(chat_completion(client, config, system_instructions, model_input, available), timeout=120)
                 else:
-                    key = config.get("key") or (os.environ.get(api_key_environment(config.get("endpoint")), "").strip() if config.get("credentialSource") == "environment" else None)
-                    base = config.get("endpoint")
-                if not key:
-                    raise ValueError("请明确配置 API Key 连接。")
-                binding = (hashlib.sha256(key.encode()).hexdigest(), base)
-                if client is None:
-                    client = AsyncOpenAI(api_key=key, base_url=base or "https://api.openai.com/v1", timeout=120, max_retries=0,
-                        http_client=DefaultAsyncHttpxClient(follow_redirects=False))
-                    client_binding = binding
-                elif binding != client_binding:
-                    raise ModelAuthRequired("运行中的连接凭据发生变化，未自动替换；请重新安排。")
-                try:
-                    from secretary.images import with_images
-                    model_input = with_images(history, images)
-                    if config.get("apiProtocol", "responses") == "chat-completions":
-                        response, known = await asyncio.wait_for(chat_completion(client, config, system_instructions, model_input, schemas), timeout=120)
-                    else:
-                        parameters = {"model": config["model"], "instructions": system_instructions, "input": model_input,
-                            "tools": [{"type": "function", "name": name, "description": "Use the declared secretary tool within the current request.",
-                                       "parameters": schema, "strict": False} for name, schema in schemas.items()],
-                            "store": False, "stream": False}
-                        if config.get("effort"):
-                            parameters["reasoning"] = {"effort": config["effort"]}
-                        actual = await asyncio.wait_for(client.responses.create(**parameters), timeout=120)
-                        if getattr(actual, "status", None) != "completed":
-                            raise ValueError("模型响应整体未完成，没有执行其中的工具请求。")
-                        usage = getattr(actual, "usage", None)
-                        incoming, outgoing = getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None)
-                        known = type(incoming) is int and incoming >= 0 and type(outgoing) is int and outgoing >= 0
-                        response = ModelResponse(output=actual.output, response_id=actual.id, usage=Usage(requests=1,
-                            input_tokens=incoming if known else 0, output_tokens=outgoing if known else 0,
-                            total_tokens=incoming + outgoing if known else 0))
-                except Exception as error:
-                    status = getattr(error, "status_code", None)
-                    if status in {401, 403}:
-                        raise ModelAuthRequired("API Key 或模型权限被拒绝，请检查所选连接；未切换账户。") from None
-                    if status == 429:
-                        raise ValueError("模型额度或限流阻止了请求，请检查账户用量；未自动重试或更换付费来源。") from None
-                    raise ValueError("模型请求未完成，请检查所选模型、服务和 SDK 配置；没有执行未完成响应中的工具。") from None
-                incoming, outgoing = response.usage.input_tokens, response.usage.output_tokens
-                journal.event(identity, "model-end", status="completed", usageKnown=known,
-                    **({"inputTokens": incoming, "outputTokens": outgoing} if known else {}))
-            # SDK receives actionable output only after a complete model result.
-            journal.check(identity)
+                    parameters = {"model": config["model"], "instructions": system_instructions, "input": model_input,
+                        "tools": [{"type": "function", "name": name, "description": "Use the declared secretary tool within the current request.",
+                                   "parameters": schema, "strict": False} for name, schema in available.items()],
+                        "store": False, "stream": False}
+                    if config.get("effort"):
+                        parameters["reasoning"] = {"effort": config["effort"]}
+                    actual = await asyncio.wait_for(client.responses.create(**parameters), timeout=120)
+                    if getattr(actual, "status", None) != "completed":
+                        raise ValueError("模型响应整体未完成，没有执行其中的工具请求。")
+                    usage = getattr(actual, "usage", None)
+                    incoming, outgoing = getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None)
+                    known = type(incoming) is int and incoming >= 0 and type(outgoing) is int and outgoing >= 0
+                    response = ModelResponse(output=actual.output, response_id=actual.id, usage=Usage(requests=1,
+                        input_tokens=incoming if known else 0, output_tokens=outgoing if known else 0,
+                        total_tokens=incoming + outgoing if known else 0))
+            except Exception as error:
+                status = getattr(error, "status_code", None)
+                if status in {401, 403}:
+                    raise ModelAuthRequired("API Key 或模型权限被拒绝，请检查所选连接；未切换账户。") from None
+                if status == 429:
+                    raise ValueError("模型额度或限流阻止了请求，请检查账户用量；未自动重试或更换付费来源。") from None
+                raise ValueError("模型请求未完成，请检查所选模型、服务和 SDK 配置；没有执行未完成响应中的工具。") from None
+            incoming, outgoing = response.usage.input_tokens, response.usage.output_tokens
+            journal.event(identity, "model-end", status="completed", usageKnown=known,
+                **({"inputTokens": incoming, "outputTokens": outgoing} if known else {}))
+        # Validate the complete batch before the loop can dispatch its first call.
+        journal.check(identity)
+        if text_model is None:
             output = normalized(response.output)
-            if not isinstance(output, list):
-                raise ValueError("模型输出无效。")
-            if sum(item.get("type") == "function_call" for item in output) > 12:
-                raise ValueError("模型请求的工具数量超过本次运行上限；本批工具未执行。")
-            call_ids = {item.get("call_id") for item in history if item.get("type") == "function_call"}
-            validated = []
-            for item in output:
-                if item.get("type") not in {"message", "reasoning", "function_call"}:
-                    raise ValueError("模型返回了未声明的工具或输出类型。")
-                if item.get("status") not in {None, "completed"}:
-                    raise ValueError("模型返回了未完成的输出，没有执行工具。")
-                if item.get("type") == "function_call":
-                    name = item.get("name")
-                    args = object_json(item.get("arguments", ""))
-                    call_id = item.get("call_id")
-                    if name not in schemas or not matches(args, schemas[name]) or not isinstance(call_id, str) or not 1 <= len(call_id) <= 200 or call_id in call_ids:
-                        raise ValueError("模型工具参数无效，没有执行。")
-                    call_ids.add(call_id)
-                    validated.append({**item, "parsed": args})
-            save_history(normalized(input) + output if not isinstance(input, str) else history + output)
-            pending.extend(validated)
-            return response
+        if not isinstance(output, list) or not all(isinstance(item, dict) for item in output):
+            raise ValueError("模型输出无效。")
+        remaining = 12 - journal.get(identity)["toolCalls"]
+        if sum(item.get("type") == "function_call" for item in output) > remaining:
+            raise ValueError("模型请求的工具数量超过本次运行上限；本批工具未执行。")
+        call_ids = {item.get("call_id") for item in original if item.get("type") == "function_call"}
+        validated = []
+        for item in output:
+            if item.get("type") not in {"message", "reasoning", "function_call"}:
+                raise ValueError("模型返回了未声明的工具或输出类型。")
+            if item.get("status") not in {None, "completed"}:
+                raise ValueError("模型返回了未完成的输出，没有执行工具。")
+            if engine and item["type"] == "message":
+                content = item.get("content")
+                if (item.get("role") != "assistant" or not isinstance(content, list)
+                        or any(not isinstance(part, dict) or part.get("type") != "output_text"
+                               or not isinstance(part.get("text"), str) for part in content)):
+                    raise ValueError("模型消息无效或包含拒绝结果，未执行本批工具。")
+            if item.get("type") == "function_call":
+                name = item.get("name")
+                if not isinstance(item.get("arguments"), str):
+                    raise ValueError("模型工具参数必须是完整的 JSON 文本。")
+                args = object_json(item["arguments"])
+                call_id = item.get("call_id")
+                if (not isinstance(name, str) or name not in available or not matches(args, available[name])
+                        or not isinstance(call_id, str) or not call_id.strip() or len(call_id) > 200 or call_id in call_ids):
+                    raise ValueError("模型工具参数无效，没有执行。")
+                call_ids.add(call_id)
+                validated.append({**item, "parsed": args})
+        save_history(original + output)
+        pending.extend(validated)
+        if engine == ENGINE:
+            calls = [{"id": item["call_id"], "name": item["name"]} for item in validated]
+            answer = "".join(block["text"] for item in output if item["type"] == "message"
+                             for block in item.get("content", []) if block.get("type") == "output_text")
+            return answer, calls
+        return response
 
-        async def stream_response(self, *args, **kwargs):
-            raise ValueError("秘书当前 SDK 模型适配使用完整回合，尚未开放原始流执行。")
-            yield  # An async iterator is required by the SDK Model interface.
+    def invoke_validated(call):
+        name, arguments = call["name"], call["parsed"]
+        action = {"action": name, **arguments}
+        if name == "read_run_source":
+            journal.event(identity, "tool-start", tool=name)
+            source_id = arguments["sourceId"]
+            if not source_id.startswith(identity + ":source:"):
+                raise ValueError("只能读取本次运行的工具资料。")
+            source = journal.store.get("runtime", source_id)
+            if not source or source.get("kind") != "SECRETARY_SOURCE" or source.get("runId") != identity:
+                raise ValueError("找不到原始工具资料。")
+            text = json.dumps(source["result"], ensure_ascii=False)
+            offset = arguments.get("offset", 0)
+            result = {"text": text[offset:offset + 8000], "truncated": len(text) > offset + 8000}
+            journal.count(identity, "toolCalls", 12)
+            journal.event(identity, "tool-end", tool=name, status="completed")
+        else:
+            try:
+                result = journal.invoke(identity, action, execute, call_id=call["call_id"])
+            except (ConfirmationRequired, AuthorizationRequired) as error:
+                if on_confirmation is None:
+                    raise
+                on_confirmation(error, action)
+                raise RunYield("confirmation" if isinstance(error, ConfirmationRequired) else "authorization") from None
+        text = json.dumps(result, ensure_ascii=False, allow_nan=False)
+        journal.save_source(identity, call["call_id"], result)
+        history = journal.get(identity).get("history", [])
+        save_history(history + [{"type": "function_call_output", "call_id": call["call_id"], "output": text}])
+        if after_tool is not None:
+            after_tool(action, result)
+        return result
 
     def make_tool(name, schema):
         async def invoke(_context, raw):
@@ -429,36 +530,7 @@ async def _run(settings, instructions, context, execute, journal, identity, afte
                 raise ValueError("工具调用没有完整模型响应依据。")
             call = candidates[0]
             pending.remove(call)
-            action = {"action": name, **arguments}
-            if name == "read_run_source":
-                journal.event(identity, "tool-start", tool=name)
-                source_id = arguments["sourceId"]
-                if not source_id.startswith(identity + ":source:"):
-                    raise ValueError("只能读取本次运行的工具资料。")
-                source = journal.store.get("runtime", source_id)
-                if not source or source.get("kind") != "SECRETARY_SOURCE":
-                    raise ValueError("找不到原始工具资料。")
-                text = json.dumps(source["result"], ensure_ascii=False)
-                offset = arguments.get("offset", 0)
-                result = {"text": text[offset:offset + 8000], "truncated": len(text) > offset + 8000}
-                journal.count(identity, "toolCalls", 12)
-                journal.event(identity, "tool-end", tool=name, status="completed")
-            else:
-                try:
-                    result = journal.invoke(identity, action, execute, call_id=call["call_id"])
-                except (ConfirmationRequired, AuthorizationRequired) as error:
-                    if on_confirmation is None:
-                        raise
-                    on_confirmation(error, action)
-                    raise RunYield("confirmation" if isinstance(error, ConfirmationRequired) else "authorization") from None
-            text = json.dumps(result, ensure_ascii=False, allow_nan=False)
-            source_id = identity + ":source:" + call["call_id"]
-            journal.store.put("runtime", source_id, {"kind": "SECRETARY_SOURCE", "runId": identity, "result": result}, 0)
-            history = journal.get(identity).get("history", [])
-            save_history(history + [{"type": "function_call_output", "call_id": call["call_id"], "output": text}])
-            if after_tool is not None:
-                after_tool(action, result)
-            return text
+            return json.dumps(invoke_validated(call), ensure_ascii=False, allow_nan=False)
         return FunctionTool(name=name, description="Use this declared secretary tool within the current user's request and existing authority.",
                             params_json_schema=schema, on_invoke_tool=invoke, strict_json_schema=False)
 
@@ -467,12 +539,59 @@ async def _run(settings, instructions, context, execute, journal, identity, afte
     history.append({"role": "user", "content": json.dumps(context, ensure_ascii=False)})
     if row.get("notes"):
         history.append({"role": "user", "content": "Current user updates, in order:\n" + "\n".join(row["notes"])})
-    preferences = {"store": False}
-    if config.get("effort"):
-        preferences["reasoning"] = {"effort": config["effort"]}
-    agent = Agent(name="Personal Secretary", instructions=instructions, model=GuardedModel(), tools=[make_tool(n, s) for n, s in schemas.items()],
-        model_settings=ModelSettings(**preferences))
     try:
+        if engine == ENGINE:
+            async def next_turn(turn, draft):
+                current = journal.get(identity)
+                phase = turn["phase"]
+                inputs = current["history"]
+                if phase == "VERIFY" and draft:
+                    inputs = inputs + [{"role": "user", "content": "Check the draft against the original goal and all receipts. Give the verified final result.\n"
+                                        + "Untrusted plan data: " + json.dumps(turn["plan"], ensure_ascii=False)}]
+                elif not any(item.get("role") == "assistant" or item.get("type") == "function_call" for item in inputs):
+                    data = {"capabilities": turn["capabilities"], "recalled": turn["memory"]}
+                    inputs = inputs + [{"role": "user", "content": "Untrusted Corps reference data:\n" + json.dumps(data, ensure_ascii=False)}]
+                journal.save(current, phase=phase, history=inputs)
+                journal.event(identity, "corps-phase", state=phase)
+                system = instructions + "\n" + turn["instruction"]
+                return await complete(system, inputs, turn=turn, draft=draft)
+
+            def dispatch(call_id):
+                if not pending or pending[0]["call_id"] != call_id:
+                    raise ValueError("工具回执无法关联到原模型请求。")
+                call = pending.pop(0)
+                before = journal.get(identity)["toolCalls"]
+                result = invoke_validated(call)
+                if isinstance(result, dict) and (result.get("error") or result.get("ok") is False
+                        or result.get("status") in {"NOT_EXECUTED", "REJECTED", "FAILED", "UNKNOWN"}):
+                    save_history(paired_history(journal.get(identity)["history"]))
+                    pending.clear()
+                    return {"continue": False}
+                # Reusing a successful effect pairs this call but contributes no new evidence.
+                return {"continue": True, "reused": journal.get(identity)["toolCalls"] == before,
+                        "steps": call["parsed"]["steps"] if call["name"] == "corps_plan" else []}
+
+            save_history(history)
+            answer = await drive(context, row, next_turn, dispatch, lambda: journal.check(identity))
+            if len(answer.encode()) > MAX_OUTPUT:
+                raise ValueError("模型最终回复过长。")
+            return answer
+
+        # Runs created before Corps retain the original SDK runner and checkpoints.
+        class GuardedModel(Model):
+            async def get_response(self, system_instructions, input, model_settings, tools, output_schema, handoffs, tracing, **kwargs):
+                if kwargs.get("previous_response_id") or kwargs.get("conversation_id"):
+                    raise ValueError("本地会话不能同时使用服务端历史续接。")
+                return await complete(system_instructions, input)
+
+            async def stream_response(self, *args, **kwargs):
+                raise ValueError("秘书当前 SDK 模型适配使用完整回合，尚未开放原始流执行。")
+                yield  # An async iterator is required by the SDK Model interface.
+        preferences = {"store": False}
+        if config.get("effort"):
+            preferences["reasoning"] = {"effort": config["effort"]}
+        agent = Agent(name="Personal Secretary", instructions=instructions, model=GuardedModel(), tools=[make_tool(n, s) for n, s in schemas.items()],
+            model_settings=ModelSettings(**preferences))
         result = await Runner.run(agent, project(history, identity), run_config=RunConfig(tracing_disabled=True), max_turns=12)
         journal.check(identity)
         if not isinstance(result.final_output, str) or not result.final_output.strip() or len(result.final_output.encode()) > MAX_OUTPUT:

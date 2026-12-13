@@ -219,7 +219,7 @@ class Conversations:
             "exportedAt": int(time.time() * 1000),
             "scope": {
                 "conversationId": identity,
-                "modelHistory": "Locally saved SDK history only; complete provider HTTP transcripts are not stored or included.",
+                "modelHistory": "Includes the secretary's local model history. Full provider HTTP transcripts are not stored.",
                 "modelConnectionCredentialFieldsIncluded": False,
                 "modelReasoningIncluded": False,
             },

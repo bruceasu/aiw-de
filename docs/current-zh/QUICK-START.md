@@ -1,6 +1,6 @@
 # 快速开始：本机 Plane、Worker 与私人秘书
 
-需要 JDK 25、Maven 3.9+、Python 3.11+。所选 Python 环境须装好 [Worker 依赖](../../workers/process-python/requirements.txt)；使用私人秘书时还需 [秘书依赖](../../personal-secretary/requirements.txt)。先用文字任务体验即可，无须 Git 仓库、工作区或 Codex CLI。
+已有 ZIP 时请按[统一安装入口](DEPLOYMENT-AND-OPERATIONS.md#distribution)部署。以下是源码启动方式，需要 JDK 25、Maven 3.9+、Python 3.11+。为经理、模型目录和 OAuth 准备[控制平面依赖](../../src/main/python/requirements.txt)。可在启动目录的 `application.properties` 中设置 `aiwde.plane-runtime.python`，默认使用 Windows 的 `python` 或 Linux 的 `python3`。仅使用远程员工时，控制平面无需本机员工目录。本机员工和秘书各自安装[员工依赖](../../workers/process-python/requirements.txt)和[秘书依赖](../../personal-secretary/requirements.txt)。先用文字任务体验即可，无须 Git 仓库、工作区或 Codex CLI。
 
 ## 1. 启动本机 Plane
 

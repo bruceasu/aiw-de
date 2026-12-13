@@ -55,7 +55,7 @@ class KnowledgeClient:
                     headers["Content-Type"] = "application/json; charset=utf-8"
                 if key:
                     headers["Idempotency-Key"] = key
-                connection.request(method, "/api/v2/secretary" + parsed_path.path + ("?" + parsed_path.query if parsed_path.query else ""), body=payload, headers=headers)
+                connection.request(method, "/api/secretary" + parsed_path.path + ("?" + parsed_path.query if parsed_path.query else ""), body=payload, headers=headers)
                 remaining = deadline - time.monotonic()
                 if connection.sock and remaining > 0:
                     connection.sock.settimeout(remaining)
