@@ -1,6 +1,6 @@
 # 公共运行时输入契约
 
-本文件与 `index.d.mts` 定义调用入口；行为要求见 [Worker 公共执行契约](../../../docs/worker.md#runtime-contract)。调用者必须将正文与元数据分开，不能通过额外字段扩展常规日志。
+本文件与 `index.d.mts` 定义调用入口；行为要求见 [Worker 公共执行契约](../../../../../employ/docs/WORKER-GUIDE.md#runtime-contract)。调用者必须将正文与元数据分开，不能通过额外字段扩展常规日志。
 
 ## EvidenceRecorder
 

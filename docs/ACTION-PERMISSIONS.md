@@ -4,13 +4,13 @@
 
 整个 /ui 及其业务页面要求真实登录会话。只有登录页和指定公共资源可匿名。用户名、非空密码以及当前实际会话决定账号；业务写入还要通过 CSRF、角色和数据归属校验。现有控制台角色为 VIEWER、OPERATOR、APPROVER、ADMIN。旧 AIW_WEB_CONSOLE_AUTH_ENABLED 开关已忽略。旧匿名数据保留原归属。
 
-外部员工使用协议层凭据，租约上报同时核对员工 ID、任务、Lease Token 和当前状态。管理接口和员工协议使用各自的凭据和权限。旧管理 API 在首次启用有限代理时持久加强人工写入校验，见本页「有限授权代理员工」。远程接入使用对应身份和受保护的网络入口。 [接口鉴权](current-zh/16-CONTROL-PLANE-API.md#鉴权与错误) · [远程 mTLS](current-zh/AGENT-MTLS-DEPLOYMENT.md)
+外部员工使用协议层凭据，租约上报同时核对员工 ID、任务、Lease Token 和当前状态。管理接口和员工协议使用各自的凭据和权限。旧管理 API 在首次启用有限代理时持久加强人工写入校验，见本页「有限授权代理员工」。远程接入使用对应身份和受保护的网络入口。 [接口鉴权](current-zh/CONTROL-PLANE-API.md#鉴权与错误) · [远程 mTLS](current-zh/AGENT-MTLS-DEPLOYMENT.md)
 
 ## 工作位置、执行权限与审批
 
-为文件任务选择目录，在相应的任务或项目入口分配工具和命令权限。模型连接和 Skill 声明用于认证与选择执行方法。目录限制、工具执行范围和计量条件由配置与正式任务记录决定。员工接触 Git、构建脚本或外部命令时，使用合适的隔离环境和所需的最小权限；凭据从受保护存储或进程配置提供。 [项目目录授权](current-zh/TASKS-AND-WORKFLOWS.md#goal-workshop) · [受控执行](../workers/docs/worker.md#execution-guard)
+为文件任务选择目录，在相应的任务或项目入口分配工具和命令权限。模型连接和 Skill 声明用于认证与选择执行方法。目录限制、工具执行范围和计量条件由配置与正式任务记录决定。员工接触 Git、构建脚本或外部命令时，使用合适的隔离环境和所需的最小权限；凭据从受保护存储或进程配置提供。 [项目目录授权](current-zh/TASKS-AND-WORKFLOWS.md#goal-workshop) · [受控执行](../../employ/docs/WORKER-GUIDE.md#execution-guard)
 
-Approval 按源任务、结果版本和 Gate 证据确定审批目标。Telegram 使用允许的用户与渠道传递决定，审批结果保存在 Plane。员工报告、工程验收和人工批准分别有各自的结果和记录。 [审批接口](current-zh/16-CONTROL-PLANE-API.md#approval-api)
+Approval 按源任务、结果版本和 Gate 证据确定审批目标。Telegram 使用允许的用户与渠道传递决定，审批结果保存在 Plane。员工报告、工程验收和人工批准分别有各自的结果和记录。 [审批接口](current-zh/CONTROL-PLANE-API.md#approval-api)
 
 <a id="secretary-permissions"></a>
 

@@ -1,1 +1,0 @@
-"""Independent personal secretary application."""

@@ -25,7 +25,7 @@ go test . -run '^TestTomlProfiles$'
 3. 将工程产物协议、主要技能和任务指令交给所选运行时。技能来源版本见 [版本记录](skills/VERSION)，来源和调整范围见 [来源说明](SOURCE-PROVENANCE.md)。
 4. 按 `resultKind` 提交结果。`REPORT` 返回文本报告，`VERDICT` 要求最终回复末行提供 `AIW_VERDICT: PASS` 或 `AIW_VERDICT: REPAIR_REQUIRED`，`WORKSPACE` 返回本地结果修订及变更文件。
 
-可执行配置接受 `EXTERNAL_WORK`，任务的 `skillRef` 须匹配配置名称或主要技能。发布就绪和开发编排配置保存在 [`profiles/advisory/`](profiles/advisory/)，仅用于咨询。Codex 的只读任务使用 `read-only`，可写任务默认使用 `workspace-write`。全局设置 `read-only` 时，Codex 员工只注册只读任务对应的场景能力。员工不能向远端推送 Git 提交，仓库结果通过共享的本地 Git 仓库交接。详细约束参见[员工公共执行契约](../../docs/worker.md#runtime-contract)。
+可执行配置接受 `EXTERNAL_WORK`，任务的 `skillRef` 须匹配配置名称或主要技能。发布就绪和开发编排配置保存在 [`profiles/advisory/`](profiles/advisory/)，仅用于咨询。Codex 的只读任务使用 `read-only`，可写任务默认使用 `workspace-write`。全局设置 `read-only` 时，Codex 员工只注册只读任务对应的场景能力。员工不能向远端推送 Git 提交，仓库结果通过共享的本地 Git 仓库交接。详细约束参见[员工公共执行契约](../../../../employ/docs/WORKER-GUIDE.md#runtime-contract)。
 
 ## 三、使用
 
@@ -75,7 +75,7 @@ $env:AIW_REPOSITORY_ROOT = 'D:/work/core'
 | `AIW_CODEX_PATH` | Codex 可执行文件路径，默认 `codex`。 |
 | `AIW_PROCESS_SKILLS_ROOT` | 覆盖技能目录，默认使用与场景配置目录同级的 `skills/`。 |
 
-完整配置见[员工环境变量](../../docs/worker.md#environment)。Codex 认证默认继承当前的登录环境。显式设置 `AIW_CODEX_AUTH_MODE` 为 `api-key` 或 `chatgpt` 时，应事先完成对应的原生登录，并将 `AIW_CODEX_AUTH_HOME` 指向仓库、工作树和任务目录以外的绝对路径。更换认证目录或运行方式后需要重启员工。
+完整配置见[员工环境变量](../../../../employ/docs/WORKER-GUIDE.md#environment)。Codex 认证默认继承当前的登录环境。显式设置 `AIW_CODEX_AUTH_MODE` 为 `api-key` 或 `chatgpt` 时，应事先完成对应的原生登录，并将 `AIW_CODEX_AUTH_HOME` 指向仓库、工作树和任务目录以外的绝对路径。更换认证目录或运行方式后需要重启员工。
 
 ## 四、维护
 
@@ -87,4 +87,4 @@ $env:AIW_REPOSITORY_ROOT = 'D:/work/core'
 | 模型已返回但交付失败 | 检查任务租约、任务配置要求的结果类型。审查任务还要核对末行判定标记和输入修订。 |
 | 停止后仍看到残留工作树 | 先确认执行已结束且结果修订仍可读取，再用 `git worktree list` 核对残留工作树。 |
 
-升级命令行工具或控制平面后，先在开发环境用不同场景的任务核对注册、领取、执行和交付。涉及仓库成果时，再核对结果修订、变更文件与工作树清理。更改场景或权限时，对照 [场景配置测试](main_test.go) 和[员工公共执行契约](../../docs/worker.md#runtime-contract)检查影响。
+升级命令行工具或控制平面后，先在开发环境用不同场景的任务核对注册、领取、执行和交付。涉及仓库成果时，再核对结果修订、变更文件与工作树清理。更改场景或权限时，对照 [场景配置测试](main_test.go) 和[员工公共执行契约](../../../../employ/docs/WORKER-GUIDE.md#runtime-contract)检查影响。

@@ -16,7 +16,7 @@
 | 交付后还有什么没完 | 内部检查、发给客户的版本、客户验收或异议、待跟进款项、售后问题 | 员工准备回复或修正，秘书跟进原事项，不替客户确认收货 |
 | 哪项业务值得再做 | 每单交付时间、本人投入、已知直接成本、实际收款、返工和复购线索 | 经理提出下一轮安排，创办人决定继续、调整或停止 |
 
-上表是经营目标。[经营首页](15-WEB-CONSOLE.md#business-home)已能查看期限、待办和交付后跟进，也可用[经理分工](15-WEB-CONSOLE.md#business-assignments)比较调整次序的影响。每单投入产出仍待补充。控制台保留任务、运行、权限与故障排查入口。没有业务记录时，首页提示如何开始，不填演示数字。
+上表是经营目标。[经营首页](WEB-CONSOLE.md#business-home)已能查看期限、待办和交付后跟进，也可用[经理分工](WEB-CONSOLE.md#business-assignments)比较调整次序的影响。每单投入产出仍待补充。控制台保留任务、运行、权限与故障排查入口。没有业务记录时，首页提示如何开始，不填演示数字。
 
 ## 先走完一单生意
 
@@ -66,10 +66,10 @@
 | 书中原则 | AIW-DE 已有基础 | 还要让人实际用到什么 |
 | --- | --- | --- |
 | 1 人承担最终责任 | [授权与审批](../ACTION-PERMISSIONS.md)、工程 Gate、手动停止和用量记录 | 从一件工作看清负责人、允许动作、额度、有效期与待确认事项。界面明确区分只记录与强制限制 |
-| 2 人人有自己的代理人 | [独立秘书](../../personal-secretary/README.md)、私库、本地任务、选定资料后委派 | 秘书能代表本人从交代、委派、追踪到收货，跨设备恢复同一件事。控制台仍可独立完成全程 |
+| 2 人人有自己的代理人 | [独立秘书](../../../personal-secretary/README.md)、私库、本地任务、选定资料后委派 | 秘书能代表本人从交代、委派、追踪到收货，跨设备恢复同一件事。控制台仍可独立完成全程 |
 | 3 团队需要管理 | [许愿池、任务与工作流](TASKS-AND-WORKFLOWS.md)、经理选型和故障诊断 | 经理对一个目标统筹资源、分工、依赖、检查和交付。负责人看一份进度和例外清单 |
 | 4 按岗位选择执行方式 | [员工能力与组合角色](WORKER-CAPABILITIES.md)、多种 Worker、运行配置和模型连接 | 先判断能否用规则完成，再按需求、成本、可靠性和数据边界选工具、员工与运行位置，解释选择和备选条件 |
-| 5 工作依据权威业务记录 | Plane 记录任务事实和[人工登记的约定版本](16-CONTROL-PLANE-API.md#goal-business-api)，已有交接 manifest、[知识载体需求](../aiw-knowledge-carrier-requirements.md)及[秘书交接设计](../personal-secretary-knowledge-handoff.md) | 区分业务原件、检索资料与模型判断。每项关键结论能追溯到获准来源和版本，写回要有回执 |
+| 5 工作依据权威业务记录 | Plane 记录任务事实和[人工登记的约定版本](CONTROL-PLANE-API.md#goal-business-api)，已有交接 manifest、[知识载体需求](../aiw-knowledge-carrier-requirements.md)及[秘书交接设计](../../../personal-secretary/docs/personal-secretary-knowledge-handoff.md) | 区分业务原件、检索资料与模型判断。每项关键结论能追溯到获准来源和版本，写回要有回执 |
 | 6 在规则内扩充团队 | Agent 工厂、员工档案、角色模板、Skill 版本、进程准备与容量管理 | 经理能说明缺口属于缺资料、缺权限、缺容量还是缺岗位。对缺岗位提出职责和试岗方案，经过授权后再加入团队，也能撤销 |
 | 7 工作能自动到达并可靠延续 | 已有安排、工作流依赖、Pull、租约、尝试历史、故障恢复和并发预算 | 手动、定时和业务事件进入同一流程。重复事件只处理一次，断线后查回执再继续，多项目并行时能看见等待原因 |
 
@@ -126,11 +126,11 @@
 - **已完成 2.2 的本地实现与离线验证**　按 `context-layer-crash-course.html` 的做法，搜索后回到原资料核对。[每次工作流可选一份资料](TASKS-AND-WORKFLOWS.md#workflow-knowledge)，启动前重新核对权限、版本和内容。2026-12-13 修正测试请求后，[知识库接口](../../src/test/java/me/asu/aidev/workflow/application/WorkflowKnowledgeTest.java) 6 项和[单次执行隔离](../../src/test/java/me/asu/aidev/workflow/application/WorkflowBusinessRoutingTest.java) 1 项通过。中英文桌面和窄屏模拟验证预览、撤权、变更、断线和引用历史。未连接真实资料、模型或生产库。[只读连接](DEPLOYMENT-AND-OPERATIONS.md#workflow-knowledge)默认关闭，现场连通性和集合权限待核对。
 - **已完成 2.3 的本地实现与离线验证**　参考 `trusting-the-checker-crash-course.html` 和 `eval-driven-development-crash-course.html`，在[每周项目简报](TASKS-AND-WORKFLOWS.md#weekly-brief)用两份虚构记录试算。缺少原文或试图授权工具时不派工。员工报告通过后，系统再核对本期版本及三项引文。依据不符时留稿等退修，通过后由本人验收。本例不安排长期自动执行。
 - **2.3 的证据**　2026-12-13，修正了省略可选开关时的工作流保存请求。[工作流与试算](../../src/test/java/me/asu/aidev/workflow/application/WorkflowBusinessRoutingTest.java) 14 项、[知识库](../../src/test/java/me/asu/aidev/workflow/application/WorkflowKnowledgeTest.java) 6 项和[定时安排](../../src/test/java/me/asu/aidev/workflow/application/WorkflowSchedulesTest.java) 5 项分批通过。中英文桌面及窄屏用模拟数据验证了两组样例、退修、验收及下次启动不带入旧资料。引文核对不能判断结论是否成立。未连接真实模型、客户或生产库。
-- **已完成 3.1 的本地实现与离线验证**　参考 `designing-agent-experiences-crash-course.html` 和 `human-agent-teams-crash-course.html`，[经营首页与秘书摘要](15-WEB-CONSOLE.md#business-home)优先列出到期承诺、待本人决定的事项及验收、收款和售后跟进。按原记录和执行状态整理，点击提示可回查。独立秘书私库保持隔离。
+- **已完成 3.1 的本地实现与离线验证**　参考 `designing-agent-experiences-crash-course.html` 和 `human-agent-teams-crash-course.html`，[经营首页与秘书摘要](WEB-CONSOLE.md#business-home)优先列出到期承诺、待本人决定的事项及验收、收款和售后跟进。按原记录和执行状态整理，点击提示可回查。独立秘书私库保持隔离。
 - **3.1 的证据**　2026-12-13，[业务测试](../../src/test/java/me/asu/aidev/goal/application/GoalBusinessTest.java) 36 项及[工作流进度测试](../../src/test/java/me/asu/aidev/workflow/application/WorkflowProgressTest.java) 5 项通过。覆盖按账号隔离、时区、分页、客户改约、等待答复、中断和已更正收款。中英文桌面及窄屏用两家模拟客户核对了筛选、原记录跳转和读取失败后的恢复。未接真实客户、模型或生产库。
-- **已完成 3.2 的本地实现与离线验证**　参考 `human-agent-teams-crash-course.html`、`dynamic-workforce-crash-course.html` 和 `token-economics-crash-course.html`。[经理分工](15-WEB-CONSOLE.md#business-assignments)根据已确认交期、前置任务、现有员工、在线能力和可用预算试排下一轮。两单争用同一员工时，可比较调序影响和回查原约定。真实派工、审批、租约、预算和客户承诺保持不变。
+- **已完成 3.2 的本地实现与离线验证**　参考 `human-agent-teams-crash-course.html`、`dynamic-workforce-crash-course.html` 和 `token-economics-crash-course.html`。[经理分工](WEB-CONSOLE.md#business-assignments)根据已确认交期、前置任务、现有员工、在线能力和可用预算试排下一轮。两单争用同一员工时，可比较调序影响和回查原约定。真实派工、审批、租约、预算和客户承诺保持不变。
 - **3.2 的证据**　2026-12-13，[业务测试](../../src/test/java/me/asu/aidev/goal/application/GoalBusinessTest.java) 44 项及[工作流进度测试](../../src/test/java/me/asu/aidev/workflow/application/WorkflowProgressTest.java) 5 项通过。覆盖跨页调序、同一员工竞争、能力配对、跨时区、多层依赖、成本缺口和只读边界。中英文桌面和窄屏用模拟数据验证调序、恢复和失效重算。未验证真实客户、在线调度、生产数据库或 PostgreSQL 并发。
-- **已完成 3.3 的本地实现与离线验证**　参考离线书 `thesis.html` 第 7 项及 `harness-engineering-crash-course.html` 的恢复原则。[定时与中断](TASKS-AND-WORKFLOWS.md#workflow-recovery)复用原安排和执行。[外部工作流](16-CONTROL-PLANE-API.md#external-workflow)可带 `Idempotency-Key` 去重，断线后原样重送能取回原单，并按尝试查已完成报告。带编号的任务开始后失联或确认停止，结果未明时不自动重派。无编号仍按每次新建处理。升级先读 [V6 说明](DEPLOYMENT-AND-OPERATIONS.md#database-upgrade)。
+- **已完成 3.3 的本地实现与离线验证**　参考离线书 `thesis.html` 第 7 项及 `harness-engineering-crash-course.html` 的恢复原则。[定时与中断](TASKS-AND-WORKFLOWS.md#workflow-recovery)复用原安排和执行。[外部工作流](CONTROL-PLANE-API.md#external-workflow)可带 `Idempotency-Key` 去重，断线后原样重送能取回原单，并按尝试查已完成报告。带编号的任务开始后失联或确认停止，结果未明时不自动重派。无编号仍按每次新建处理。升级先读 [V6 说明](DEPLOYMENT-AND-OPERATIONS.md#database-upgrade)。
 - **3.3 的证据**　2026-12-13，定时、执行重放和中断共 15 项定向测试，另有 [8 项外部工作流整合测试](../../src/test/java/me/asu/aidev/workflow/protocol/http/ExternalWorkflowIntakeIT.java)通过。临时 SQLite 覆盖新库及 V5 升级、并发重送、部分失败回滚、重建控制器和数据库连接、迟到回执及权限校验。未验证整机断电、真实外部交付或 PostgreSQL 并发。外部系统仍须按原任务编号去重并提供回执。
 - **已完成 4.1 的本地实现与离线验证**　在[交付与收款](TASKS-AND-WORKFLOWS.md#goal-delivery)打开「投入与回报」，可登记本人用时和直接费用，查看分币种汇总、模型费用估算、缺价调用、退修、已收与待收。参考 `token-economics-crash-course.html` 中按实际工作成果评估用量的做法，汇总包含与该单关联的失败尝试。模型估算基于已记录用量，费用以账单为准。
 - **4.1 的证据**　[业务测试](../../src/test/java/me/asu/aidev/goal/application/GoalBusinessTest.java) 45 项通过。离线样例覆盖两次收款、一次客户退修、两种币种、作废本人用时、一笔缺价调用、最新估价及账号隔离。界面进行了脚本语法检查，仍待浏览器和真实试单验证。
@@ -138,7 +138,7 @@
 - **4.2 的证据**　[业务测试](../../src/test/java/me/asu/aidev/goal/application/GoalBusinessTest.java) 46 项通过。模拟两版交付，验证授权用途和版本隔离、案例隐私检查、提醒关闭、验收失效、撤回及重新授权。界面脚本已通过语法检查，浏览器操作和真实客户试用待验证。
 - **已完成 4.3 的本地实现与离线验证**　参考 `trusting-the-checker-crash-course.html` 中检查证据和保留复核的做法。[质量与返工](TASKS-AND-WORKFLOWS.md#goal-quality)按交付版本展示退修原因、员工尝试和客户回复，并可把修订版的核验关联到原退修。完全相同的回复只记一条，迟到回复归回对应版本。
 - **4.3 的证据**　[业务测试](../../src/test/java/me/asu/aidev/goal/application/GoalBusinessTest.java) 47 项通过。离线样例经过内部退修、客户退修、两次员工尝试和新版验收，并验证旧版迟到回复、重复提交和跨约定误关联。界面通过脚本语法检查，实际浏览器操作和真实交付仍待验证。
-- **已完成 5.1 的本地实现与离线验证**　参考 `dynamic-workforce-crash-course.html` 中按工作需求和授权配置员工的做法。[经理分工](15-WEB-CONSOLE.md#business-assignments)按原任务、技能、容量、预算、执行政策或有效审批标明阻塞和处理人。等待补充资料另列，缺证据时留待核对。此视图只读。
+- **已完成 5.1 的本地实现与离线验证**　参考 `dynamic-workforce-crash-course.html` 中按工作需求和授权配置员工的做法。[经理分工](WEB-CONSOLE.md#business-assignments)按原任务、技能、容量、预算、执行政策或有效审批标明阻塞和处理人。等待补充资料另列，缺证据时留待核对。此视图只读。
 - **5.1 的证据**　[业务测试](../../src/test/java/me/asu/aidev/goal/application/GoalBusinessTest.java) 48 项通过。离线样例同时覆盖技能缺口、预算不足、待批工具操作和待选员工，也核对过期审批、所属账号、普通问题及已暂停政策。浏览器交互和真实审批仍待验证。
 - **已完成 5.2 的本地实现与离线验证**　参考 `dynamic-workforce-crash-course.html` 中以工作样例核对增员理由的做法。至少两单当前任务有相同能力缺口时，经理分工提供[岗位与试岗](TASKS-AND-WORKFLOWS.md#goal-hiring-trial)入口。创办人核对任务依据、样例、验收条件及费用上限，并决定批准、拒绝或退出。试岗先记录候选方的样例结果，由本人判断；通过后可打开员工工厂草稿。
 - **5.2 的证据**　[业务测试](../../src/test/java/me/asu/aidev/goal/application/GoalBusinessTest.java) 49 项通过。离线样例覆盖单一缺口、两单相同缺口、依据失效、拒绝、超额、通过、退出及账号隔离。验证过程未创建员工或派发样例任务。界面脚本通过语法检查，浏览器交互与实际候选试岗待验证。
@@ -150,7 +150,7 @@
 - **真实本机后端的重启及还原演练**　使用实际 Spring 服务、临时 SQLite 和 Chrome，在同一控制台账号建立两份模拟订单。浏览器登记应收 100 HKD 和已收 40，模拟员工按协议提交一份完成报告，另有一项排队任务。结束服务进程后备份数据库，分别重开原库及独立恢复库。两次均显示第一单待收 60，第二单没有该笔收款；重送两个事件均返回原运行。完成任务保留原尝试和报告，排队任务仍待领取，未新增尝试。验证范围为本机 SQLite 和模拟交付，交接文件使用原临时存储，生产环境及外部交付存储恢复待核验。
 - **本机交付存储已补做恢复演练**　模拟员工经真实接口登记 Markdown 文件和交接清单。停服后独立备份 SQLite 与文件目录，移开原文件目录并确认原路径无文件，再从两个备份恢复。原任务、尝试、报告及排队状态保留，控制台下载、工作区归档及交接清单的 SHA-256 均与备份前一致。第一单仍待收 60 HKD，第二单未显示第一单的收款。远程挂载和生产权限待验证，恢复要点已更新至[上线核验](DEPLOYMENT-AND-OPERATIONS.md#business-release-readiness)。
 - **独立控制平面的本机隔离演练通过**　同时启动两个只监听回环的 HTTPS 实例。使用不同测试证书、管理员、SQLite、交付目录、外部工作流令牌和员工凭证。双方能登入自己的控制台、读取自己的订单和下载自己的文件。另一方的账号、会话、订单读写、文件下载、工作流令牌和员工凭证均未获准跨实例使用。校验了两份下载的 SHA-256。此演练验证独立实例配置；远程挂载、生产证书信任、操作系统账号和单实例多租户仍需按实际环境验证。
-- **质量专项已完成离线验证**　[员工复盘](15-WEB-CONSOLE.md#member-reviews)和[经理改进](MANAGER-IMPROVEMENTS.md)支持阶段 2、4 的质量检查。2026-12-13 共 32 个 Java、6 个 Python 定向测试通过，浏览器以模拟数据验证中英文巡察与委托流程。未连接真实模型、生产数据库或客户系统，未在实际环境部署。
+- **质量专项已完成离线验证**　[员工复盘](WEB-CONSOLE.md#member-reviews)和[经理改进](MANAGER-IMPROVEMENTS.md)支持阶段 2、4 的质量检查。2026-12-13 共 32 个 Java、6 个 Python 定向测试通过，浏览器以模拟数据验证中英文巡察与委托流程。未连接真实模型、生产数据库或客户系统，未在实际环境部署。
 - **续作办法**　每次先读本节及对应实现，核对工作区和已有测试。完成一项后在此更新证据、未验证范围和下一步。不要把建议的场景当成已决定的商业方向，也不要将计划当作已交付功能。
 
 ### 1.3 的试单验收顺序
@@ -168,4 +168,4 @@
 
 - **开公司和找客户**　离线书 `ai-native-companies/how-to-found-an-ai-native-startup.html`、`how-to-sell-agentic-ai-era.html`、`sales-catalog.html`、`marketing-catalog.html`、`finance-catalog.html`。对应上面的业务试验、服务范围、客户证明和经营记录。
 - **建立团队**　`thesis.html`、`worker-catalog.html`、`human-agent-teams-crash-course.html`、`dynamic-workforce-crash-course.html`。对应[角色和能力](WORKER-CAPABILITIES.md)及[授权边界](../ACTION-PERMISSIONS.md)。
-- **持续交付**　`from-one-off-to-worker.html`、`context-layer-crash-course.html`、`loop-engineering-crash-course.html`、`harness-engineering-crash-course.html`、`trusting-the-checker-crash-course.html`、`token-economics-crash-course.html`。对应[工作流](TASKS-AND-WORKFLOWS.md)、[平台实现](PLATFORM-IMPLEMENTATION.md)、[控制台](15-WEB-CONSOLE.md)和[部署恢复](DEPLOYMENT-AND-OPERATIONS.md)。
+- **持续交付**　`from-one-off-to-worker.html`、`context-layer-crash-course.html`、`loop-engineering-crash-course.html`、`harness-engineering-crash-course.html`、`trusting-the-checker-crash-course.html`、`token-economics-crash-course.html`。对应[工作流](TASKS-AND-WORKFLOWS.md)、[平台实现](PLATFORM-IMPLEMENTATION.md)、[控制台](WEB-CONSOLE.md)和[部署恢复](DEPLOYMENT-AND-OPERATIONS.md)。

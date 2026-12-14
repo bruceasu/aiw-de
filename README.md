@@ -61,13 +61,13 @@ bash scripts/startup.sh
 在 Agent 工厂中配置模型连接和执行方式。工厂按任务需要启动本机 Worker；外部 Worker 在自身设备上管理模型连接，使用专属 Worker 凭据接入：
 
 - [TypeScript 流程 Worker](workers/demo-workers/demo-worker-typescript/README.md)：角色、Runtime、单进程与多角色启动说明。
-- [Python 流程 Worker](workers/process-python/README.md)。
+- [Python 流程 Worker](../employ/README.md)。
 - [Go 流程 Worker](workers/demo-workers/demo-worker-go/README.md)。
 - [Worker 总览](workers/README.md)：其他语言示例与协议入口。
 
-Agent 工厂优先复用在线员工，按需启动本机员工。默认模型、运行环境和外部员工接入方式见 [Agent Factory 与外部 Worker](workers/docs/worker.md#agent-factory)。
+Agent 工厂优先复用在线员工，按需启动本机员工。默认模型、运行环境和外部员工接入方式见 [Agent Factory 与外部 Worker](../employ/docs/WORKER-GUIDE.md#agent-factory)。
 
-Python 依赖与 Runtime 须事先准备好。私人秘书可通过 `personal-secretary/scripts/start.ps1` 或 `start.sh` 独立启动；连接本机 Plane 自动登记，远程连接须配对与确认。
+Python 依赖与 Runtime 须事先准备好。私人秘书可通过 `../personal-secretary/scripts/start.ps1` 或 `../personal-secretary/scripts/start.sh` 独立启动；连接本机 Plane 自动登记，远程连接须配对与确认。
 
 ### 3. 提出需求并监督执行
 
@@ -77,7 +77,7 @@ Python 依赖与 Runtime 须事先准备好。私人秘书可通过 `personal-se
 
 有客户委托时，在愿望里点「记录业务事项」，单独保存客户代号、交期、约定版本和下一步。从许愿池的「业务跟进」查看各单的日期，再打开原愿望核对进展。详见[第一单的操作示例](docs/current-zh/TASKS-AND-WORKFLOWS.md#goal-business)。
 
-在 Web Console 可查看任务、员工、时间线和结果，按需暂停、恢复、取消运行或处理人工审批。详见 [Web Console 指南](docs/current-zh/15-WEB-CONSOLE.md)。
+在 Web Console 可查看任务、员工、时间线和结果，按需暂停、恢复、取消运行或处理人工审批。详见 [Web Console 指南](docs/current-zh/WEB-CONSOLE.md)。
 
 ## 技术基础与运行边界
 
@@ -110,22 +110,16 @@ AIW_WEB_CONSOLE_PASSWORD=<strong secret>
 | 浏览文档 | [文档导航](docs/index.md) · [English Quick Start](docs/current/QUICK-START.md) |
 | 用 AIW-DE 经营一人公司 | [产品路线图、首 90 天与当前进度](docs/current-zh/ROADMAP.md) · [经理复盘计划](docs/current-zh/MANAGER-IMPROVEMENTS.md) |
 | 理解系统结构 | [系统概览](docs/SYSTEM-OVERVIEW.md) |
-| 接入 Worker | [Worker 协议与参考实现](docs/current-zh/16-CONTROL-PLANE-API.md#worker-protocol-v1) |
-| 使用 API | [Control Plane API](docs/current-zh/16-CONTROL-PLANE-API.md) |
-| 完整部署 | [Windows 单机](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#windows-deployment) · [整套 ZIP 和桌面秘书打包](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#distribution) · [Linux 主机](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#linux-deployment) |
-| 常驻与跨机运行 | [开机启动](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#startup) · [远程员工和秘书](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#remote-deployment) · [知识库](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#knowledge-service) · [升级回退](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#upgrade) |
+| 接入 Worker | [接入说明与 Demo](workers/README.md) · [Worker Protocol v1](docs/current-zh/CONTROL-PLANE-API.md#worker-protocol-v1) |
+| 使用 API | [Control Plane API](docs/current-zh/CONTROL-PLANE-API.md) |
+| 完整部署 | [Windows 单机](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#windows-deployment) · [整套 ZIP 打包](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#distribution) · [Linux 主机](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#linux-deployment) |
+| 常驻与跨机运行 | [开机启动](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#startup) · [远程员工和秘书](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#remote-deployment) · [工作流知识库](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#workflow-knowledge) · [升级回退](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#upgrade) |
 | 部署与运维 | [运维手册](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md) · [配置参考](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#configuration) |
 | 使用容器环境 | [Java 25、Node.js 24 与 Codex 容器](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#docker) |
 | 设计委派方案 | [Flexible Workflow 方案](docs/current-zh/TASKS-AND-WORKFLOWS.md#flexible-plan) |
 | 排查启动与执行问题 | [故障排查与恢复](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#diagnostics) |
 
 
-## 私人秘书
+## 秘书集成
 
-秘书在用户自己的设备上运行，使用独立的 SQLite 私库。按[私人秘书使用指南](personal-secretary/README.md)启动服务并配置模型后，即可在浏览器里开始私人对话。
-
-聊天支持纯文字、纯图片或图文一起发送。每条消息最多 4 张 PNG、JPEG、GIF 或 WebP，原图合计最多 512 KiB。秘书直接委派任务时，只转交发送时勾选了「允许把这张图片交给员工」的图片。等回复时可以切换会话或添加下一条消息的图片，草稿按会话保留。
-
-如果秘书提示正忙，等一项工作结束后可再次发送。愿望已提交但结果尚未确认时，打开愿望回执，点「核对原请求」。秘书会向原平台查询该请求并核对愿望编号。
-
-平台身份、授权和回执可在控制台的 `/ui/authority` 查看。保存文件范围后，以保存按钮旁的结果为准。旧版秘书数据迁移与切换仍处于停用状态，详见[离线迁移说明](scripts/secretary_migration/README.md)。
+秘书作为独立项目运行，拥有自己的运行环境、模型配置和 SQLite 私库。安装、启动、桌面外观、远程配对和知识库配置见[秘书项目指南](../personal-secretary/README.md)。控制平面通过 Agent 接口接收秘书明确确认的委派；相关平台契约见[Control Plane API](docs/current-zh/CONTROL-PLANE-API.md)。

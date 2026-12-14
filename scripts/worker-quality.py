@@ -30,7 +30,7 @@ def main():
     parser.add_argument("--maven-repository", type=Path)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    worker = root / "workers" / "process-python"
+    worker = root.parent / "employ"
     python = [sys.executable, "-m", "unittest"]
     maven = [shutil.which("mvn") or "mvn", "-q", "-o", "-DforkCount=0"]
     if args.maven_settings:

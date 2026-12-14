@@ -1,6 +1,6 @@
 # 控制平面与固定插件公开契约
 
-这是 FD-005 独立测试准备所需的公共传输说明，整理已有 Worker Protocol v1 与查询接口。它不改变运行代码、FD 验收或测试授权。参考 [协议文档](../../../../docs/current-zh/16-CONTROL-PLANE-API.md#worker-protocol-v1) 与 [运维约束](../../../docs/worker.md#operations)。
+这是 FD-005 独立测试准备所需的公共传输说明，整理已有 Worker Protocol v1 与查询接口。它不改变运行代码、FD 验收或测试授权。参考 [协议文档](../../../../docs/current-zh/CONTROL-PLANE-API.md#worker-protocol-v1) 与 [运维约束](../../../../../employ/docs/WORKER-GUIDE.md#operations)。
 
 ## ControlPlaneClient
 

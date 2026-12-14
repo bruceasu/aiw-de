@@ -2,7 +2,7 @@
 
 [一人公司路线图](ROADMAP.md)中阶段 2 和 4 的质量专项。先完成已开始的工程改动，再继续整体路线图的下一项。
 
-目标是让经理从重复出现的问题提出一项可以检验、可以拒绝、可以恢复的工作方法改动。依据为《The AI Agent Factory》中的 Harness Engineering 第 10 节、Trusting the Checker 第 4、7、8 节和本项目的 [员工复盘](15-WEB-CONSOLE.md#member-reviews)。
+目标是让经理从重复出现的问题提出一项可以检验、可以拒绝、可以恢复的工作方法改动。依据为《The AI Agent Factory》中的 Harness Engineering 第 10 节、Trusting the Checker 第 4、7、8 节和本项目的 [员工复盘](WEB-CONSOLE.md#member-reviews)。
 
 ## 实施计划
 
@@ -21,7 +21,7 @@
 
 ## 实现与验证记录
 
-2026-12-13 已在本地实现上表四项。入口为[员工或 Agent 工厂中的经理巡察](15-WEB-CONSOLE.md#manager-improvements)，接口见[控制平面 API](16-CONTROL-PLANE-API.md)。
+2026-12-13 已在本地实现上表四项。入口为[员工或 Agent 工厂中的经理巡察](WEB-CONSOLE.md#manager-improvements)，接口见[控制平面 API](CONTROL-PLANE-API.md)。
 
 - `ManagerPatrol` 取每名未解散员工最近 100 条已复核报告或执行故障。按工作流定义和节点分组。无定义的单项任务按相同指令摘要分组，空指令仅在同一次执行内归组。相同问题至少涉及两个任务才提示，保留最多四个来源。关闭后须有新的独立记录才会再次提示。
 - `ImprovementCases` 只为来源任务共同使用、仍在员工配置中的员工版本 Skill 生成规则草稿。最多六个案例，包括尽量挑选的相同工作步骤及 Skill 的对照案例。单例最多截取要求前 320 和报告前 620 个 Java 字符，界面标明有无截短。

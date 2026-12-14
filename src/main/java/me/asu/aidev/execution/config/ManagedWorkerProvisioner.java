@@ -26,7 +26,7 @@ public class ManagedWorkerProvisioner {
     @org.springframework.beans.factory.annotation.Value("${server.ssl.enabled:false}") private boolean tls;
     @org.springframework.beans.factory.annotation.Value("${aiwde.agent-factory.control-plane-url:}") private String controlPlaneUrl;
     @org.springframework.beans.factory.annotation.Value("${server.servlet.context-path:}") private String contextPath;
-    @org.springframework.beans.factory.annotation.Value("${aiwde.agent-factory.worker-root:workers/process-python}") private String workerRoot;
+    @org.springframework.beans.factory.annotation.Value("${aiwde.agent-factory.worker-root:../employ}") private String workerRoot;
     @org.springframework.beans.factory.annotation.Value("${aiwde.agent-factory.max-workers:4}") private int maximum;
     @org.springframework.beans.factory.annotation.Value("${aiwde.agent-factory.max-workers-per-configuration:4}") private int maximumPerConfiguration;
     public ManagedWorkerProvisioner(AgentFactorySettings settings,WorkspaceRegistry workspaces) {this.settings=settings;this.workspaces=workspaces;}

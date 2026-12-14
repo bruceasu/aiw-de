@@ -18,8 +18,8 @@ public class FactoryWorkerRegistry {
     private static final int MAX_ATTEMPT_LOG_BYTES=4*1024*1024;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
-    @org.springframework.beans.factory.annotation.Value("${aiwde.agent-factory.worker-root:workers/process-python}")
-    private String workerRoot="workers/process-python";
+    @org.springframework.beans.factory.annotation.Value("${aiwde.agent-factory.worker-root:../employ}")
+    private String workerRoot="../employ";
     public FactoryWorkerRegistry(JdbcTemplate jdbc,PlatformTransactionManager transactions) {
         this.jdbc=jdbc;this.transaction=new TransactionTemplate(transactions);
     }

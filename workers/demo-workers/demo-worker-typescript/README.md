@@ -36,7 +36,7 @@ npm run build
 
 例如架构任务匹配 `profiles/architect.toml`，其主要技能是 `solution-architect`。`profiles/advisory/` 中的配置仅供咨询。技能来源版本见[版本记录](skills/VERSION)。
 
-Codex 默认采用 `danger-full-access`，只读任务依靠任务指令约束。设置 `AIW_CODEX_SANDBOX=workspace-write` 后，只读任务使用 `read-only`，可写任务使用 `workspace-write`。显式设置 `read-only` 时，Codex 员工只注册只读任务对应的场景能力。应用服务器会校验返回的会话权限是否符合请求。共享约束见[员工公共执行契约](../../docs/worker.md#runtime-contract)。
+Codex 默认采用 `danger-full-access`，只读任务依靠任务指令约束。设置 `AIW_CODEX_SANDBOX=workspace-write` 后，只读任务使用 `read-only`，可写任务使用 `workspace-write`。显式设置 `read-only` 时，Codex 员工只注册只读任务对应的场景能力。应用服务器会校验返回的会话权限是否符合请求。共享约束见[员工公共执行契约](../../../../employ/docs/WORKER-GUIDE.md#runtime-contract)。
 
 ### 工作区交付物与正式文档
 
@@ -91,7 +91,7 @@ export AIW_CONTROL_PLANE_URL=http://127.0.0.1:8080
 npm start
 ```
 
-需要处理仓库任务时，同时设置 `AIW_REPOSITORY_REF` 和 `AIW_REPOSITORY_ROOT`。场景和仓库能力会自动注册，额外技术能力通过 `AIW_WORKER_CAPABILITIES` 设置，例如 `node,typescript`。可用 `AIW_PROCESS_PROFILES_ROOT` 覆盖配置目录。已有自定义 TOML 配置请将 `roleCapability` 改为 `capability`，并删除 `workerIdPrefix`。每个实例应使用唯一的 `AIW_WORKER_ID`。更多配置见[环境变量示例](worker.env.example)和[员工环境变量](../../docs/worker.md#environment)。
+需要处理仓库任务时，同时设置 `AIW_REPOSITORY_REF` 和 `AIW_REPOSITORY_ROOT`。场景和仓库能力会自动注册，额外技术能力通过 `AIW_WORKER_CAPABILITIES` 设置，例如 `node,typescript`。可用 `AIW_PROCESS_PROFILES_ROOT` 覆盖配置目录。已有自定义 TOML 配置请将 `roleCapability` 改为 `capability`，并删除 `workerIdPrefix`。每个实例应使用唯一的 `AIW_WORKER_ID`。更多配置见[环境变量示例](worker.env.example)和[员工环境变量](../../../../employ/docs/WORKER-GUIDE.md#environment)。
 
 ## 四、维护
 

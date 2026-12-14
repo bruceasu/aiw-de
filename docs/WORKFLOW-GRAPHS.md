@@ -1,6 +1,6 @@
 # 工作流图与软件交付契约
 
-本页供对接图 authority API、恢复运行及读取软件交付证据的开发者使用。控制台日常操作见[任务与工作流](current-zh/TASKS-AND-WORKFLOWS.md)。逐步委派 Plan 和可重用工作流各有自己的接口与历史。 [平台 API](current-zh/16-CONTROL-PLANE-API.md)
+本页供对接图 authority API、恢复运行及读取软件交付证据的开发者使用。控制台日常操作见[任务与工作流](current-zh/TASKS-AND-WORKFLOWS.md)。逐步委派 Plan 和可重用工作流各有自己的接口与历史。 [平台 API](current-zh/CONTROL-PLANE-API.md)
 
 <a id="workflow-graph"></a>
 
@@ -36,7 +36,7 @@ END 只关闭当前路径。正常范围出口需要全部必要选中成员成�
 
 editVersion 是编辑 head；每个 activation 固定 definitionVersion。未激活子树可以整体展开，但保持 parent/entry/join/loop、导入/出口及跨界依赖/base/谓词合同；激活和 patch 共用准入锁。旧回答/完成验证自身冻结来源，不因 head 变化失效。任何已激活（含 NOT_SELECTED）的子树不能原位改写；后续轮使用已绑定子版本。
 
-ASK 使用同一个正式问题 ID，回答消费、图转移及 APPLIED 同事务。执行中提问沿用同一个 continuation 实现，图槽原子指向 successor，真实 lineage 保留。重复回答返回原回执；暂停中事实保存但不消费。控制台、秘书最小投影、绑定 Telegram 私聊的身份/权限合同见 [正式问题](../workers/docs/worker.md#formal-questions)。对应计划的整图取消同步图的 CANCELLING 状态。
+ASK 使用同一个正式问题 ID，回答消费、图转移及 APPLIED 同事务。执行中提问沿用同一个 continuation 实现，图槽原子指向 successor，真实 lineage 保留。重复回答返回原回执；暂停中事实保存但不消费。控制台、秘书最小投影、绑定 Telegram 私聊的身份/权限合同见 [正式问题](../../employ/docs/WORKER-GUIDE.md#formal-questions)。对应计划的整图取消同步图的 CANCELLING 状态。
 
 `retry-preparation` 只显式重试原 BLOCKED 意图的当前 generation；扫描不自动重试。`retry` 只允许已知静止且失败未被消费的 FAILED_BLOCKED，原 Task/配置/iteration 不变，新 Attempt 正常计量，不计业务回跳。`replace` 只用于已知失败/确认取消、无已消费出口及无下游已使用该成功输入的槽，新的 execution/Task 保存 replacementFor；失败路径的历史选择不回写。已被激活子范围固定为 ancestor import 的来源不能替代。需要变更已经消费的历史须提交新计划，明确报冲突。
 
@@ -66,9 +66,9 @@ ASK 使用同一个正式问题 ID，回答消费、图转移及 APPLIED 同事�
 
 ### 执行和人工参与
 
-受控执行按任务需要匹配员工、后端、工具政策和固定配置。[受控执行](../workers/docs/worker.md#execution-guard)
+受控执行按任务需要匹配员工、后端、工具政策和固定配置。[受控执行](../../employ/docs/WORKER-GUIDE.md#execution-guard)
 
-预算门槛由当前执行计量模式决定。业务循环和技术尝试分别计数。暂停后按既有授权核对在途工作的实际结果。[计量模式](../workers/docs/worker.md#execution-guard-当前计量模式fd-032)
+预算门槛由当前执行计量模式决定。业务循环和技术尝试分别计数。暂停后按既有授权核对在途工作的实际结果。[计量模式](../../employ/docs/WORKER-GUIDE.md#execution-guard-当前计量模式fd-032)
 
 专业问题和临时提问经控制台、个人秘书、明确绑定的 Telegram 私聊共享同一正式问题。原始回答去重，暂停时事实保留；临时工作先真实静止挂起，再用原 continuation 和固定 checkpoint 继续。取消是停止请求，规划 Task、执行 Task、续行和 UNKNOWN 都纳入真实终态核对；不自动回滚或重放。未知外部结果由有权限的人类到授权页核对，秘书只转达。
 

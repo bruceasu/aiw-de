@@ -104,7 +104,7 @@ AIW_DB_USER=aiw
 
 使用本仓库当前 V1 基线的实例，升级前备份数据库。新版控制平面启动时，Flyway 按顺序应用包括 `V2__worker_team_review.sql` 在内的未应用迁移。V2 只新增员工复盘表及索引，不回填历史结论。采用复盘经验后，新成员资料可能含 `experience[].review`，旧版严格反序列化器无法识别。回退时须使用匹配的应用版本和升级前备份，并先保全升级后的新增记录。
 
-后续的 `V3__member_skill_improvements.sql` 新增经理建议表和索引。已存草稿含任务材料节选和 Skill 内容，备份按相应敏感程度处理。默认启动 60 秒后开始本地巡察，每次完成后等待 15 分钟。可通过 `aiwde.manager.patrol-initial-ms` 与 `aiwde.manager.patrol-interval-ms` 设定毫秒数。巡察不调用模型。超过 6 分钟仍在比较的记录在下一次定时巡察时标记失败，需由人决定是否重新发起。详见[经理巡察](15-WEB-CONSOLE.md#manager-improvements)。
+后续的 `V3__member_skill_improvements.sql` 新增经理建议表和索引。已存草稿含任务材料节选和 Skill 内容，备份按相应敏感程度处理。默认启动 60 秒后开始本地巡察，每次完成后等待 15 分钟。可通过 `aiwde.manager.patrol-initial-ms` 与 `aiwde.manager.patrol-interval-ms` 设定毫秒数。巡察不调用模型。超过 6 分钟仍在比较的记录在下一次定时巡察时标记失败，需由人决定是否重新发起。详见[经理巡察](WEB-CONSOLE.md#manager-improvements)。
 
 `V4__goal_business_revision.sql` 只新增业务记录表和跟进索引，不回填已有愿望。使用当前基线的实例请先停服备份，再随新版启动迁移。确认数据库历史中 V4 已成功，打开原愿望核对任务入口及业务跟进清单。历史包含客户代号、约定文本和确认依据，删除愿望后仍保留。应限制数据库和备份的访问范围。关闭登录时本机控制台共用一个身份。详见[业务记录](TASKS-AND-WORKFLOWS.md#goal-business)。
 
@@ -112,7 +112,7 @@ Flyway 启动时使用 `V1__initial_schema.sql` 初始化空数据库。已有�
 
 `V5__goal_delivery.sql` 新增 `goal_delivery`，引用 V4 业务版本，不修改已有约定。升级前停服备份，启动后核对迁移历史和原有业务。核验时的报告节选、登记依据、金额及售后记录随业务历史一起保留。限制数据库与备份访问，勿录入客户原件和银行账号。
 
-[V6](../../src/main/resources/db/migration/V6__external_workflow_receipt.sql) 新增外部工作流回执表，保存工作流、入口、运行编号、时间及事件和内容的摘要。没有历史事件编号的任务不回填。停服备份后升级所有 Plane，确认 Flyway 已到 V6 再启用[按事件去重](16-CONTROL-PLANE-API.md#external-workflow)。回执须与任务一起备份和恢复。旧版不识别该请求头，回退或恢复旧备份前先暂停上游重送，核对备份时间之后已经接收或交付的工作。
+[V6](../../src/main/resources/db/migration/V6__external_workflow_receipt.sql) 新增外部工作流回执表，保存工作流、入口、运行编号、时间及事件和内容的摘要。没有历史事件编号的任务不回填。停服备份后升级所有 Plane，确认 Flyway 已到 V6 再启用[按事件去重](CONTROL-PLANE-API.md#external-workflow)。回执须与任务一起备份和恢复。旧版不识别该请求头，回退或恢复旧备份前先暂停上游重送，核对备份时间之后已经接收或交付的工作。
 
 复用以前的源码目录时，首次启动前执行 `mvn clean`，清理旧构建输出中复制过的迁移文件。
 
@@ -269,13 +269,11 @@ try {
 2. 本机员工在「本机运行环境 → 程序路径（高级）」中将「Python 程序」设为 `D:\apps\aiwde\workers\process-python\.venv\Scripts\python.exe` 并开启自动启动。仅用远程员工则关闭本机自动启动。此处的 Python 路径只供员工执行。经理、目录和 OAuth 使用 `aiwde.plane-runtime.python`，所选模型和 Codex 可执行文件仍取自工厂配置。升级时若曾把员工解释器作为登录环境，请单独指定控制平面解释器，或使用安装器新建的环境。
 3. 启用并保存配置，确认「任务默认」和「经理默认」都有可用配置。经理目前使用控制平面账户的本机 Codex 或环境 API Key。任务使用托管 OAuth 登录时，为经理另选上述本机配置。
 4. 在「任务」提交一条纯文本请求，例如「用三句话说明每日备份的用途」。到[员工页](http://127.0.0.1:8080/ui/workers)查看接单情况，并打开任务核对实际报告。再从[许愿池](http://127.0.0.1:8080/ui/goals)提交一个愿望，点「交给经理」，核对经理的回复和派工记录。
-要处理项目文件，在控制台登记实际项目目录并核对工作范围。普通 Codex 任务可继承宿主账户的文件和网络权限，部署时应为执行账户分配符合任务范围的权限。详见[员工部署与工作区权限](../../workers/process-python/README.md#install)。
+要处理项目文件，在控制台登记实际项目目录并核对工作范围。普通 Codex 任务可继承宿主账户的文件和网络权限，部署时应为执行账户分配符合任务范围的权限。详见[员工部署与工作区权限](../../../employ/README.md#install)。
 
 ### 5. 启动并连接私人秘书
-在另一个 PowerShell 窗口进入 `D:\apps\aiwde`。浏览器版运行 `python aiwde.py start secretary`，已安装 Qt 依赖时可运行 `python aiwde.py start desktop`。桌面版会复用或启动本机秘书服务。秘书读取 `personal-secretary/.env`，私人记录默认保存在用户目录的 `.aiw-personal`。
 
-打开[秘书工作台](http://127.0.0.1:8766)，先配置秘书自己的模型并发送一条消息。再到「设置 → Control Plane Agent 连接」选择本机平台，填写 `http://127.0.0.1:8080`，按界面提示确认本机连接。本机连接会自动登记到配置的管理员身份。选取一条测试内容，确认后提交给经理，核对秘书回执与控制台里的愿望编号是否一致。需要搜索私人资料时可[接入独立知识库](#knowledge-service)。[私人秘书使用指南](../../personal-secretary/README.md)
-
+秘书作为独立项目部署，运行环境、模型、私库和桌面操作见[秘书项目指南](../../../personal-secretary/README.md)。在 AIW-DE 整套 ZIP 安装中，`python aiwde.py start secretary` 可启动包内秘书；完成后按秘书指南配置本机或远程 Control Plane 连接。
 ### 6. 验收定时任务与重启恢复
 | 验收项 | 操作与预期结果 |
 | --- | --- |
@@ -299,13 +297,13 @@ try {
 
 ### 整套程序的 ZIP
 
-构建机需要 Git 工作树、JDK 25、Maven 3.9+ 和 Python 3.11+。从仓库根目录运行[发行脚本](../../scripts/package-aiwde.py)。脚本在独立临时目录构建 Spring Boot JAR，跳过测试编译和执行，核对模型程序、受控工作流配置和迁移清单，再收集各组件的发行文件。
+构建机需要 AIW-DE 与相邻 `../employ`、`../personal-secretary` 项目的 Git 工作树、JDK 25、Maven 3.9+ 和 Python 3.11+。从 AIW-DE 仓库根目录运行[发行脚本](../../scripts/package-aiwde.py)。脚本在独立临时目录构建 Spring Boot JAR，跳过测试编译和执行，核对模型程序、受控工作流配置和迁移清单，再收集各组件的发行文件。
 
 ```powershell
 python scripts/package-aiwde.py
 ```
 
-Maven 依赖已缓存可加 `--offline`。已有同一源码版本的 Spring Boot 可执行 JAR 可加 `--jar target/aiw-de-r10-1.0.0-SNAPSHOT.jar`。Linux 使用 `python3`。当前产物为 `dist/AIWDE-1.0.0-SNAPSHOT.zip` 和 `.zip.sha256`，同一个 ZIP 供 Windows 和 Linux 使用。构建时使用 Git 工作树的当前内容。指定源码目录下尚未暂存的 Java、Python 和秘书界面文件也会进入包。正式发布前请核对工作区差异和包内 `manifest.json`。
+Maven 依赖已缓存可加 `--offline`。已有同一源码版本的 Spring Boot 可执行 JAR 可加 `--jar target/aiw-de-r10-1.0.0-SNAPSHOT.jar`。Linux 使用 `python3`。当前产物为 `dist/AIWDE-1.0.0-SNAPSHOT.zip` 和 `.zip.sha256`，同一个 ZIP 供 Windows 和 Linux 使用。构建会读取三个项目已跟踪的发行文件，以及指定源码目录下尚未暂存的 Java、Python 和秘书界面文件。正式发布前请分别核对三个工作区差异和包内 `manifest.json`。
 
 ZIP 内含安装入口、逐文件校验清单、控制平面 JAR、Web Console、模型组件依赖清单、员工、秘书、Qt 源程序、价格插件、Windows 与 Linux 调度适配器和操作说明。虚拟环境在目标机创建。Java、Python、第三方依赖、Codex 可执行文件、独立知识库和系统调度服务另行准备。`.env`、数据库、密钥、用户脚本、日志和业务目录不随包分发。
 
@@ -328,17 +326,7 @@ ZIP 内含安装入口、逐文件校验清单、控制平面 JAR、Web Console�
 在安装目录运行 `python aiwde.py start plane`、`start secretary`、`start desktop` 或 `start worker` 前台启动对应组件。停止用 Ctrl+C 或交给服务管理器。卸载时先按[停机与备份](#upgrade)处理，另行取消已登记的系统任务和开机入口，迁出数据、凭据、工作区与脚本后再移除程序。安装器不会自动删除这些文件。
 
 ### 单独分发桌面秘书
-在已安装桌面依赖的 Windows 构建机上执行。PyInstaller 会把秘书服务、Qt 桌面和界面资源放进同一个目录。
-
-```powershell
-Set-Location 'D:\apps\aiwde\personal-secretary'
-uv pip install --python .\.venv\Scripts\python.exe PyInstaller
-if ($LASTEXITCODE -ne 0) { throw '安装 PyInstaller 失败' }
-.\scripts\package-windows.ps1
-
-```
-将整个 `dist\AIWPersonalSecretary\` 目录交给用户，运行其中的 `AIWPersonalSecretary.exe`。在目标用户账户下配置模型和平台连接。Linux 构建机使用 `bash scripts/package-linux.sh`，同样先在秘书虚拟环境安装桌面依赖和 PyInstaller。[Windows 打包入口](../../personal-secretary/scripts/package-windows.ps1) · [Linux 打包入口](../../personal-secretary/scripts/package-linux.sh)
-
+秘书独立桌面包的依赖准备、构建和交付步骤见[秘书项目指南](../../../personal-secretary/README.md)。整套 ZIP 内的组件布局和 `--profile secretary` 安装入口仍由本节描述。
 <a id="startup"></a>
 
 ## 登录与开机启动
@@ -355,7 +343,7 @@ if ($LASTEXITCODE -ne 0) { throw '安装 PyInstaller 失败' }
 
 第 3 步中交互输入的密码只在当次进程有效。无人值守启动前，用运行账户可读的受保护配置提供 `aiwde.web-console.auth.password`，或由服务管理器注入 `AIW_WEB_CONSOLE_PASSWORD`。选择运行环境 API Key 时也要为实际进程提供对应变量。密码和密钥应留在分发包、启动参数和日志之外。使用本机模型加密存储时，首次配置和后续启动应使用同一 Windows 账户。
 
-秘书桌面版适合随用户登录启动。在 `personal-secretary` 下运行 `.\scripts\create-desktop-shortcut.ps1`，将桌面生成的 `AIW Secretary.lnk` 复制到运行 `shell:startup` 打开的当前用户启动目录。使用打包版时可把指向 `AIWPersonalSecretary.exe` 的快捷方式放到同一位置。选择其中一个入口。[快捷方式脚本](../../personal-secretary/scripts/create-desktop-shortcut.ps1)
+秘书桌面版适合随用户登录启动。快捷方式创建及打包版启动方式见[秘书项目指南](../../../personal-secretary/docs/APPEARANCE.md#desktop-startup)。
 
 重启后分别核对控制平面日志、8080 控制台、秘书托盘和 8766 工作台。再提交一条文本任务，检查经理能否读取模型、员工能否启动并交付。仅看到端口监听时，仍需完成这一步。
 
@@ -365,49 +353,18 @@ if ($LASTEXITCODE -ne 0) { throw '安装 PyInstaller 失败' }
 控制平面主机可用 `--profile plane`，只保留 JAR、控制平面 Python 环境、插件和数据库连接。工厂关闭自动启动本机员工。受控工作流优先使用本机定制的 `general-work.toml`、`workspace-work.toml`。未安装本机员工时使用 JAR 内同版本的配置，远程员工须使用匹配的配置内容。秘书可用 `--profile secretary` 部署到用户设备上，保留本机私库。远程地址必须是目标设备可访问且证书匹配的 HTTPS 地址。
 
 ### 远程员工
-1. 在控制平面的「Agent 工厂 → 外部员工接入」中创建唯一员工 ID 和专属凭据。将凭据通过员工主机的私密配置传给 `AIW_WORKER_TOKEN`，重连时沿用同一个员工 ID。
-2. 在员工主机的解压目录执行 `python aiwde.py install --profile worker --prefix D:\apps\aiwde`。下例选用 API 后端，启动前为该进程设置模型凭据。若采用本机 Codex 登录，改用 `codex-app-server` 并在员工账户下完成登录。
-3. 在员工主机上运行以下命令，按实际部署替换域名、端口和员工 ID。使用受信任的 HTTPS 入口，确保员工主机能验证服务端证书。
 
-```powershell
-Set-Location 'D:\apps\aiwde\workers\process-python'
-$env:AIW_CONTROL_PLANE_URL = 'https://plane.example.com:8443'
-$env:AIW_WORKER_ID = 'office-worker-01'
-$env:AIW_AGENT_RUNTIME = 'openai-agents'
-if (-not $env:AIW_WORKER_TOKEN) { throw '请先配置员工专属凭据' }
-.\.venv\Scripts\python.exe .\process_worker.py
-
-```
-看到 `registered worker=` 后，到控制台核对同一 ID 的心跳和任务报告。涉及文件交付时，双方要能访问约定的工作目录和交付存储，核对实际挂载及 `AIW_HANDOFF_STORE_ID`。使用 AIW Issue 或 Skill 命令时，在执行该任务的员工账户下安装 `aiw` 和对应插件，确认其 PATH 可找到命令。[员工接入](../../workers/process-python/README.md#install) · [额外命令配置](15-WEB-CONSOLE.md)
-
+控制平面管理员在「Agent 工厂 → 外部员工接入」创建唯一员工 ID 和专属凭据。员工主机的环境、HTTPS 连接、凭据配置和进程启动见[Worker 部署指南](../../../employ/README.md#install)。跨机文件交付还需确认双方访问同一约定目录，并按[额外命令配置](WEB-CONSOLE.md)准备 AIW Issue 或 Skill 命令。
 ### 远程秘书
-按[远程 mTLS 手册](AGENT-MTLS-DEPLOYMENT.md)配置服务端证书、信任库和秘书客户端证书。示例监听端口为 8443。启用 `agent-mtls` 时显式保留所需数据库 profile，例如 SQLite 使用 `SPRING_PROFILES_ACTIVE=sqlite,agent-mtls`。同步核对原先的 `server.address`、`server.port` 和外部配置，确认最终监听地址、协议与数据库。工厂启动的本机员工默认连接回环地址，若证书只包含域名，将 `aiwde.agent-factory.control-plane-url` 设为本机也能访问且与证书匹配的 HTTPS 地址。
 
-管理员在「Agent 管理」创建专属配对邀请。秘书设备配置 `AIW_AGENT_CLIENT_CERT`、`AIW_AGENT_CLIENT_KEY` 和需要时的 `AIW_AGENT_SERVER_CA`，在设置中选择 REMOTE 并完成配对。管理员核对指纹、批准身份并启用当前进程。最后从秘书提交一条已确认的测试愿望，在控制台核对原请求和回执。
+本节配置控制平面服务端证书、信任库和监听地址。按[远程 mTLS 手册](AGENT-MTLS-DEPLOYMENT.md)准备 HTTPS。启用 `agent-mtls` 时显式保留所需数据库 profile，例如 SQLite 使用 `SPRING_PROFILES_ACTIVE=sqlite,agent-mtls`。同步核对 `server.address`、`server.port` 和外部配置。工厂启动的本机员工默认连接回环地址；若证书只包含域名，将 `aiwde.agent-factory.control-plane-url` 设为本机可访问且与证书匹配的 HTTPS 地址。
 
+秘书客户端证书、REMOTE 配对、管理员批准和连接验收步骤见[秘书项目指南](../../../personal-secretary/README.md)。
 <a id="knowledge-service"></a>
 
 ## 秘书知识库
-知识库是独立的可选服务。使用配套的 `knowledge-base` 项目时，在该项目中按 `README.zh.md` 构建 JAR，按 `deploy/personal/README.md` 准备个人模式、HTTPS 代理及凭据。若与控制平面同机，建议将知识库后端端口改为 `8081`，避免占用控制平面的 `8080`，并同步修改代理上游。示例配置如下，域名、文件和工作区按实际环境填写。
 
-```toml
-workspace_root = "D:/apps/knowledge/data"
-http_bind_host = "127.0.0.1"
-port = 8081
-personal_knowledge_enabled = true
-public_base_url = "https://knowledge.example.com"
-secretary_credentials_file = "D:/private/knowledge/secretary.json"
-trusted_proxy_secret_file = "D:/private/knowledge/proxy-secret"
-
-```
-
-在独立的 `knowledge-base` 仓库根目录执行 `mvn clean package`，把上面的设置合并到该项目的 `config.toml`。使用 JDK 17 或更高版本并为知识库单独准备可写工作区。
-
-1. 在知识库主机准备独立的代理密钥和秘书令牌。凭据文件保存令牌摘要、授权集合与 `knowledge:read` 范围。需要保存笔记时再授予 `knowledge:note:create`。用 `java -jar target/knowledge-base-1.0.0-SNAPSHOT.jar --config config.toml` 启动后端。按知识库部署说明启动 HTTPS 代理，上游指向 `127.0.0.1:8081`。
-2. **核对 API 路径。** [秘书客户端](../../personal-secretary/knowledge/client.py)与知识库的 `PersonalHttpRoutes.java`、`Caddyfile.example` 统一使用 `/api/secretary/`。连接设置只填 HTTPS 站点地址。若曾设置旧前缀转换，请移除对应规则，保留原有身份和权限检查。确认 `GET /api/secretary/capabilities` 返回 HTTP 200 和版本为 `1.0` 的 JSON，再测试搜索、读取、创建笔记和按幂等键查询创建状态。
-3. 在秘书「设置 → 私人知识库」填写 HTTPS 主机地址，例如 `https://knowledge.example.com`，以及独立 Bearer 令牌原值，勾选启用。地址只含协议、主机和可选端口，API 路径由客户端添加。
-4. 用一份已知资料验证搜索、正文读取和来源链接。若能力检查失败，先看路径、证书、令牌和授权集合，再查看代理是否返回了登录页面。
-
+秘书私有知识库是独立服务。知识库项目部署、凭据、API 路径验证及秘书端配置见[秘书项目指南](../../../personal-secretary/README.md#私人知识库)。此文档继续说明控制平面工作流使用的只读知识库连接。
 <a id="workflow-knowledge"></a>
 
 ### 工作流知识库只读连接
@@ -440,7 +397,7 @@ Linux 周期任务需要 `crontab` 和运行中的 cron 服务，一次性任务
 
 ## 停机、升级与回退
 1. **记录当前状态。** 保存应用版本、数据库位置、配置、工厂解释器路径和工作目录。列出独立系统任务及其引用的脚本路径。计划切换期间须暂停的系统任务要在操作系统中单独处理。
-2. **停止新工作。** 暂停相关工作流计划，停止新派工，将员工设为 Drain 并等待活动租约结束。从托盘停止秘书本地服务并退出桌面，或在秘书目录运行 `.\scripts\stop.ps1 -Python .\.venv\Scripts\python.exe`。前台控制平面用 Ctrl+C 结束，常驻实例先暂停自动启动并按托管方式停止。
+2. **停止新工作。** 暂停相关工作流计划，停止新派工，将员工设为 Drain 并等待活动租约结束。按[秘书项目指南](../../../personal-secretary/README.md)停止秘书本地服务并退出桌面。前台控制平面用 Ctrl+C 结束，常驻实例先暂停自动启动并按托管方式停止。
 3. **备份。** 控制平面停止后备份 SQLite 数据库及同目录的配套文件，PostgreSQL 使用受控快照或导出。分别保存秘书私库、项目、工作成果和业务脚本。模型凭据和密钥按[存储说明](../MODEL-AUTHENTICATION.md)单独保护。
 4. **切换版本。** 在新目录准备同版本的 JAR、员工、适配器和插件。先用数据库副本核对 Flyway 兼容性，再切换实际实例。核对工厂与系统任务中的绝对路径，确认只运行一套控制平面。重启秘书服务和桌面，重复文本任务、委派和定时任务验收。
 5. **回退。** 验收失败时先停止新实例，保留切换后的数据和日志，再恢复匹配的旧程序、配置与数据库。核对切换期间已发生的脚本执行和任务交付，确认后恢复派工与计划，避免重复执行。
@@ -469,7 +426,7 @@ Linux 周期任务需要 `crontab` 和运行中的 cron 服务，一次性任务
 | `aiwde.os-schedule.script-directory`、`adapter`、`python` | 同一配置前缀下分别指定业务脚本目录、调度入口和解释器。业务脚本目录为空时，系统调度功能关闭。 |
 | `aiwde.model-pricing.enabled`、`collector-root`、`python` | 同一配置前缀下分别控制采集开关、采集器目录和解释器。价格采集默认开启。 |
 
-模型凭据、运行配置及任务和经理默认项在工厂和模型设置中管理。改名更新显示名称，引用仍使用原配置 ID。删除前先解除员工、工作流和未结束调度的引用，并按页面要求改选默认项。已派发任务保留固定版本。 [工厂配置](../../workers/docs/worker.md#agent-factory) · [模型认证与存储](../MODEL-AUTHENTICATION.md)
+模型凭据、运行配置及任务和经理默认项在工厂和模型设置中管理。改名更新显示名称，引用仍使用原配置 ID。删除前先解除员工、工作流和未结束调度的引用，并按页面要求改选默认项。已派发任务保留固定版本。 [工厂配置](../../../employ/docs/WORKER-GUIDE.md#agent-factory) · [模型认证与存储](../MODEL-AUTHENTICATION.md)
 
 ### 价格采集和离线部署
 
@@ -478,17 +435,17 @@ Linux 周期任务需要 `crontab` 和运行中的 cron 服务，一次性任务
 ### 人工审批与 Telegram
 `AIW_APPROVAL_POLICY` 支持 `MANUAL` 和 `REQUIRED`。通过 `AIW_APPROVAL_REQUESTED_BY` 记录请求者，`AIW_APPROVAL_CHANNEL` 选择 `API`、`TELEGRAM`、`TEAMS`、`WEB` 或 `CLI`，可用 `AIW_APPROVAL_CHANNEL_REF` 提供渠道引用。
 
-`AIW_TELEGRAM_ENABLED` 默认关闭。启用须提供 `AIW_TELEGRAM_BOT_TOKEN`、`AIW_TELEGRAM_ALLOWED_USER_IDS`，并确认审批可解析到 `AIW_TELEGRAM_CHAT_ID` 或该请求的渠道。其余配置为 `AIW_TELEGRAM_API_BASE`、`AIW_TELEGRAM_POLL_TIMEOUT_SECONDS`（30 秒）和 `AIW_TELEGRAM_BACKOFF_MS`（1,000 毫秒）。 [审批接口](16-CONTROL-PLANE-API.md#approval-api)
+`AIW_TELEGRAM_ENABLED` 默认关闭。启用须提供 `AIW_TELEGRAM_BOT_TOKEN`、`AIW_TELEGRAM_ALLOWED_USER_IDS`，并确认审批可解析到 `AIW_TELEGRAM_CHAT_ID` 或该请求的渠道。其余配置为 `AIW_TELEGRAM_API_BASE`、`AIW_TELEGRAM_POLL_TIMEOUT_SECONDS`（30 秒）和 `AIW_TELEGRAM_BACKOFF_MS`（1,000 毫秒）。 [审批接口](CONTROL-PLANE-API.md#approval-api)
 
 ### 共享工具目录
 在 `/ui/tools` 登记远程 MCP 工具或 HTTP 操作。管理员维护入参、启停和目录，已连接员工通过自身 Bearer 凭据查找启用条目。任务或节点授权绑定目录工具版本，实际执行核对租约和授权。指令中列出工具、技能中要求工具和目录中启用工具各有用途，任务的具体工具授权在任务详情管理。
 
 `AIW_SHARED_HTTP_ENDPOINTS` 和 `AIW_SHARED_MCP_ENDPOINTS` 接收用逗号分隔的完整目标地址，默认空。HTTP 操作限 HTTPS GET。共享 MCP 使用 Streamable HTTP JSON 响应，可用 HTTPS 和 `127.0.0.1` 的 HTTP。目录入参支持平面的字符串、整数和布尔值。通过任务详情撤销授权或核对未知操作。
 
-登记后可用任务已获授权的操作核对目录版本和实际响应。 [控制台操作](15-WEB-CONSOLE.md)
+登记后可用任务已获授权的操作核对目录版本和实际响应。 [控制台操作](WEB-CONSOLE.md)
 
 ## 员工接入和滚动更新
-本机由工厂按需启动。外部员工配置 Plane URL、唯一员工 ID、专用凭据、角色、技术能力、并发容量和实际运行时。每个使用仓库的员工都要验证配置的仓库引用和可达目录。不同实现的时间参数和审批变量以对应 README 为准。 [员工部署入口](../../workers/README.md) · [协议](16-CONTROL-PLANE-API.md#worker-protocol-v1) · [能力配置](WORKER-CAPABILITIES.md)
+本机由工厂按需启动。外部员工配置 Plane URL、唯一员工 ID、专用凭据、角色、技术能力、并发容量和实际运行时。每个使用仓库的员工都要验证配置的仓库引用和可达目录。不同实现的时间参数和审批变量以对应 README 为准。 [员工部署入口](../../workers/README.md) · [协议](CONTROL-PLANE-API.md#worker-protocol-v1) · [能力配置](WORKER-CAPABILITIES.md)
 
 维护前把员工设为 Drain，等待当前租约结束再停止进程并替换。降低 Fleet 上限会阻止新领取，现有活动租约继续结算。管理员独立核对远端进程是否真实结束。标记 Offline 保存管理状态，必要时仍需到远端操作原进程。
 
@@ -500,7 +457,7 @@ Linux 周期任务需要 `crontab` 和运行中的 cron 服务，一次性任务
 | 现象 | 核对位置 |
 | --- | --- |
 | 无法登录控制台 | 确认当前实例地址、启动进程实际加载的用户名和非空密码。修改环境后重启对应 Plane。 |
-| 秘书连错 Plane 或绑定管理员不符 | 先核对 Plane 地址和数据库。要继续旧任务，连接使用原数据库的实例；要用当前本机 Plane，在原秘书设置选「重新配对本机 Plane」。该流程保留原目录、端口、私人对话与模型设置，旧平台运行记录进入封存。 [秘书连接说明](../../personal-secretary/README.md) |
+| 秘书连错 Plane 或绑定管理员不符 | 先核对 Plane 地址和数据库。要继续旧任务，连接使用原数据库的实例；要用当前本机 Plane，在原秘书设置选「重新配对本机 Plane」。具体重新配对流程见[秘书项目指南](../../../personal-secretary/README.md)。 |
 | 员工注册或请求返回 401 | 核对目标 Plane、当前专用凭据、身份状态与有效期。 |
 | 员工续租、完成或失败上报返回 409 | 核对原租约、尝试、任务当前版本及已接收回执，按租约失效流程停止和报告。 |
 | READY 却无人领取 | 检查 unmatchedReady 能力匹配、capacityBlockedReady 员工容量、admissionBlockedReady 作业并发、fleetAdmissionBlockedReady 全局容量及 policyBlockedReady 策略。 |
@@ -512,9 +469,9 @@ Linux 周期任务需要 `crontab` 和运行中的 cron 服务，一次性任务
 | 8080 能打开，经理、模型目录或 OAuth 失败 | 核对 `aiwde.plane-runtime.python` 及其 `openai`、`PyJWT[crypto]` 依赖、临时目录写权限和服务账户的模型凭据。使用 Codex 时还要核对可执行文件与登录。 |
 | 本机员工启动失败 | 检查工厂保存的员工 Python、`worker-root` 下的 `managed_worker.py`、`aiw_model/` 和员工依赖。远程模式核对员工注册和心跳。 |
 | 服务器任务列表显示未配置或没有脚本 | 核对 `aiwde.os-schedule.script-directory`。Windows 支持 .cmd、.bat 和 .exe，Linux 支持可执行 .sh。文件主名使用英文字母、数字、下划线或短横线。 |
-| 秘书能对话，但知识库连接检查失败 | 对照[知识库接入](#knowledge-service)核对 HTTPS 地址、API 路径、返回格式及令牌权限。 |
+| 秘书能对话，但知识库连接检查失败 | 按[秘书项目指南的知识库接入说明](../../../personal-secretary/README.md#私人知识库)核对 HTTPS 地址、API 路径、返回格式及令牌权限。 |
 
-员工运行耗时提醒可配 `aiwde.worker.attempt-warning-ms`，默认读取 `AIW_WORKER_ATTEMPT_TIMEOUT_MS`、`AIW_AGENT_TASK_TIMEOUT_MS`，再回落到 900,000 毫秒。员工侧整体硬期限默认关闭，需启用时在该进程配置 `AIW_WORKER_ATTEMPT_HARD_TIMEOUT_MS`。TypeScript 样例运行器的 `manage-workers.mjs logs <role>` 返回日志路径，前台启动则查看原终端。原证据可按 `AIW_WORKER_EVIDENCE_ROOT` 和 `owner.json` 中的 Attempt ID 查找。 [任务恢复](TASKS-AND-WORKFLOWS.md#execution-recovery) · [员工运维](../../workers/docs/worker.md#operations)
+员工运行耗时提醒可配 `aiwde.worker.attempt-warning-ms`，默认读取 `AIW_WORKER_ATTEMPT_TIMEOUT_MS`、`AIW_AGENT_TASK_TIMEOUT_MS`，再回落到 900,000 毫秒。员工侧整体硬期限默认关闭，需启用时在该进程配置 `AIW_WORKER_ATTEMPT_HARD_TIMEOUT_MS`。TypeScript 样例运行器的 `manage-workers.mjs logs <role>` 返回日志路径，前台启动则查看原终端。原证据可按 `AIW_WORKER_EVIDENCE_ROOT` 和 `owner.json` 中的 Attempt ID 查找。 [任务恢复](TASKS-AND-WORKFLOWS.md#execution-recovery) · [员工运维](../../../employ/docs/WORKER-GUIDE.md#operations)
 
 <a id="docker"></a>
 
@@ -582,4 +539,4 @@ docker run --rm \
 Go 和 Python 员工需各自准备运行环境。
 
 ## 上线核验
-按部署方式记录实际执行的检查及结果，至少核对登录和会话、远端证书、角色与工具授权、真实模型领取和交付、数据库备份恢复、租约到期和未知副作用。使用 PostgreSQL 多实例时另核对并发与故障恢复。命令、测试、发布权限与环境按实际授权办理。 [Jenkins 测试环境](15-WEB-CONSOLE.md#jenkins-测试环境) · [mTLS 验证](AGENT-MTLS-DEPLOYMENT.md)
+按部署方式记录实际执行的检查及结果，至少核对登录和会话、远端证书、角色与工具授权、真实模型领取和交付、数据库备份恢复、租约到期和未知副作用。使用 PostgreSQL 多实例时另核对并发与故障恢复。命令、测试、发布权限与环境按实际授权办理。 [Jenkins 测试环境](WEB-CONSOLE.md#jenkins-测试环境) · [mTLS 验证](AGENT-MTLS-DEPLOYMENT.md)

@@ -23,7 +23,7 @@ from secretary.runtime import Runtime
 from secretary.storage.sqlite import SQLiteStore
 
 
-BRIEF_CASE = Path(__file__).resolve().parents[2] / "personal-secretary/examples/ai-agent-brief/case.md"
+BRIEF_CASE = Path(__file__).resolve().parents[2].parent / "personal-secretary/examples/ai-agent-brief/case.md"
 
 
 def completed(*items, status="completed"):
