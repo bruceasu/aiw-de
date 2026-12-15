@@ -148,6 +148,8 @@
 
 Skills 列表可查看内置 Skill。内置的 `skill-creator` 用于起草新 Skill，`writing-great-skills` 用于审查和优化已写好的 Skill。两者均可复制为自定义 Skill，也可从员工、任务和工作流的 Skill 选择项引用。派发时固定版本。
 
+执行详情的「固定 Skill」提供自定义 Skill 的版本链接。打开后可查看该次执行使用的版本，即使目录里的最新版本已更新或停用。要让后续任务使用某份内容，在版本历史载入该版，勾选「启用」并保存新版。
+
 内置 Skill 包含 OpenSpec 需求探索与变更维护、Superpowers 系统排错与完成验证，以及 gstack 产品澄清与场景 QA 的 AIW 适配版。这些 Skill 可按任务需要选择。所有工具、文件写入和外部执行仍按任务权限授权。
 
 在新建任务的「额外命令配置」中，可以加入 AIW Issue 查询或 Skill 列表命令。选定项目工作目录并确保 Worker 的 PATH 能找到 `aiw` 及对应插件。Worker 通过固定的命令配置读取 JSON，执行仍走任务的命令审批。

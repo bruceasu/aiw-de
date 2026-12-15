@@ -31,6 +31,7 @@
     'Accept':['验收通过'],'Request changes':['要求修改'],
     'BRIEF_CHECK':['简报依据核验','Brief evidence check'],
     'Sample source':['样例原文'],'Source version':['依据版本'],
+    'View Skill':['查看 Skill'],
     'All three quotes found. Review the conclusions and omissions.':['三项引文均在原文中。请判断结论是否成立、有无遗漏。'],
     'Evidence check failed. The draft needs attention.':['核验未通过，草稿待处理。'],
     'Project progress':['项目进展'],'Project risk':['项目风险'],'Decision needed':['待决事项'],
@@ -1522,7 +1523,19 @@
         }));
     }
     const capabilities=data.taskCapabilities||{},skills=capabilities.skills||[],tools=[...(capabilities.tools||[]),...(capabilities.commands||[])];
-    $('[data-wf-execution-skills]').textContent=skills.length?t('Pinned Skills')+' · '+skills.map(skill=>skill.id+' @'+skill.version).join(' · '):'';
+    const pinnedSkills=$('[data-wf-execution-skills]');
+    pinnedSkills.textContent=skills.length?t('Pinned Skills'):'';
+    for(const {id,version} of skills){
+      const label=id+' @'+version;
+      pinnedSkills.append(' · ');
+      if(!/^custom-[a-z][a-z0-9-]{0,63}$/.test(id)||!/^[1-9][0-9]{0,9}$/.test(version)){
+        pinnedSkills.append(label);
+        continue;
+      }
+      const link=element('a',t('View Skill')+' '+label);
+      link.href='/ui/skills?'+new URLSearchParams({skill:id,version});
+      pinnedSkills.append(link);
+    }
     $('[data-wf-execution-tools]').textContent=tools.length?t('Granted tools')+' · '+tools.join(' · '):'';
     const interrupted=data.taskDisplayState==='INTERRUPTED';
     const failure=$('[data-wf-failure]'),code=data.failureCode;

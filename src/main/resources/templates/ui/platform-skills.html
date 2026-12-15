@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="csrf-token" th:content="${csrfToken}"><title>平台 Skills</title>
   <link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css">
-  <script src="/ui/appearance.js"></script><script src="/ui/platform-skills.js?v=builtin-skills-1" defer></script>
+  <script src="/ui/appearance.js"></script><script src="/ui/platform-skills.js?v=skill-links-1" defer></script>
 </head>
 <body><div class="app">
   <nav th:replace="~{ui/fragments :: nav('skills')}"></nav>
@@ -41,11 +41,11 @@
           </section>
         </form>
       </section>
-      </section>
       <section class="card section" id="skill-history" hidden><h2>版本历史</h2>
         <label class="field">选择版本<select id="skill-versions"></select></label>
         <pre id="skill-version-content"></pre>
         <button type="button" class="btn ghost" id="skill-use-version">载入编辑器</button>
+      </section>
       </section>
     </div>
   </main>

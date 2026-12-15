@@ -210,6 +210,7 @@ window.aiwConsoleCatalog = [
   ["The draft changed during review. Ask the manager again.","内容在评审期间已修改，请重新请经理评审。"],
   ["Ask the manager to improve this Skill","请经理评审并优化"],
   ["Proposed Skill draft","优化稿"],
+  ["Skill version not found.","未找到该 Skill 版本。"],
   ["Use this draft","采用优化稿"],
   ["The proposed draft is in the editor. Save a new version when ready.","优化稿已载入编辑器，确认后可保存新版。"],
   ["The wish changed. Reload it before asking the manager.","愿望已变化，请重新读取后再请经理判断。"],

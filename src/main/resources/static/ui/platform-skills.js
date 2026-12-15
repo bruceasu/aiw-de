@@ -90,7 +90,14 @@
     versions=result;
     for(const item of versions)version.add(new Option('v'+item.version+' · '+item.title,item.version));
     historyPanel.hidden=!versions.length;
+    const route=new URLSearchParams(location.search);
+    const requestedVersion=route.get('skill')===ref?route.get('version'):null;
+    if(requestedVersion!==null){
+      version.value=requestedVersion;
+      if(version.selectedIndex===-1)status.textContent=t('Skill version not found.');
+    }
     showVersion();
+    if(requestedVersion!==null&&!historyPanel.hidden)historyPanel.scrollIntoView({block:'nearest'});
   }
   function showVersion(){
     byId('skill-version-content').textContent=versions.find(item=>item.version===Number(version.value))?.content||'';
