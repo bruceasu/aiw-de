@@ -25,7 +25,7 @@ import me.asu.aidev.worker.domain.WorkerLiveness;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Private console records for the owner of a wish. They are never part of its model or task input. */
+/** Private records for the wish owner. Skill trial samples enter a separate workflow after approval. */
 @Service
 public class GoalBusiness {
     private final GoalRepository goals;
@@ -251,10 +251,33 @@ public class GoalBusiness {
             if(entry.kind().equals("TRIAL_START")){
                 if(!evidence.equals(proposal.fields().get("evidence")))
                     throw new IllegalStateException("The trial evidence changed. Review a new proposal.");
+                var trialInput=proposal.fields().get("trialInput");
+                if(trialInput!=null) {
+                    var execution=workflows.startSkillTrial(proposal.fields().get("name"),proposal.fields().get("duties"),
+                            proposal.fields().get("sample"),trialInput,proposal.fields().get("checks"));
+                    var fields=new LinkedHashMap<>(entry.fields());
+                    fields.put("executionId",execution.id);
+                    entry=new GoalDelivery.Entry(entry.id(),entry.version(),entry.createdMs(),entry.kind(),entry.target(),fields,null);
+                }
             } else {
                 var fields=new LinkedHashMap<>(entry.fields());
                 fields.put("evidence",evidence);
                 entry=new GoalDelivery.Entry(entry.id(),entry.version(),entry.createdMs(),entry.kind(),entry.target(),fields,null);
+            }
+        }
+        if(Set.of("TRIAL_REVIEW","TRIAL_EXIT").contains(entry.kind())) {
+            String execution=before.trialExecution(entry.target());
+            if(execution!=null) {
+                var run=workflows.view(execution).run();
+                boolean finished=Set.of("COMPLETED","FAILED","STOPPED").contains(run.state);
+                if(entry.kind().equals("TRIAL_REVIEW") && !finished)
+                    throw new IllegalStateException("Wait for the skill trial to finish before recording its result.");
+                if(entry.kind().equals("TRIAL_REVIEW") && "PASS".equals(entry.fields().get("result"))
+                        && (!"COMPLETED".equals(run.state) || !run.events.stream().filter(e->e.type().equals("RESULT"))
+                        .map(WorkflowRuns.Event::node).collect(java.util.stream.Collectors.toSet()).containsAll(Set.of("draft","trial"))))
+                    throw new IllegalStateException("A passed skill trial needs both the draft and the work product.");
+                if(entry.kind().equals("TRIAL_EXIT") && !Set.of("COMPLETED","STOPPED","STOPPING").contains(run.state))
+                    workflows.control(run.id,run.version,"stop",null);
             }
         }
         if(entry.kind().equals("METHOD") || entry.kind().equals("CASE_DRAFT")){

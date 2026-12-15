@@ -90,6 +90,24 @@ class WorkflowBusinessRoutingTest {
         ReflectionTestUtils.setField(runs,"team",mock(TeamMembers.class));
     }
 
+    @Test void generatedSkillTrialHidesTheNewSampleAndPassesTheFullDraftToTheSecondTask() {
+        ReflectionTestUtils.setField(runs,"skillFiles",mock(me.asu.aidev.execution.skills.SkillFiles.class));
+        var run=runs.startSkillTrial("Reviewer","Check totals","Training input","Held-out input","Show the calculation");
+        verify(plans).createWorkflowExecution(any(),eq(0),anyInt(),
+                argThat(text->text.contains("Training input")&&!text.contains("Held-out input")),anySet(),anySet());
+
+        String draft="---\nname: review-totals\ndescription: Check totals.\n---\n"
+                +"Check each value.\n".repeat(60)+"Keep the final check.";
+        runs.completed(finishedTask(run),new CompletionReport(CompletionVerdict.PASS,"```markdown\n"+draft+"\n```\nDraft ready."));
+        verify(plans).createWorkflowExecution(any(),eq(1),anyInt(),
+                argThat(text->text.contains("Held-out input")&&text.contains(draft)&&!text.contains("Training input")),anySet(),anySet());
+
+        var invalid=runs.startSkillTrial("Reviewer","Check totals","Training input","Held-out input","Show the calculation");
+        runs.completed(finishedTask(invalid),new CompletionReport(CompletionVerdict.PASS,"An incomplete draft"));
+        verify(plans,times(1)).createWorkflowExecution(any(),eq(1),anyInt(),anyString(),anySet(),anySet());
+        assertThat(jdbc.queryForObject("SELECT state FROM workflow_execution WHERE id=?",String.class,invalid.id)).isEqualTo("FAILED");
+    }
+
     @Test void acceptedMethodUsesFreshInputForEachRun() {
         var method=GoalMethod.from(Map.of("name","Brief editor","purpose","Write a short report","inputs","Approved notes",
                 "steps","Group by topic","output","Summary","checks","Check every claim","exceptions","Flag any missing notes"));

@@ -603,6 +603,7 @@ window.aiwGoalBusiness=({api,node,local,ready})=>{
         node('p',local('样例任务','Sample task')+' · '+f.sample,'business-text'),
         node('p',local('验收条件','Acceptance criteria')+' · '+f.checks,'business-text'),
         help(local('费用上限','Cost limit')+' · '+f.currency+' '+f.limit));
+      if(f.trialInput)panel.append(node('p',local('独立试岗样例','Separate trial sample')+' · '+f.trialInput,'business-text'));
       const evidence=node('details',null,'business-history');
       evidence.append(node('summary',local('能力缺口依据','Capability gap evidence')));
       for(const src of JSON.parse(f.evidence)){
@@ -616,6 +617,12 @@ window.aiwGoalBusiness=({api,node,local,ready})=>{
         node('p',review.fields.assessment,'business-text'),help(local('已登记费用','Recorded cost')+' · '+f.currency+' '+review.fields.cost));
       const decision=trial.decisionId?entries[trial.decisionId-1]:null;
       if(decision?.fields.reference)panel.append(help(local('决定依据','Decision reference')+' · '+decision.fields.reference));
+      const execution=entries.find(e=>e.kind==='TRIAL_START'&&e.target===proposal.id)?.fields.executionId;
+      if(execution){
+        const results=node('a',local('查看 Skill 草稿和试岗结果','View Skill draft and trial result'),'btn ghost');
+        results.href='/ui/workflows?'+new URLSearchParams({execution});
+        panel.append(results);
+      }
       if(editable){
         const controls=line();
         if(trial.state==='DRAFT')controls.append(action('TRIAL_START',proposal.id,null,true),action('TRIAL_REJECT',proposal.id));
@@ -860,6 +867,10 @@ window.aiwGoalBusiness=({api,node,local,ready})=>{
       ask(local('岗位职责','Role duties'),'duties','',500);
       inputs.append(field(local('用虚构资料编写样例任务','Trial task with synthetic input'),'sample','',1500,{required:true,rows:3}),
         field(local('试岗通过条件','Trial acceptance criteria'),'checks','',1500,{required:true,rows:3}));
+      inputs.append(field(local('独立试岗样例（可选，使用不同的虚构资料）','Separate trial sample (optional, use different synthetic data)'),
+        'trialInput','',1500,{rows:3}),
+        help(local('填写后，批准试岗会安排员工先起草 Skill，再用独立样例交付试岗结果。',
+          'When filled in, approval sends the Skill draft and the separate sample to two successive tasks.')));
       ask(local('费用上限（可填零）','Cost limit (zero allowed)'),'limit','0',19);
       ask(local('币种代码','Currency code'),'currency','',3);
     }
@@ -869,8 +880,11 @@ window.aiwGoalBusiness=({api,node,local,ready})=>{
       ask(local('对照验收条件的判断','Assessment against the criteria'),'assessment','',500);
       ask(local('已核对费用','Verified cost')+' · '+prior.fields.currency,'cost','0',19);
     }
-    if(kind==='TRIAL_START')inputs.append(help(local('批准使用样例试岗。把样例交给候选方后，在这里登记结果与实际费用。',
-      'Approve the sample trial. Give the sample to the candidate and record the result and cost here.')));
+    if(kind==='TRIAL_START')inputs.append(help(prior.fields.trialInput
+      ?local('批准后会派发两个文字任务并使用模型。试岗费用由你核对登记，运行中不会按此金额自动停止。',
+        'Approval dispatches two model-powered text tasks. Verify and record the cost here. The recorded limit does not automatically stop execution.')
+      :local('批准使用样例试岗。把样例交给候选方后，在这里登记结果与实际费用。',
+        'Approve the sample trial. Give the sample to the candidate and record the result and cost here.')));
     if(kind==='REUSE_GRANT'){
       const used=(data.reuse||[]).filter(row=>row.replyId===id).map(row=>row.purpose);
       choose(local('获准用途','Approved purpose'),'purpose',['CASE','RENEWAL'].filter(key=>!used.includes(key)).map(key=>[key,reusePurpose(key)]));

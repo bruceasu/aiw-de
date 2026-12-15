@@ -128,6 +128,11 @@ public record GoalDelivery(GoalBusiness.Detail business, Source source, List<Ent
         return proposal;
     }
 
+    String trialExecution(int proposalId) {
+        var start=related("TRIAL_START",proposalId);
+        return start==null?null:start.fields.get("executionId");
+    }
+
     private static void choice(String value,String... allowed) {
         if(!List.of(allowed).contains(value))throw new IllegalArgumentException("Choose one of the listed options.");
     }
@@ -154,7 +159,8 @@ public record GoalDelivery(GoalBusiness.Detail business, Source source, List<Ent
             default -> throw new IllegalArgumentException("Unknown delivery action.");
         };
         boolean hasReason=Set.of("REVIEW","REPLY").contains(add.kind) && add.fields!=null && add.fields.containsKey("reason");
-        if(add.fields==null || !add.fields.keySet().containsAll(keys) || add.fields.size()!=keys.size()+(hasReason?1:0))
+        boolean hasTrialInput=add.kind.equals("TRIAL_PROPOSAL") && add.fields!=null && add.fields.containsKey("trialInput");
+        if(add.fields==null || !add.fields.keySet().containsAll(keys) || add.fields.size()!=keys.size()+(hasReason||hasTrialInput?1:0))
             throw new IllegalArgumentException("Check the fields for this action.");
         var fields=new LinkedHashMap<String,String>();
         for(String key:keys) {
@@ -193,6 +199,12 @@ public record GoalDelivery(GoalBusiness.Detail business, Source source, List<Ent
             fields.put("amount",new BigDecimal(amount).toPlainString());
         }
         if(add.kind.equals("TRIAL_PROPOSAL")) {
+            if(hasTrialInput) {
+                String trialInput=GoalBusiness.text(add.fields.get("trialInput"),1500,false);
+                if(trialInput.equals(fields.get("sample")))
+                    throw new IllegalArgumentException("Use a different sample for the trial.");
+                if(!trialInput.isEmpty())fields.put("trialInput",trialInput);
+            }
             trialMoney(fields.get("limit"));
             String currency=fields.get("currency").toUpperCase(Locale.ROOT);
             try { Currency.getInstance(currency); }

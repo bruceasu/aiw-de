@@ -814,6 +814,31 @@ class GoalBusinessTest {
         var exited=decide.apply(passed,"TRIAL_EXIT");
         assertThat(exited.hiringTrials().getLast().state()).isEqualTo("EXITED");
         assertThatThrownBy(()->service.trialRole(OWNER,id,3)).isInstanceOf(IllegalStateException.class);
+
+        var withTrialInput=new java.util.HashMap<>(fields);
+        String trialInput="Synthetic rows C = 4 and D = 1.";
+        withTrialInput.put("trialInput",trialInput);
+        var next=tx.execute(s->service.recordDelivery(OWNER,id,command(exited,"TRIAL_PROPOSAL",null,withTrialInput)));
+        int proposal=next.hiringTrials().getLast().proposalId();
+        verify(runs,never()).startSkillTrial(anyString(),anyString(),anyString(),anyString(),anyString());
+        var execution=new WorkflowRuns.Run();
+        execution.id="FP-skill-trial";
+        execution.state="RUNNING";
+        doReturn(execution).when(runs).startSkillTrial(fields.get("name"),fields.get("duties"),fields.get("sample"),trialInput,fields.get("checks"));
+        var view=mock(WorkflowRuns.View.class);
+        when(view.run()).thenReturn(execution);
+        doReturn(view).when(runs).view(execution.id);
+        var started=decide.apply(next,"TRIAL_START");
+        assertThat(started.trialExecution(proposal)).isEqualTo(execution.id);
+        assertThatThrownBy(()->tx.execute(s->service.recordDelivery(OWNER,id,command(started,"TRIAL_REVIEW",proposal,result))))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("finish");
+        execution.state="COMPLETED";
+        assertThatThrownBy(()->tx.execute(s->service.recordDelivery(OWNER,id,command(started,"TRIAL_REVIEW",proposal,result))))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("work product");
+        execution.events.add(new WorkflowRuns.Event(1,"draft","RESULT","Skill draft",List.of()));
+        execution.events.add(new WorkflowRuns.Event(2,"trial","RESULT","Trial result",List.of()));
+        var approved=tx.execute(s->service.recordDelivery(OWNER,id,command(started,"TRIAL_REVIEW",proposal,result)));
+        assertThat(approved.hiringTrials().getLast().state()).isEqualTo("PASSED");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM worker_team_member",Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_task",Integer.class)).isEqualTo(2);
     }

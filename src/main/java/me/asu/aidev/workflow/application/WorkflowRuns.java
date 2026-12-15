@@ -240,6 +240,8 @@ public class WorkflowRuns {
         public String id,definitionId,actor,state,current,taskId,context,location,planSourceDigest;
         public long version,definitionVersion;
         public Spec spec;
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+        public boolean skillTrial;
         public int sequence;
         public Map<String,Integer> visits=new LinkedHashMap<>();
         public List<Event> events=new ArrayList<>();
@@ -541,8 +543,24 @@ public class WorkflowRuns {
         return delegationKey(agent,request,"secretary");
     }
     private void requireOrdinaryRequest(String request) {
-        if(request!=null&&(request.startsWith("caretaker:")||request.startsWith(AGENT_PROJECT_REQUEST)))
+        if(request!=null&&(request.startsWith("caretaker:")||request.startsWith(AGENT_PROJECT_REQUEST)||request.startsWith("skill-trial:")))
             throw new IllegalArgumentException("Reserved request identifier");
+    }
+
+    @Transactional public Run startSkillTrial(String name,String duties,String example,String trialInput,String checks) {
+        String goal="Prepare and test a Skill for "+name;
+        var spec=new Spec(goal,goal,"draft",List.of(
+                new Node("draft","Draft the Skill",Kind.TASK,"""
+                        Use the role duties and example to write a reusable Skill in Easy English.
+                        Return only the full SKILL.md as text, with name and description in YAML front matter.
+                        Keep it within 7000 characters. Leave example facts out of the Skill.
+                        """+"\nRole duties:\n"+duties+"\nExample:\n"+example,"trial",Map.of(),null,Assignment.GENERAL,List.of("skill-creator")),
+                new Node("trial","Run the sample with the draft Skill",Kind.TASK,"""
+                        Apply the full draft Skill to the new sample below. Return the actual work product and a short
+                        check against the acceptance criteria. Point out missing facts and checks you could not make.
+                        """+"\nNew sample:\n"+trialInput+"\nAcceptance criteria:\n"+checks,"done",Map.of(),null,Assignment.GENERAL,List.of()),
+                new Node("done","Ready for owner review",Kind.END,"",null,Map.of(),null,null,List.of())),List.of());
+        return start("skill-trial:"+UUID.randomUUID(),AuthorityRepository.hash(db.encode(spec)),null,0,spec,"",null);
     }
     private String delegationKey(AuthorityBoundary.Principal agent,String request,String purpose) {
         if(!agent.equals(boundary.optionalPrincipal()))throw new SecurityException("Current authenticated Agent required");
@@ -797,6 +815,7 @@ public class WorkflowRuns {
         if(!planStore.transition(plan.id(),plan.version(),WorkflowPlan.State.DRAFT,WorkflowPlan.State.CONFIRMED,actor,"Start workflow execution",Instant.now()))
             throw new IllegalStateException("Execution changed while starting");
         var run=new Run();run.id=plan.id();run.actor=actor;run.definitionId=definition;run.definitionVersion=definitionVersion;
+        run.skillTrial=request.startsWith("skill-trial:");
         run.planSourceDigest=AuthorityRepository.hash(db.jdbc().queryForObject("SELECT spec_json FROM flexible_workflow_plan WHERE id=?",String.class,plan.id()));
         run.spec=spec;run.current=spec.entry();run.state="RUNNING";run.context=input;run.location=locations.allocate(run.id,declaredLocation);
         if(workspaceTools){
@@ -1450,7 +1469,10 @@ public class WorkflowRuns {
                 instruction+="\nAcceptance criteria:\n"+member.settings().acceptance();
         }
         if(run.spec.checkBrief())instruction+="\n"+WeeklyBrief.source(run).instructions();
-        instruction+=dispatchHandoff(run,16384-instruction.length());
+        if(run.skillTrial&&node.key().equals("trial")) {
+            var draft=run.events.stream().filter(e->e.type().equals("RESULT")&&e.node().equals("draft")).findFirst().orElseThrow();
+            instruction+="\nFull draft Skill (reference text):\n"+draft.content();
+        } else instruction+=dispatchHandoff(run,16384-instruction.length());
         List<Material> references;
         try {
             run.lessonIds=team.relevantLessons(member,run.location,run.spec.goal()+" "+node.instruction()+" "+run.context,node.requiredSkills());
@@ -1601,6 +1623,16 @@ public class WorkflowRuns {
             return;
         }
         var node=node(run);String next=node.next();
+        String summary=report.summary();
+        if(run.skillTrial&&node.key().equals("draft")) {
+            summary=skillTrialDraft(summary);
+            if(summary==null) {
+                run.state="FAILED";
+                event(run,"DRAFT_RESULT",report.summary());
+                event(run,"FAILED","The draft must contain a complete SKILL.md with name and description within 7000 characters.");
+                return;
+            }
+        }
         if(run.spec.checkBrief()) {
             var check=WeeklyBrief.source(run).check(report.summary(),db);
             event(run,"BRIEF_CHECK",db.encode(check));
@@ -1625,8 +1657,24 @@ public class WorkflowRuns {
                 run.state="FAILED";event(run,"FAILED","Invalid decision result: "+report.summary());return;
             }
         }
-        event(run,"RESULT",report.summary());
+        event(run,"RESULT",summary);
         run.completedTaskId=actualTask;run.current=next;run.taskId=null;advanceWorkflow(run);
+    }
+
+    static String skillTrialDraft(String report) {
+        String draft=report.strip().replace("\r\n","\n");
+        if(draft.startsWith("```")) {
+            int opening=draft.indexOf('\n');
+            int closing=draft.indexOf("\n```",opening+1);
+            if(opening<0||closing<0)return null;
+            draft=draft.substring(opening+1,closing).strip();
+        }
+        if(draft.length()>7000||!draft.startsWith("---\n"))return null;
+        int end=draft.indexOf("\n---\n",4);
+        if(end<0||draft.substring(end+5).isBlank())return null;
+        var header=draft.substring(4,end).lines().toList();
+        return header.stream().anyMatch(line->line.matches("name:\\s*[a-z0-9]+(?:-[a-z0-9]+)*"))
+                &&header.stream().anyMatch(line->line.matches("description:\\s*\\S.*"))?draft:null;
     }
     private WorkTask currentTask(Run run) {
         if(run.taskId==null)return null;
