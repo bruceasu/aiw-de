@@ -51,24 +51,29 @@ class TeamMemberSettingsTest {
         var connection=new org.springframework.jdbc.datasource.SingleConnectionDataSource("jdbc:sqlite::memory:",true);
         try {
             var jdbc=new org.springframework.jdbc.core.JdbcTemplate(connection);
-            jdbc.execute("CREATE TABLE worker_team_member(id TEXT,actor TEXT)");
-            jdbc.execute("CREATE TABLE worker_team_experience(task_id TEXT,actor TEXT,member_id TEXT,run_id TEXT,experience TEXT,created_ms INTEGER)");
-            jdbc.execute("CREATE TABLE execution_attempt(id TEXT,task_id TEXT,completion_verdict TEXT)");
             new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
-                    new org.springframework.core.io.ClassPathResource("db/migration/V2__worker_team_review.sql")).execute(connection);
-            jdbc.execute("CREATE TABLE workflow_execution(id TEXT,actor TEXT,run_json TEXT)");
-            jdbc.execute("CREATE TABLE worker_team_task(task_id TEXT,run_id TEXT,node_key TEXT)");
-            jdbc.execute("CREATE TABLE worker_team_assignment(run_id TEXT,node_key TEXT,member_id TEXT,profile_json TEXT)");
-            jdbc.update("INSERT INTO worker_team_member VALUES('member','owner')");
+                    new org.springframework.core.io.ClassPathResource("db/migration/V1__initial_schema.sql")).execute(connection);
+            jdbc.execute("PRAGMA foreign_keys=ON");
+            jdbc.update("""
+                    INSERT INTO worker_team_member(id,actor,name,purpose,skills_json,notes,revision,state,created_ms,updated_ms)
+                    VALUES('member','owner','Member','Work','[]','',1,'ACTIVE',1,1)
+                    """);
             var db=new AuthorityRepository(jdbc);
             var member=new TeamMembers.Profile("member",3,"Frozen name","Work",List.of(),"","ACTIVE",null);
             var skillProfile=new TeamMembers.Profile("member",4,"Skill holder","Work",List.of("news-skill"),"","ACTIVE",null);
             for(var id:List.of("project","skill","keyword","unrelated","other-owner")){
                 String actor=id.equals("other-owner")?"other":"owner";
                 String location=Set.of("project","other-owner").contains(id)?"news-project":"other-project";
-                jdbc.update("INSERT INTO workflow_execution VALUES(?,?,?)",id,actor,db.encode(Map.of("location",location)));
-                jdbc.update("INSERT INTO worker_team_task VALUES(?,?,'step')",id,id);
+                jdbc.update("""
+                        INSERT INTO workflow_execution(id,actor,version,state,run_json,updated_ms,request_id,request_digest)
+                        VALUES(?,?,1,'COMPLETED',?,1,?,'digest')
+                        """,id,actor,db.encode(Map.of("location",location)),id);
+                jdbc.update("""
+                        INSERT INTO work_task(id,task_type,state,subject_type,subject_id,priority,created_at_epoch_ms,updated_at_epoch_ms)
+                        VALUES(?,'EXTERNAL_WORK','COMPLETED','flexible-plan',?,0,1,1)
+                        """,id,id);
                 jdbc.update("INSERT INTO worker_team_assignment VALUES(?,'step','member',?)",id,db.encode(id.equals("skill")?skillProfile:member));
+                jdbc.update("INSERT INTO worker_team_task VALUES(?,?,'step')",id,id);
                 jdbc.update("INSERT INTO worker_team_experience VALUES(?,?,'member',?,?,?)",id,actor,id,
                         id.equals("keyword")?"A JSON export lesson":"A precise data lesson",id.equals("project")?1:10);
             }

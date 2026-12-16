@@ -30,7 +30,7 @@
 | 了解模块、数据库迁移和扩展方法 | [平台实现与扩展](current-zh/PLATFORM-IMPLEMENTATION.md) |
 | 查询接口、鉴权、请求和响应 | [Control Plane API](current-zh/CONTROL-PLANE-API.md) |
 | 接入 Worker 或查看参考 Demo | [Worker 接入与示例](../workers/README.md) · [Worker Protocol v1](current-zh/CONTROL-PLANE-API.md#worker-protocol-v1) |
-| 核对图执行和软件交付契约 | [工作流执行契约](WORKFLOW-GRAPHS.md) |
+| 创建独立任务、核对依赖和交付 | [任务控制平面](current-zh/TASK-CONTROL-PLANE.md) |
 | 实现员工、技能、运行时或本地交接 | [员工手册](../../employ/docs/WORKER-GUIDE.md) · [Python 员工实现](../../employ/docs/IMPLEMENTATION.md) |
 | 对照知识载体设计与秘书接入接口 | [知识载体需求](aiw-knowledge-carrier-requirements.md) · [秘书知识交接](../../personal-secretary/docs/personal-secretary-knowledge-handoff.md) |
 

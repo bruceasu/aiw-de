@@ -8,8 +8,10 @@
 <section class="card console-list" data-pending-inbox>
   <h2 data-console-icon="questions">Pending decisions and replies</h2>
   <p class="help">Workflow questions, Worker questions and fixed-operation requests are shown together. Each source shows up to 100 records. Opening a record does not approve or execute anything.</p>
-  <div class="console-list-toolbar"><label class="field"><span>Show pending records</span><select data-pending-filter><option value="all">All visible records</option><option value="action">I can respond</option><option value="waiting">Decided or waiting for acknowledgement</option></select></label><label class="field"><span>Search pending records</span><input type="search" data-pending-search></label><button class="btn ghost" type="button" data-pending-refresh>Refresh pending records</button></div>
-  <p class="help" data-pending-status role="status" data-i18n-skip></p><div class="table-wrap"><table aria-label="Pending work"><thead><tr><th scope="col">Record</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody data-pending-records data-i18n-skip></tbody></table></div>
+  <div class="module-workspace">
+    <div class="module-filter-panel"><label class="field"><span>Show pending records</span><select data-pending-filter><option value="all">All visible records</option><option value="action">I can respond</option><option value="waiting">Decided or waiting for acknowledgement</option></select></label><label class="field"><span>Search pending records</span><input type="search" data-pending-search></label><button class="btn ghost" type="button" data-pending-refresh>Refresh pending records</button></div>
+    <div><p class="help" data-pending-status role="status" data-i18n-skip></p><div class="table-wrap"><table aria-label="Pending work"><thead><tr><th scope="col">Record</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody data-pending-records data-i18n-skip></tbody></table></div></div>
+  </div>
 </section>
 <details id="question-workbench"><summary>Question details and execution controls</summary><div class="question-content">
 <section class="question-heading"><div><span class="question-eyebrow">人工协作</span><h2>先处理需要你决定的事</h2><p>控制台、秘书和已绑定的私聊共用同一问题。回答会保留原文，是否继续工作以正式状态为准。</p></div><a th:if="${canOperate}" href="/ui/tasks/new" class="btn ghost">新建任务</a></section>

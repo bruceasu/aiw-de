@@ -26,6 +26,7 @@ public interface WorkTaskRepository {
                            LeaseToken leaseToken, Instant updatedAt);
     void recordControlEvent(String eventId, TaskId id, String attemptId, String action,
                             String actor, String reason, boolean warningConfirmed, Instant createdAt);
+    boolean cancellationRequested(TaskId id, LeaseToken token);
     void linkCorrection(TaskId completedTaskId, TaskId correctionTaskId,
                         String actor, String reason, Instant createdAt);
     List<WorkTask> findBySubjectAndType(String subjectType, String subjectId, TaskType type);

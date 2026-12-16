@@ -5,13 +5,19 @@
 <nav th:replace="~{ui/fragments :: nav('plans')}"></nav><main class="main">
 <header th:replace="~{ui/fragments :: topbar('Task details','Execution history, failures and recovery')}"></header>
 <div class="content workflow-page task-detail-page">
+  <div class="module-workspace">
+  <nav class="module-sections" aria-label="Task sections">
+    <a th:href="@{/ui/plans/{id}(id=${planId})}">Back to plan</a>
+    <a href="#task-progress">Current work</a><a href="#task-history">Execution history</a><a href="#task-delivery">Task deliverables</a>
+  </nav>
+  <div class="module-stack">
   <div class="callout" data-attempt-duration-warning hidden role="status">Long-running task. Check Worker progress; elapsed time alone does not stop execution.</div>
-  <div class="section-title"><a th:href="@{/ui/plans/{id}(id=${planId})}">Back to plan</a><div class="form-actions"><span class="small muted" data-refresh-label th:if="${taskActive}">Refresh in 8s</span><a class="btn ghost small-btn" th:href="@{/ui/plans/{id}/tasks/{taskId}(id=${planId},taskId=${taskDetail.task.id.value})}">Refresh now</a></div></div>
-  <section class="card section" aria-labelledby="task-progress-heading">
+  <section class="card section module-target console-brief" id="task-progress" aria-labelledby="task-progress-heading">
     <div class="section-title"><h2 id="task-progress-heading">Current work</h2>
       <a class="btn ghost small-btn" th:if="${taskProgress != null}"
          th:href="@{/ui/configurations(view='workbench',source=${taskProgress.source},plan=${planId},task=${taskDetail.task.id.value},attempt=${latestAttempt.id})} + '#worker-run'">Open this attempt in Worker Workbench</a>
     </div>
+    <div class="console-task-status"><span class="console-state" th:attr="data-status=${taskDetail.displayState()}" th:text="${taskDetail.displayState()}"></span><span class="small muted" data-refresh-label th:if="${taskActive}">Refresh in 8s</span><a class="btn ghost small-btn" th:href="@{/ui/plans/{id}/tasks/{taskId}(id=${planId},taskId=${taskDetail.task.id.value})}">Refresh now</a></div>
     <p th:text="${taskStage}"></p>
     <p class="help" th:if="${taskProgress != null and taskProgress.connectionDelayed and taskStage != 'Connection delayed; execution state is not confirmed' and taskDetail.displayState() == 'RUNNING'}">Connection delayed; execution state is not confirmed</p>
     <p th:if="${taskDetail.displayState() == 'WAITING_INPUT'}"><a th:href="@{/ui/questions(planId=${planId})}">View pending decisions</a></p>
@@ -91,7 +97,7 @@
     <p data-caretaker-status role="status"></p>
     <pre data-caretaker-report class="task-report" data-i18n-skip hidden></pre>
   </section>
-  <section class="card section"><h2>Execution history</h2><p class="empty" th:if="${#lists.isEmpty(taskDetail.attempts)}">No Worker has claimed this task yet. Check Fleet matching and task prerequisites.</p>
+  <section class="card section module-target" id="task-history"><h2>Execution history</h2><p class="empty" th:if="${#lists.isEmpty(taskDetail.attempts)}">No Worker has claimed this task yet. Check Fleet matching and task prerequisites.</p>
     <article class="task-attempt" th:each="attempt : ${taskDetail.attempts}" data-attempt-duration
              th:attr="data-state=${attempt.state},data-started-at=${attempt.startedAt ?: attempt.createdAt},data-warning-ms=${attemptWarningMs}">
       <div class="section-title"><h3><span>Attempt</span> <span th:text="${attempt.attemptNo}"></span></h3><span class="badge" th:attr="data-status=${attempt.state}" th:text="${attempt.state}"></span></div>
@@ -117,10 +123,10 @@
   <section class="card section" th:unless="${#lists.isEmpty(taskDetail.retries)}"><h2>Manual retries (latest 50)</h2>
     <div class="table-wrap"><table><thead><tr><th>Time</th><th>Actor</th><th>Reason</th></tr></thead><tbody><tr th:each="retry : ${taskDetail.retries}"><td th:text="${retry.requestedAt}"></td><td th:text="${retry.actor}"></td><td th:text="${retry.reason}"></td></tr></tbody></table></div>
   </section>
-  <section class="card section" data-task-outputs th:attr="data-task-id=${taskDetail.task.id.value},data-can-operate=${canOperate},data-csrf=${csrfToken}">
+  <section class="card section module-target" id="task-delivery" data-task-outputs th:attr="data-task-id=${taskDetail.task.id.value},data-can-operate=${canOperate},data-csrf=${csrfToken}">
     <h2>Task deliverables</h2><p class="help">Reports and attachments are saved in the persistent Workspace. Project documents require a passed source review, then a publication plan and confirmation.</p>
     <div data-output-list><p class="muted">Loading deliverables…</p></div>
     <p data-output-status role="status"></p>
   </section>
   <section class="card section"><h2>Task instruction</h2><pre class="task-report" th:text="${taskDetail.task.instruction}"></pre></section>
-</div></main></div><script src="/ui/console.js"></script><script src="/ui/task-detail.js?v=agent-roles-1"></script></body></html>
+</div></div></div></main></div><script src="/ui/console.js"></script><script src="/ui/task-detail.js?v=agent-roles-1"></script></body></html>

@@ -9,7 +9,6 @@ import java.util.Optional;
 import java.util.Set;
 import me.asu.aidev.goal.application.GoalAttachments;
 import me.asu.aidev.goal.application.GoalImages;
-import me.asu.aidev.goal.application.GoalMethod;
 import me.asu.aidev.authority.AuthorityBoundary;
 import me.asu.aidev.authority.AuthorityRepository;
 import me.asu.aidev.execution.config.AgentFactorySettings;
@@ -108,10 +107,8 @@ class WorkflowBusinessRoutingTest {
         assertThat(jdbc.queryForObject("SELECT state FROM workflow_execution WHERE id=?",String.class,invalid.id)).isEqualTo("FAILED");
     }
 
-    @Test void acceptedMethodUsesFreshInputForEachRun() {
-        var method=GoalMethod.from(Map.of("name","Brief editor","purpose","Write a short report","inputs","Approved notes",
-                "steps","Group by topic","output","Summary","checks","Check every claim","exceptions","Flag any missing notes"));
-        var saved=runs.save(null,0,method.workflow());
+    @Test void reusableWorkflowUsesFreshInputForEachRun() {
+        var saved=runs.save(null,0,new WorkflowRuns.Spec("Brief editor","Write a short report","input",briefSteps(),List.of()));
         var first=runs.start("order-one",saved.id(),saved.version(),"First trial",null);
         var second=runs.start("order-two",saved.id(),saved.version(),"Second trial",null);
         assertThat(first.state).isEqualTo("WAITING_USER");
@@ -138,9 +135,8 @@ class WorkflowBusinessRoutingTest {
     }
 
     @Test void knowledgeIsFrozenForOnlyOneExecutionAndCountsAgainstSourceLimits() {
-        var method=GoalMethod.from(Map.of("name","Research","purpose","Summarize the records","inputs","This week",
-                "steps","Read the facts","output","One page","checks","Cite versions","exceptions","Stop if missing"));
-        var saved=runs.save(null,0,method.workflow());
+        var spec=new WorkflowRuns.Spec("Research","Summarize the records","input",briefSteps(),List.of());
+        var saved=runs.save(null,0,spec);
         var material=new WorkflowRuns.Material("knowledge","KB doc_A","Confidential fact A",null);
         var ref=new WorkflowKnowledge.Ref("doc_A","rev_1",material.digest());
         var snapshot=new WorkflowKnowledge.Snapshot(ref,"A","2026-06-02T08:00:00Z","current",
@@ -162,7 +158,6 @@ class WorkflowBusinessRoutingTest {
         var b=runs.control(second.id,second.version,"answer","For next week");
         assertThat(runs.sources(finishedTask(b))).isEmpty();
         assertThat(b.events).noneMatch(event->event.type().equals("KNOWLEDGE"));
-        var spec=method.workflow();
         var full=runs.save(null,0,new WorkflowRuns.Spec(spec.title(),spec.goal(),spec.entry(),spec.nodes(),
                 java.util.Collections.nCopies(8,new WorkflowRuns.Material("knowledge","Shared","General",null))));
         assertThatThrownBy(()->runs.start("kb-full",full.id(),full.version(),"{}",null,List.of(),snapshot))
@@ -178,9 +173,14 @@ class WorkflowBusinessRoutingTest {
     }
 
     private List<WorkflowRuns.Node> briefSteps() {
-        return GoalMethod.from(Map.of("name","Brief editor","purpose","Write a brief","inputs","This week",
-                "steps","Read the facts","output","Three findings","checks","Check claims","exceptions","Stop if missing"))
-                .workflow().nodes();
+        return List.of(
+                new WorkflowRuns.Node("input","New input",WorkflowRuns.Kind.ASK,"Provide approved notes","work",null,null,null,List.of()),
+                new WorkflowRuns.Node("work","Brief editor",WorkflowRuns.Kind.TASK,"Summarize the notes","review",null,null,
+                        WorkflowRuns.Assignment.GENERAL,List.of(),false,List.of(),"Check every claim"),
+                new WorkflowRuns.Node("review","Review",WorkflowRuns.Kind.ASK,"Check every claim",null,
+                        Map.of("Accept","done","Request changes","changes"),null,null,List.of()),
+                new WorkflowRuns.Node("changes","Changes",WorkflowRuns.Kind.ASK,"What should change?","work",null,null,null,List.of()),
+                new WorkflowRuns.Node("done","Done",WorkflowRuns.Kind.END,"",null,Map.of(),null,null,List.of()));
     }
 
     private String report(String version,String risk) {
@@ -379,29 +379,6 @@ class WorkflowBusinessRoutingTest {
         assertThat(waiting.current).isEqualTo("review");
         assertThat(waiting.state).isEqualTo("WAITING_USER");
         verify(plans,times(2)).createWorkflowExecution(any(),anyInt(),anyInt(),anyString(),anySet(),anySet());
-    }
-
-    @Test void oneScheduledOccurrenceReplaysItsTaskAndResultAndTheNextDayStartsNewWork() {
-        jdbc.execute("CREATE TABLE workflow_schedule(id TEXT PRIMARY KEY,actor TEXT,state TEXT,next_ms INTEGER,spec_json TEXT)");
-        long due=Instant.parse("2025-01-06T00:00:00Z").toEpochMilli();
-        var spec=new WorkflowRuns.Spec("Report","Write a report","write",List.of(
-                new WorkflowRuns.Node("write","Write",WorkflowRuns.Kind.TASK,"Summarize the week","end",Map.of(),null,WorkflowRuns.Assignment.GENERAL,List.of()),
-                new WorkflowRuns.Node("end","End",WorkflowRuns.Kind.END,"",null,Map.of(),null,null,List.of())),List.of());
-        jdbc.update("INSERT INTO workflow_schedule VALUES('daily','owner','ACTIVE',?,?)",due,new AuthorityRepository(jdbc).encode(spec));
-        var first=runs.startScheduled("daily",due);
-        assertThat(runs.startScheduled("daily",due).taskId).isEqualTo(first.taskId);
-        runs.completed(finishedTask(first),new CompletionReport(CompletionVerdict.PASS,"Report version 1"));
-        var replay=runs.startScheduled("daily",due);
-        assertThat(replay.id).isEqualTo(first.id);
-        assertThat(replay.state).isEqualTo("COMPLETED");
-        assertThat(replay.events).filteredOn(event->event.type().equals("RESULT"))
-                .extracting(WorkflowRuns.Event::content).containsExactly("Report version 1");
-        verify(plans).createWorkflowExecution(any(),anyInt(),anyInt(),anyString(),anySet(),anySet());
-
-        long next=WorkflowSchedules.next("DAILY","Asia/Tokyo","09:00",1,due);
-        jdbc.update("UPDATE workflow_schedule SET next_ms=?",next);
-        assertThat(runs.startScheduled("daily",next).id).isNotEqualTo(first.id);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM workflow_execution",Integer.class)).isEqualTo(2);
     }
 
     @Test void simpleTaskDispatchesOneTaskAndCompletesWithoutAnEndNode() {

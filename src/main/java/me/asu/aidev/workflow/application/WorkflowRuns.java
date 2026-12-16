@@ -492,7 +492,7 @@ public class WorkflowRuns {
                     spec.simpleTask(),GoalImages.merge(spec.images(),images),spec.nodeImages(),spec.checkBrief());
         }
         String citation=knowledge==null?null:knowledge.citation()+"\nSnapshot SHA-256: "+knowledge.reference().digest();
-        return start(request,digest,definitionId,expectedVersion,spec,input,location,null,null,0,null,null,citation);
+        return start(request,digest,definitionId,expectedVersion,spec,input,location,null,null,null,citation);
     }
     @Transactional public Run simple(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<Material> sources) {
         return simple(request,instruction,location,memberId,assignment,requiredSkills,sources,false);
@@ -688,7 +688,7 @@ public class WorkflowRuns {
         var checks=project.commands().stream().map(GuardContract.Command::id).toList();
         var spec=new Spec(project.project().name(),task,"task",List.of(new Node("task","Task",Kind.TASK,task,
             null,Map.of(),null,Assignment.AUTO,List.of(),true,checks,null)),materials,project.commands(),false,true,images,Map.of());
-        start(key,digest,null,0,spec,"",project.location(),agent,null,0,null,project,null);
+        start(key,digest,null,0,spec,"",project.location(),agent,null,project,null);
     }
     @Transactional public Map<String,Object> wishDelegation(AuthorityBoundary.Principal agent,String request) {
         String key=AGENT_PROJECT_REQUEST+delegationKey(agent,request,"agent-project");
@@ -738,18 +738,7 @@ public class WorkflowRuns {
         return start(request,digest,definition,definitionVersion,spec,input,declaredLocation,null);
     }
     private Run start(String request,String digest,String definition,long definitionVersion,Spec spec,String input,String declaredLocation,AuthorityBoundary.Principal agent) {
-        return start(request,digest,definition,definitionVersion,spec,input,declaredLocation,agent,null,0,null);
-    }
-    /** Background startup reads the original arrangement, never an invented human session. */
-    @Transactional public Run startScheduled(String schedule,long due) {
-        if(due>System.currentTimeMillis())throw new IllegalStateException("Schedule is not due");
-        boundary.lock();var row=db.jdbc().queryForMap("SELECT * FROM workflow_schedule WHERE id=? AND state='ACTIVE' AND next_ms=?",schedule,due);
-        var spec=db.decode((String)row.get("spec_json"),Spec.class);
-        if(spec.nodes().stream().anyMatch(Node::workspaceTools)||!spec.commands().isEmpty())throw new SecurityException("Schedules do not grant file or command authority");
-        String request=UUID.nameUUIDFromBytes(("schedule:"+schedule+":"+due).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
-        String digest=AuthorityRepository.hash(db.encode(Arrays.asList(schedule,due,spec)));
-        var previous=replay((String)row.get("actor"),request,digest);if(previous!=null)return previous;
-        return start(request,digest,null,0,spec,"Scheduled arrangement: "+schedule+"\nOriginal time: "+java.time.Instant.ofEpochMilli(due),null,null,schedule,due,null);
+        return start(request,digest,definition,definitionVersion,spec,input,declaredLocation,agent,null);
     }
     @Transactional public Run startCaretaker(String task, String attempt, String actor, Material evidence) {
         String request="caretaker:"+attempt;
@@ -771,20 +760,19 @@ public class WorkflowRuns {
         String instruction=WorkflowEditorService.CARETAKER_PROMPT;
         var spec=new Spec("Manager diagnosis",instruction,"diagnose",List.of(
                 new Node("diagnose","Diagnose task failure",Kind.TASK,instruction,null,Map.of(),null,Assignment.GENERAL,List.of())),List.of(evidence),List.of(),false,true);
-        return start(request,digest,null,0,spec,"",null,null,null,0,task);
+        return start(request,digest,null,0,spec,"",null,null,task);
     }
-    private Run start(String request,String digest,String definition,long definitionVersion,Spec spec,String input,String declaredLocation,AuthorityBoundary.Principal agent,String schedule,long due,String failedTask) {
-        return start(request,digest,definition,definitionVersion,spec,input,declaredLocation,agent,schedule,due,failedTask,null,null);
+    private Run start(String request,String digest,String definition,long definitionVersion,Spec spec,String input,String declaredLocation,AuthorityBoundary.Principal agent,String failedTask) {
+        return start(request,digest,definition,definitionVersion,spec,input,declaredLocation,agent,failedTask,null,null);
     }
-    private Run start(String request,String digest,String definition,long definitionVersion,Spec spec,String input,String declaredLocation,AuthorityBoundary.Principal agent,String schedule,long due,String failedTask,
+    private Run start(String request,String digest,String definition,long definitionVersion,Spec spec,String input,String declaredLocation,AuthorityBoundary.Principal agent,String failedTask,
             me.asu.aidev.software.SecretaryWishWorkspace.ApprovedProject wishProject,String citation) {
-        if((agent!=null||schedule!=null)&&spec.nodes().stream().anyMatch(n->!n.sharedTools().isEmpty()))
+        if((agent!=null)&&spec.nodes().stream().anyMatch(n->!n.sharedTools().isEmpty()))
             throw new SecurityException("Shared tool grants require an administrator starting the workflow in the Console.");
         String actor=failedTask!=null?db.jdbc().queryForObject("SELECT o.actor FROM work_task t JOIN plan_run_owner o ON o.plan_id=t.subject_id WHERE t.id=?",String.class,failedTask):
-                schedule!=null?db.jdbc().queryForObject("SELECT actor FROM workflow_schedule WHERE id=? AND state='ACTIVE' AND next_ms=?",String.class,schedule,due):agent==null?actor():db.actor(agent.owner());
+                agent==null?actor():db.actor(agent.owner());
         input=input==null?"":input;
         if(spec.checkBrief()) {
-            if(schedule!=null)throw new IllegalArgumentException("A checked brief needs a new source for each manual start.");
             if(declaredLocation!=null&&!declaredLocation.isBlank())throw new IllegalArgumentException("Leave the working location empty for a text brief.");
             WeeklyBrief.source(input,citation==null?null:spec.sources().getLast());
         }
@@ -804,7 +792,6 @@ public class WorkflowRuns {
                 :plans.getObject().draft(new WorkflowPlanSpec(spec.goal(),WorkflowPlanSpec.Source.MANAGER,steps,declaredLocation),actor);
         var binding=new NativePlanOwners.Bind(UUID.randomUUID().toString(),plan.id(),plan.version());
         if(failedTask!=null)owners.bindCaretaker(binding,failedTask);
-        else if(schedule!=null)owners.bindScheduled(binding,schedule,due);
         else if(agent==null)owners.bind(binding);
         else {
             if(workspaceTools&&wishProject==null)throw new SecurityException("Delegation does not grant file or command authority");
@@ -908,6 +895,7 @@ public class WorkflowRuns {
     /** Keep the lease and resource reservations: a timeout is not proof that the process stopped. */
     @Transactional public boolean interrupted(TaskId taskId,String reason) {
         var task=tasks.find(taskId).orElseThrow();
+        if(me.asu.aidev.work.application.WorkTaskService.direct(task))return false;
         if(!manages(task.subjectId()))return false;
         var run=load(task.subjectId(),false);
         if(run.taskId!=null&&currentTask(run).id().equals(taskId)&&Set.of("RUNNING","PAUSED").contains(run.state)) {

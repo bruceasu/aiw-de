@@ -11,6 +11,13 @@
   <header th:replace="~{ui/fragments :: topbar('Agent 身份与证书','配对独立 Agent，并管理远程客户端证书信任')} "></header>
   <div class="content">
     <p id="agent-feedback" class="authority-feedback" role="status" aria-live="polite" hidden></p>
+    <div class="module-workspace">
+      <aside class="module-sections" aria-label="Agent 管理入口">
+        <div class="console-reading"><span>已登记代理</span><strong th:text="${#lists.size(agents)}">0</strong></div>
+        <a href="#agent-roster">已配对的代理</a>
+        <a href="/ui/authority">打开 Agent 权限</a>
+      </aside>
+      <div class="module-stack">
     <section class="card agent-invitation-section" id="agent-invitation-editor" hidden>
       <h2>创建一次性配对邀请</h2>
       <p>本机档案只接受回环连接和一次性邀请。远程档案要求 HTTPS、Control Plane TLS 服务端证书和 Agent 客户端 mTLS 证书；证书由部署的 CA 签发，Control Plane 固定配对时的客户端证书指纹。Agent 配对后先进入待批准状态；随后可在此页一次确认注册、精确 Grant 和当前进程启用。</p>
@@ -31,11 +38,11 @@
         <pre class="agent-pairing-code"><code id="agent-pairing-code"></code></pre>
       </section>
     </section>
-    <section class="card agent-paired-section console-list">
+    <section class="card agent-paired-section console-list module-target" id="agent-roster">
       <div class="section-title"><h2 data-console-icon="agents">已配对的代理</h2><button type="button" class="btn primary" id="agent-invitation-open">创建配对邀请</button></div>
       <p>在这里确认身份、启用或停用当前进程。通过「Agent 权限」查看或调整秘书的业务授权。</p>
       <div class="table-wrap"><table aria-label="已配对的代理"><thead><tr><th scope="col">Agent</th><th scope="col">连接类型</th><th scope="col">状态</th><th scope="col">管理</th></tr></thead><tbody id="agent-list">
-        <tr th:each="agent : ${agents}" th:attr="data-agent-id=${agent['agent_id']},data-agent-active=${agent['identity_kind'] == 'AGENT' and agent['approval_state'] == 'APPROVED'},data-agent-remote=${agent['connection_profile'] == 'REMOTE'}">
+        <tr th:each="agent : ${agents}" th:attr="data-agent-id=${agent['agent_id']},data-agent-active=${agent['identity_kind'] == 'AGENT' and agent['approval_state'] == 'APPROVED'},data-agent-remote=${agent['connection_profile'] == 'REMOTE'},data-console-state=${agent['revoked'] ? 'OFFLINE' : (agent['enabled'] ? 'ACTIVE' : 'WAITING_APPROVAL')}">
           <th scope="row" data-console-icon="agents" th:text="${agent['agent_id']}"></th>
           <td><code th:text="${agent['connection_profile']}"></code></td>
           <td><span class="badge" th:attr="data-status=${agent['revoked'] ? 'OFFLINE' : (agent['enabled'] ? 'ACTIVE' : 'WAITING_APPROVAL')}" th:text="${agent['revoked'] ? '已撤销' : (agent['approval_state'] == 'PENDING' ? '等待授权确认' : (agent['enabled'] ? '已启用' : '已批准，进程未启用'))}"></span></td>
@@ -61,6 +68,7 @@
         <tr th:if="${agents.empty}"><td class="empty" colspan="4">尚无已配对 Agent。</td></tr>
       </tbody></table></div>
     </section>
-    <p class="help"><a href="/ui/authority">打开 Agent 权限</a></p>
+      </div>
+    </div>
   </div>
 </main></div></body></html>

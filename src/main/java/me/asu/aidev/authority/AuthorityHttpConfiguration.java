@@ -44,8 +44,6 @@ public class AuthorityHttpConfiguration implements WebMvcConfigurer {
                         "/agent-factory/profiles/delete","/agent-factory/profile-recommendation").contains(path)
                 || path.matches("/action-permissions/[^/]+/revoke")
                 || path.matches("/questions/(read|reply|budget|control|progress|telegram|inbox)")
-                || path.matches("/workflow-graphs/(read|change|decide|recommend)")
-                || path.matches("/software-development/(proposals|adopt|read)")
                 || path.matches("/agents/[^/]+/(approve-pairing|enable|disable)") || path.matches("/agents/[^/]+/credential/revoke") || path.matches("/agents/[^/]+/certificate-rotations/[^/]+/(approve|reject)") || path.matches("/grants/[^/]+/revoke")
                 || path.matches("/targets/[^/]+/(takeover|return)") || path.matches("/restrictions/[^/]+/revoke")
                 || path.matches("/budgets/[^/]+/supplement") || path.matches("/effects/[^/]+/reconcile")
@@ -112,6 +110,6 @@ public class AuthorityHttpConfiguration implements WebMvcConfigurer {
                 boundary.human(security.actor(session));return true;
             }
             @Override public void afterCompletion(HttpServletRequest request,HttpServletResponse response,Object handler,Exception error) { boundary.human(null); }
-        }).addPathPatterns("/api/r1/**","/ui/authority","/ui/agents","/ui/delegation","/ui/configurations","/ui/questions").order(10);
+        }).addPathPatterns("/api/r1/**","/api/tasks","/api/tasks/**","/ui/authority","/ui/agents","/ui/delegation","/ui/configurations","/ui/questions").order(10);
     }
 }

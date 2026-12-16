@@ -8,9 +8,9 @@
 </head>
 <body><div class="app">
   <nav th:replace="~{ui/fragments :: nav('discussions')}"></nav>
-  <main class="main"><div class="content">
+  <main class="main"><header th:replace="~{ui/fragments :: topbar('Discussions','Find earlier discussions or start a new one.')}"></header><div class="content">
     <p id="discussion-status" class="help" role="status"></p>
-    <section class="card console-list">
+    <section class="card console-list module-catalogue">
       <form id="discussion-search" class="console-list-toolbar">
         <label class="field">Search discussions<input name="q" type="search" maxlength="160"></label>
         <button class="btn ghost" type="submit">Search</button>

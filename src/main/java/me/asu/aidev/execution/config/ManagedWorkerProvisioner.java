@@ -187,6 +187,7 @@ public class ManagedWorkerProvisioner {
             if(Files.isSymbolicLink(slot.status))throw new java.io.IOException("Unsafe status path");
             Files.deleteIfExists(slot.status);
             env.put("AIW_FACTORY_STATUS_FILE",slot.status.toString());env.put("AIW_WORKER_ID",slot.worker);env.remove("AIW_PROCESS_ROLE");env.put("AIW_WORKER_MAX_CONCURRENCY","1");
+            env.put("AIW_WORKER_SCOPE","workflow");
             env.put("AIW_HANDOFF_STORE_ID",planLocations.executionStoreId());
             env.remove("AIW_WORKER_CAPABILITIES");
             env.remove("AIW_DYNAMIC_CONFIG");

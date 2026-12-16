@@ -1047,40 +1047,6 @@ CREATE TABLE question_telegram_update (
  state VARCHAR(24) NOT NULL, PRIMARY KEY(bot_id,update_id)
 );
 
-CREATE TABLE workflow_graph (
- id VARCHAR(96) PRIMARY KEY, owner_id VARCHAR(128) NOT NULL, edit_version BIGINT NOT NULL,
- state VARCHAR(32) NOT NULL, runtime_revision BIGINT NOT NULL DEFAULT 0, runtime_json TEXT NOT NULL
-);
-
-CREATE TABLE workflow_graph_version (
- plan_id VARCHAR(96) NOT NULL, version BIGINT NOT NULL, spec_json TEXT NOT NULL,
- digest VARCHAR(64) NOT NULL, source VARCHAR(128) NOT NULL, reason TEXT NOT NULL,
- PRIMARY KEY(plan_id,version)
-);
-
-CREATE TABLE workflow_graph_request (
- owner_id VARCHAR(128) NOT NULL, request_id VARCHAR(128) NOT NULL, plan_id VARCHAR(96) NOT NULL,
- digest VARCHAR(64) NOT NULL, receipt_json TEXT NOT NULL, PRIMARY KEY(owner_id,request_id)
-);
-
-CREATE TABLE workflow_graph_event (
- plan_id VARCHAR(96) NOT NULL, event_id VARCHAR(128) NOT NULL, execution_id VARCHAR(128),
- kind VARCHAR(64) NOT NULL, payload_json TEXT NOT NULL, created_ms BIGINT NOT NULL,
- PRIMARY KEY(plan_id,event_id)
-);
-
-CREATE TABLE workflow_graph_task (
- task_id VARCHAR(128) PRIMARY KEY, plan_id VARCHAR(96) NOT NULL, execution_id VARCHAR(128) NOT NULL
-);
-
-CREATE INDEX workflow_graph_task_execution ON workflow_graph_task(plan_id,execution_id);
-
-CREATE TABLE workflow_graph_recommendation (
- request_id VARCHAR(128) PRIMARY KEY, plan_id VARCHAR(96) NOT NULL, plan_version BIGINT NOT NULL,
- task_id VARCHAR(128), intent_json TEXT NOT NULL, state VARCHAR(32) NOT NULL,
- candidate_json TEXT, diagnostic TEXT
-);
-
 CREATE TABLE selected_goal_proposal (
  owner_id VARCHAR(128) NOT NULL, request_id VARCHAR(128) NOT NULL, worker_id VARCHAR(128) NOT NULL,
  projection_json TEXT NOT NULL, digest VARCHAR(64) NOT NULL, instance_id VARCHAR(128) NOT NULL,
@@ -1738,27 +1704,6 @@ CREATE TABLE worker_access_credential (
 
 CREATE INDEX worker_access_identity ON worker_access_credential(worker_id,state);
 
-CREATE TABLE workflow_schedule (
- id VARCHAR(36) PRIMARY KEY,
- actor VARCHAR(128) NOT NULL,
- owner_id VARCHAR(64) NOT NULL REFERENCES authority_owner(id),
- request_digest VARCHAR(64) NOT NULL,
- spec_json TEXT NOT NULL,
- repeat_kind VARCHAR(16) NOT NULL,
- zone_id VARCHAR(80) NOT NULL,
- local_time VARCHAR(8) NOT NULL,
- weekday INTEGER NOT NULL,
- next_ms BIGINT NOT NULL,
- state VARCHAR(32) NOT NULL,
- last_execution VARCHAR(128),
- failure_checked BOOLEAN NOT NULL DEFAULT FALSE,
- message VARCHAR(1000) NOT NULL,
- version BIGINT NOT NULL,
- updated_ms BIGINT NOT NULL
-);
-
-CREATE INDEX workflow_schedule_due ON workflow_schedule(state,next_ms);
-
 CREATE TABLE worker_team_experience (
     task_id VARCHAR(128) PRIMARY KEY REFERENCES work_task(id),
     actor VARCHAR(128) NOT NULL,
@@ -1782,4 +1727,54 @@ CREATE TABLE worker_team_skill_revision (
     created_ms BIGINT NOT NULL,
     PRIMARY KEY(member_id,skill_ref,version),
     UNIQUE(source_task_id,skill_ref)
+);
+
+-- Human assessments are revisions of one finished attempt. Retain the original report on the attempt.
+CREATE TABLE worker_team_review (
+    attempt_id VARCHAR(128) NOT NULL REFERENCES execution_attempt(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    member_id VARCHAR(80) NOT NULL REFERENCES worker_team_member(id),
+    actor VARCHAR(128) NOT NULL,
+    evidence_digest VARCHAR(64) NOT NULL,
+    human_verdict VARCHAR(24) NOT NULL CHECK (human_verdict IN ('PASS','REPAIR_REQUIRED','FAILED')),
+    rationale TEXT NOT NULL,
+    lesson TEXT NOT NULL,
+    created_ms BIGINT NOT NULL,
+    PRIMARY KEY (attempt_id, revision)
+);
+
+CREATE INDEX worker_team_review_member ON worker_team_review(member_id, actor, created_ms DESC);
+
+-- References to review revisions stay on the proposal. Never mutate a historical attempt or Skill.
+CREATE TABLE worker_team_improvement (
+    id VARCHAR(64) PRIMARY KEY,
+    actor VARCHAR(128) NOT NULL,
+    member_id VARCHAR(80) NOT NULL REFERENCES worker_team_member(id),
+    group_key VARCHAR(64) NOT NULL,
+    issue_json TEXT NOT NULL,
+    state VARCHAR(20) NOT NULL CHECK (state IN ('OPEN','DRAFT','EVALUATING','EVALUATED','FAILED','STALE','APPROVED','DISMISSED')),
+    revision BIGINT NOT NULL CHECK (revision > 0),
+    draft_json TEXT,
+    result_json TEXT,
+    decided_by VARCHAR(128),
+    decision_note TEXT,
+    applied_version INTEGER,
+    created_ms BIGINT NOT NULL,
+    updated_ms BIGINT NOT NULL
+);
+
+CREATE UNIQUE INDEX worker_team_improvement_active ON worker_team_improvement(group_key)
+    WHERE state IN ('OPEN','DRAFT','EVALUATING','EVALUATED','FAILED');
+CREATE INDEX worker_team_improvement_owner ON worker_team_improvement(actor,updated_ms DESC,id);
+
+-- Only keyed external submissions have a receipt. Keep it independently of task edits.
+CREATE TABLE external_workflow_receipt (
+    run_id VARCHAR(64) PRIMARY KEY,
+    workflow_id VARCHAR(64) NOT NULL,
+    entry_kind VARCHAR(8) NOT NULL CHECK (entry_kind IN ('REQUEST','RUN')),
+    event_digest VARCHAR(64) NOT NULL,
+    request_digest VARCHAR(64) NOT NULL,
+    steps_digest VARCHAR(64),
+    created_ms BIGINT NOT NULL,
+    UNIQUE (workflow_id, entry_kind, event_digest)
 );

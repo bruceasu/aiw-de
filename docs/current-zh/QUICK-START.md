@@ -29,7 +29,7 @@ mkdir -p data
 bash scripts/startup.sh
 ```
 
-两种启动脚本都读取项目根目录 `.env`。若直接用 `mvn spring-boot:run`，须自行在该进程环境中设置同样的变量；Maven 不负责读取此文件。启动后打开 `http://127.0.0.1:8080/ui`。首次试用请指向新建的空数据库。已有库按[部署与运维](DEPLOYMENT-AND-OPERATIONS.md)核对备份与迁移版本。
+两种启动脚本都读取项目根目录 `.env`。若直接用 `mvn spring-boot:run`，须自行在该进程环境中设置同样的变量；Maven 不负责读取此文件。启动后打开 `http://127.0.0.1:8080/ui`。首次试用请指向空数据库，Flyway 会执行 V1。切换旧版环境时使用新的数据库路径，并保留旧库及匹配的应用版本。详见[数据库初始化与备份](DEPLOYMENT-AND-OPERATIONS.md#database-upgrade)。
 
 ## 2. 配置模型并开始工作
 

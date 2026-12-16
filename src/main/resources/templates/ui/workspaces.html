@@ -3,7 +3,7 @@
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Workspaces · AIW:DE</title><link rel="stylesheet" href="/ui/console.css?v=workspace-spacing-1"><link rel="stylesheet" href="/ui/appearance.css"><script src="/ui/appearance.js"></script></head>
 <body><div class="app workspace-page"><nav th:replace="~{ui/fragments :: nav('workspaces')}"></nav><main class="main">
 <header th:replace="~{ui/fragments :: topbar('Workspaces','Register roots and manage their repository directories')}"></header>
-<div class="content"><div th:replace="~{ui/fragments :: flash}"></div>
+<div class="content"><div th:replace="~{ui/fragments :: flash}"></div><div class="workspace-register">
 <section class="card form-card"><h2>Register Workspace root</h2>
 <form action="/ui/workspaces" method="post"><input type="hidden" name="_csrf" th:value="${csrfToken}"/>
 <div class="form-grid">
@@ -20,4 +20,4 @@
 <p class="mono workspace-list-root" th:text="${workspace.rootPath}">Root</p>
 <a class="btn ghost small-btn" th:href="@{/ui/workspaces/{id}(id=${workspace.id})}">View and manage</a>
 </li></ul></section>
-</div></main></div><script src="/ui/console.js"></script></body></html>
+</div></div></main></div><script src="/ui/console.js"></script></body></html>

@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 /** Mutable editing data is distinct from immutable formal snapshots and executable plans. */
 public final class GoalData {
+    public static final String DISCUSSION_BY_CAPABILITY = "by-capability";
+
     private GoalData() {}
     public record Message(String id, String role, String text, long sourceRevision, boolean stale,List<String> imageIds) {
         public Message(String id,String role,String text,long sourceRevision,boolean stale){this(id,role,text,sourceRevision,stale,List.of());}

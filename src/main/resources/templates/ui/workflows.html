@@ -2,7 +2,7 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" th:content="${csrfToken}">
   <title th:text="${workflowTitle}">Workflows</title><link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css"><link rel="stylesheet" href="/ui/workflows.css?v=brief-1">
-  <script src="/ui/appearance.js"></script><script src="/ui/workflows.js?v=skill-links-1" defer></script>
+  <script src="/ui/appearance.js"></script><script src="/ui/workflows.js?v=task-refactor-1" defer></script>
 </head>
 <body th:attr="data-wf-mode=${workflowMode},data-wf-admin=${canAdmin},data-wf-task-page=${taskPage},data-wf-task-execution=${taskExecution}"><div class="app"><aside th:replace="~{ui/fragments :: nav(${workflowMode})}"></aside><main class="main">
   <header th:replace="~{ui/fragments :: topbar(${workflowTitle},${workflowSubtitle})}"></header>
@@ -16,14 +16,19 @@
     <button type="button" class="btn ghost" data-wf-refresh data-wf-label="Refresh">Refresh</button>
   </div>
   <div class="wf-layout">
-    <section class="card wf-library console-list" th:hidden="${workflowMode == 'tasks' and taskPage != 'list'}">
-      <div th:hidden="${workflowMode == 'tasks'}">
+    <section class="wf-library console-list" th:classappend="${workflowMode == 'tasks' ? 'task-library' : 'workflow-library'}" th:hidden="${workflowMode == 'tasks' and taskPage != 'list'}">
+      <section class="card workflow-definitions" th:hidden="${workflowMode == 'tasks'}">
         <div class="wf-actions wf-task-list-head">
           <h2 data-wf-label="Saved workflows">Saved workflows</h2>
-          <button type="button" class="btn ghost" data-wf-sample data-wf-label="After-sales example">After-sales example</button>
-          <button type="button" class="btn ghost" data-wf-verify-sample data-wf-label="Implement and verify">Implement and verify</button>
-          <button type="button" class="btn ghost" data-wf-brief-sample data-wf-label="Weekly brief">Weekly brief</button>
           <button type="button" class="btn primary" data-wf-new="workflow" data-wf-label="New workflow">New workflow</button>
+          <details class="workflow-examples">
+            <summary>Examples</summary>
+            <div class="wf-actions">
+              <button type="button" class="btn ghost" data-wf-sample data-wf-label="After-sales example">After-sales example</button>
+              <button type="button" class="btn ghost" data-wf-verify-sample data-wf-label="Implement and verify">Implement and verify</button>
+              <button type="button" class="btn ghost" data-wf-brief-sample data-wf-label="Weekly brief">Weekly brief</button>
+            </div>
+          </details>
         </div>
         <div class="table-wrap wf-workflow-table">
           <table>
@@ -31,13 +36,14 @@
             <tbody data-wf-definitions></tbody>
           </table>
         </div>
-      </div>
-      <div th:if="${workflowMode == 'tasks'}" class="wf-actions wf-task-list-head">
+      </section>
+      <div th:if="${workflowMode == 'tasks'}" class="wf-actions wf-task-list-head module-target">
         <h2 data-wf-label="Task history">Task history</h2>
         <button type="button" class="btn ghost" data-wf-history-refresh data-wf-label="Refresh">Refresh</button>
         <a class="btn primary" href="/ui/tasks/new" data-wf-new-task data-wf-label="New task">New task</a>
       </div>
-      <div th:if="${workflowMode == 'tasks'}" class="wf-history-filters">
+      <div th:if="${workflowMode == 'tasks'}" class="module-workspace">
+      <div class="wf-history-filters module-filter-panel" role="group" aria-label="Task filters">
         <label class="field"><span data-wf-label="Search tasks">Search tasks</span><input type="search" data-wf-history-search maxlength="160"></label>
         <label class="field"><span data-wf-label="View">View</span><select data-wf-history-view>
           <option value="current" data-wf-label="Current tasks">Current tasks</option>
@@ -56,7 +62,8 @@
           <option value="STOPPED" data-wf-label="STOPPED">STOPPED</option>
         </select></label>
       </div>
-      <div th:if="${workflowMode == 'tasks'}" class="table-wrap wf-task-history-table">
+      <section class="card task-records" aria-label="Task records">
+      <div class="table-wrap wf-task-history-table">
         <table>
           <thead><tr>
             <th scope="col" data-wf-label="Task">Task</th>
@@ -68,39 +75,26 @@
           <tbody data-wf-executions></tbody>
         </table>
       </div>
-      <div th:unless="${workflowMode == 'tasks'}">
-        <h3 data-wf-label="Executions">Executions</h3>
+      <div class="wf-history-pagination" data-wf-history-pagination hidden>
+        <button type="button" class="btn ghost small-btn" data-wf-history-prev data-wf-label="Previous page">Previous page</button>
+        <span data-wf-history-page aria-live="polite"></span>
+        <button type="button" class="btn ghost small-btn" data-wf-history-next data-wf-label="Next page">Next page</button>
+      </div>
+      </section>
+      </div>
+      <section class="card workflow-executions" th:unless="${workflowMode == 'tasks'}">
+        <h2 data-wf-label="Executions">Executions</h2>
         <div class="table-wrap wf-workflow-table">
           <table>
             <thead><tr><th scope="col" data-wf-label="Name">Name</th><th scope="col" data-wf-label="Status">Status</th><th scope="col" data-wf-label="Updated">Updated</th></tr></thead>
             <tbody data-wf-executions></tbody>
           </table>
         </div>
-      </div>
-      <div th:if="${workflowMode == 'tasks'}" class="wf-history-pagination" data-wf-history-pagination hidden>
-        <button type="button" class="btn ghost small-btn" data-wf-history-prev data-wf-label="Previous page">Previous page</button>
-        <span data-wf-history-page aria-live="polite"></span>
-        <button type="button" class="btn ghost small-btn" data-wf-history-next data-wf-label="Next page">Next page</button>
-      </div>
-      <section data-wf-caretaker hidden>
+      </section>
+      <section class="card workflow-caretaker" data-wf-caretaker hidden>
         <h3 data-wf-label="Decisions requested by the manager">Decisions requested by the manager</h3>
         <div data-wf-caretaker-list aria-live="polite"></div>
       </section>
-      <h3 data-wf-label="Plane schedules">Plane schedules</h3>
-      <p class="help" data-wf-label="Pausing an arrangement leaves its current execution running. Use the execution page to stop that work.">Pausing an arrangement leaves its current execution running. Use the execution page to stop that work.</p>
-      <details data-wf-schedule-editor hidden class="wf-event">
-        <summary data-wf-label="Arrange text work">Arrange text work</summary>
-        <p data-wf-schedule-title data-i18n-skip></p>
-        <details><summary data-wf-label="Captured work">Captured work</summary><pre data-wf-schedule-content data-i18n-skip></pre></details>
-        <p class="help" data-wf-label="The selected content is frozen. Later edits do not change this arrangement. Missed or overlapping work waits for your decision.">The selected content is frozen. Later edits do not change this arrangement. Missed or overlapping work waits for your decision.</p>
-        <form data-wf-schedule-form>
-          <label class="field"><span data-wf-label="First time (browser time zone)">First time (browser time zone)</span><input type="datetime-local" name="firstAt" required></label>
-          <label class="field"><span data-wf-label="Repeat">Repeat</span><select name="repeat"><option value="ONCE" data-wf-label="Once">Once</option><option value="DAILY" data-wf-label="Every day">Every day</option><option value="WEEKLY" data-wf-label="Every week">Every week</option><option value="WORKDAY" data-wf-label="Weekdays">Weekdays</option><option value="WEEKEND" data-wf-label="Weekends">Weekends</option></select></label>
-          <p data-wf-schedule-zone data-i18n-skip></p>
-          <button class="btn primary" data-wf-label="Save arrangement">Save arrangement</button>
-        </form>
-      </details>
-      <div data-wf-schedules></div>
     </section>
     <section class="wf-content" th:hidden="${workflowMode == 'tasks' and taskPage == 'list'}">
       <section class="card" data-wf-task hidden><h2 data-wf-label="New task">New task</h2>
@@ -130,7 +124,7 @@
             <div class="form-actions"><button class="btn ghost" type="button" data-wf-aiw-issue>Add AIW Issue lookup command</button><button class="btn ghost" type="button" data-wf-aiw-skills>Add AIW Skill list command</button></div>
           </fieldset></details>
           <fieldset class="field" data-wf-required-checks hidden><legend data-wf-label="Required checks">Required checks</legend><div data-wf-check-options></div></fieldset>
-          <button class="btn primary" data-wf-label="Run task">Run task</button><button type="button" class="btn ghost" data-wf-schedule-task data-wf-label="Arrange text work" hidden>Arrange text work</button></form>
+          <button class="btn primary" data-wf-label="Run task">Run task</button></form>
       </section>
       <section class="card" data-wf-editor hidden><h2 data-wf-label="Workflow definition">Workflow definition</h2>
         <label class="field"><span data-wf-label="Name">Name</span><input data-wf-title maxlength="160"></label>

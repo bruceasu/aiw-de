@@ -17,3 +17,6 @@ spring:
 aiwde:
   database:
     mode: sqlite
+  plans:
+    execution-store-id: aiw-local
+    temporary-root: "d:/temp/data/plan-locations"

@@ -296,6 +296,28 @@ public class TaskExecutionService {
     }
 
     @Transactional
+    public void cancelDirectTask(TaskId taskId, String actor, String reason) {
+        requireAudit(actor, reason);
+        if (!tasks.lock(taskId)) throw new IllegalStateException("Task not found");
+        var task = tasks.find(taskId).orElseThrow();
+        if (!me.asu.aidev.work.application.WorkTaskService.direct(task))
+            throw new IllegalArgumentException("Direct task required");
+        if (task.state() == TaskState.CANCELLED) return;
+        var now = clock.instant();
+        if (task.state() == TaskState.READY || task.state() == TaskState.BLOCKED) {
+            if (!tasks.cancelInactive(taskId, task.state(), now)) throw new IllegalStateException("Task state changed");
+            tasks.recordControlEvent(UUID.randomUUID().toString(), taskId, null, "TASK_CANCELLED", actor, reason, false, now);
+            return;
+        }
+        if (task.state() != TaskState.CLAIMED && task.state() != TaskState.RUNNING)
+            throw new IllegalStateException("Task is no longer active");
+        var lease = tasks.findLease(taskId).orElseThrow();
+        if (tasks.cancellationRequested(taskId, lease.token())) return;
+        if (!attempts.requestStop(lease.token(), lease.workerId(), now)) throw new IllegalStateException("Active attempt changed");
+        record(taskId, lease.token(), "TASK_CANCEL_REQUESTED", actor, reason, false, now);
+    }
+
+    @Transactional
     public void acknowledgeStop(TaskId taskId, WorkerId workerId, LeaseToken leaseToken) {
         if(nativeRuns!=null) {
             nativeRuns.serialize(taskId.value());var lease=guardLease(workerId,leaseToken);
@@ -318,12 +340,16 @@ public class TaskExecutionService {
         if (!attempts.acknowledgeStop(leaseToken, workerId, now)) {
             throw new IllegalStateException("stop was not requested for this Worker attempt");
         }
-        if (!tasks.requeueRevoked(taskId, task.state(), workerId, leaseToken, now)) {
+        boolean cancelled = tasks.cancellationRequested(taskId, leaseToken);
+        boolean changed = cancelled ? tasks.cancelOwned(taskId, workerId, leaseToken, now)
+                : tasks.requeueRevoked(taskId, task.state(), workerId, leaseToken, now);
+        if (!changed) {
             throw new IllegalStateException("task lease changed before stop acknowledgement");
         }
         releaseOwnedResources(task, workerId, now);
         tasks.recordControlEvent(UUID.randomUUID().toString(), taskId, attemptId.value(), "STOP_ACKNOWLEDGED",
                 "worker:" + workerId.value(), "Worker acknowledged stop request", false, now);
+        if (cancelled) return;
         if (workspaceReplacements != null) workspaceReplacements.afterStopAcknowledged(taskId, workerId, leaseToken);
         if (workflowPlans != null) workflowPlans.afterStopAcknowledged(taskId, workerId.value(), leaseToken.value());
         var router=unifiedWorkflows==null?null:unifiedWorkflows.getIfAvailable();
@@ -422,6 +448,11 @@ public class TaskExecutionService {
         var now = clock.instant();
         var taskBeforeCompletion = tasks.find(taskId)
                 .orElseThrow(() -> new IllegalStateException("task not found: " + taskId.value()));
+        if (me.asu.aidev.work.application.WorkTaskService.direct(taskBeforeCompletion)) {
+            if (!tasks.lock(taskId) || tasks.cancellationRequested(taskId, leaseToken))
+                throw new IllegalStateException("Task cancelled or stopping");
+            if (completionReport == null) throw new IllegalArgumentException("Completion report required");
+        }
         assertExecutionAllowed(taskBeforeCompletion);
         if(sharedToolAccess!=null&&taskBeforeCompletion.requiredCapabilities().contains(me.asu.aidev.execution.tools.SharedToolAccess.CAPABILITY))
             sharedToolAccess.requireSettled(taskId.value());
@@ -500,6 +531,10 @@ public class TaskExecutionService {
         if(guard!=null) { guard.serialize(taskId.value());guard.finishing(taskId.value(),guardLease(workerId,leaseToken),false); }
         var task = tasks.find(taskId).orElseThrow(() -> new IllegalStateException("task not found: " + taskId.value()));
         assertExecutionAllowed(task);
+        if (me.asu.aidev.work.application.WorkTaskService.direct(task)) {
+            if (!tasks.lock(taskId) || tasks.cancellationRequested(taskId, leaseToken))
+                throw new IllegalStateException("Task cancelled or stopping");
+        }
         String category = failureCategory == null ? "UNKNOWN" : failureCategory;
         if (!Set.of("UNKNOWN", "RATE_LIMIT", "MODEL_ERROR", "OUTPUT_INVALID", "TOOL_ERROR", "CONFIGURATION")
                 .contains(category)) throw new IllegalArgumentException("invalid failure category");

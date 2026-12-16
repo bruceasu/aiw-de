@@ -88,10 +88,10 @@ public class FormalQuestions {
         if(source.kind()==SourceKind.NATIVE_PLAN_TASK)return resolver(source).validate(source,owner,opening);
         if(!owner(source.planId()).equals(owner)) throw new SecurityException("Question source owner mismatch");
         if(AuthorityRepository.flag(guard.policyRow(source.planId()).get("revoked"))) throw new IllegalStateException("Question source cancelled");
-        if(source.kind()==SourceKind.WORKFLOW_GRAPH_EXECUTION) return resolver(source).validate(source,owner,opening);
+        if(source.kind()==SourceKind.WORKFLOW_GRAPH_EXECUTION) throw new IllegalStateException("Graph question source retired");
         if(source.taskId()==null||source.executionId()!=null) throw new IllegalArgumentException("Exact existing task source required");
         var task=tasks.find(new TaskId(source.taskId())).orElseThrow();var c=guard.context(source.taskId());
-        if(resolvers.orderedStream().anyMatch(r->r.sourceFor(source.taskId(),owner)!=null)) throw new IllegalArgumentException("Graph source cannot use the existing-task consumer");
+        if(resolvers.orderedStream().anyMatch(r->r.sourceFor(source.taskId(),owner)!=null)) throw new IllegalArgumentException("Task has a dedicated question source");
         if(!c.ownerId().equals(owner)||!c.planId().equals(source.planId())||!task.subjectId().equals(source.planId())) throw new SecurityException("Task is outside this plan");
         if(task.subjectType().equals("flexible-plan")) {
             var p=plans.get(source.planId());
@@ -112,17 +112,6 @@ public class FormalQuestions {
         boundary.lock();
         if(!QuestionContract.LOCATION_PROTOCOL.equals(q.protocol())||q.source().kind()!=SourceKind.NATIVE_PLAN_TASK||q.kind()!=Kind.PROFESSIONAL||!validate(q.source(),q.ownerId(),true).equals(sourceDigest))throw new SecurityException("Exact validated native source required");
         return insert(q,sourceDigest,requestDigest);
-    }
-    /** Trusted graph ask port. FD-026 owns source validation and advancement, never the question store. */
-    @Transactional public Question openGraph(Source source,String sourceKey,String question,String context,List<String> options,String requirements,String expectedOwner) {
-        boundary.lock();if(source.kind()!=SourceKind.WORKFLOW_GRAPH_EXECUTION||source.taskId()!=null) throw new IllegalArgumentException("Exact graph ask execution required");
-        text(sourceKey,128);text(question,8000);context=context==null?"":context;requirements=requirements==null?"":requirements;
-        if(context.length()>8000||requirements.length()>2000||context.indexOf('\0')>=0||requirements.indexOf('\0')>=0)throw new IllegalArgumentException("Question projection limit");
-        options=options==null?List.of():List.copyOf(options);if(options.size()>12) throw new IllegalArgumentException("Option limit");options.forEach(s->text(s,1000));
-        String sourceDigest=validate(source,expectedOwner,true),digest=AuthorityRepository.hash(repo.encode(Arrays.asList(source,sourceKey,question,context,options,requirements)));
-        var old=repo.jdbc().queryForList("SELECT id,request_digest FROM formal_question WHERE owner_id=? AND plan_id=? AND source_key=?",expectedOwner,source.planId(),sourceKey);
-        if(!old.isEmpty()) {if(!digest.equals(old.getFirst().get("request_digest"))) throw new IllegalStateException("QUESTION_SOURCE_CONFLICT");return get(String.valueOf(old.getFirst().get("id")));}
-        return insert(new Question(QuestionContract.PROTOCOL,"Q-"+UUID.randomUUID(),expectedOwner,source,null,sourceKey,Kind.PROFESSIONAL,question,context,options,requirements,1,State.OPEN,0,null,null,null,null,null),sourceDigest,digest);
     }
     @Transactional public Object open(String taskId,Open input) {
         if(input.source().kind()==SourceKind.NATIVE_PLAN_TASK)return nativeQuestions.getObject().open(taskId,input);
@@ -226,7 +215,7 @@ public class FormalQuestions {
         boundary.lock();var q=get(id);if(q.state()!=State.ANSWERED||q.kind()!=Kind.PROFESSIONAL) return;
         String expected=repo.jdbc().queryForObject("SELECT source_digest FROM formal_question WHERE id=?",String.class,id);
         if(!expected.equals(validate(q.source(),q.ownerId(),false))) {block(id,"SOURCE_CHANGED");return;}
-        if(q.source().kind()==SourceKind.WORKFLOW_GRAPH_EXECUTION||q.source().kind()==SourceKind.NATIVE_PLAN_TASK) {
+        if(q.source().kind()==SourceKind.NATIVE_PLAN_TASK) {
             var application=resolver(q.source()).apply(q);if(application==null) {block(id,"WAITING_SOURCE_CONTROL_OR_PREREQUISITES");return;}
             applied(id,q.answerRevision(),application.successorTaskId());return;
         }
@@ -250,11 +239,6 @@ public class FormalQuestions {
         String result=yields.continueTask(old.id().value(),old.version(),task,q.questionId(),refs).value();
         if(!images.isEmpty())questionImages.freeze(result,images);
         repo.jdbc().update("UPDATE formal_question_slot SET successor_task_id=? WHERE source_task_id=? AND successor_task_id IS NULL",result,old.id().value());return result;
-    }
-    /** Graph resolver uses the same continuation, within the formal-question APPLIED transaction. */
-    public String continueRegisteredGraph(Question q) {
-        boundary.lock();if(q.source().kind()!=SourceKind.WORKFLOW_GRAPH_EXECUTION||q.state()!=State.ANSWERED||!q.equals(get(q.questionId())))throw new IllegalStateException("Exact answered graph question required");
-        validate(q.source(),q.ownerId(),false);return continueExisting(q);
     }
     @Transactional public Object checkpoints(String task,Lease lease) {
         if(!guard.managed(task))return nativeQuestions.getObject().checkpoints(task,lease);

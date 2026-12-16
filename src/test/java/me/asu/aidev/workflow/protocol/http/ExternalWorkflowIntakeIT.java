@@ -89,16 +89,18 @@ class ExternalWorkflowIntakeIT {
     }
 
     @Test
-    void upgradePreservesOldTasksWithoutInventingEventIdentities() {
-        var source = new DriverManagerDataSource("jdbc:sqlite:" + directory.resolve("legacy.db"));
-        Flyway.configure().dataSource(source).mixed(true).target("5").load().migrate();
+    void freshV1KeepsUnkeyedTasksSeparateFromExternalReceipts() {
+        var source = new DriverManagerDataSource("jdbc:sqlite:" + directory.resolve("fresh.db"));
+        var flyway = Flyway.configure().dataSource(source).mixed(true).load();
+        flyway.migrate();
+        assertThat(flyway.info().applied()).extracting(info->info.getVersion().getVersion()).containsExactly("1");
         var legacy = new JdbcTemplate(source);
         legacy.update("""
                 INSERT INTO work_task(id,task_type,state,subject_type,subject_id,priority,created_at_epoch_ms,updated_at_epoch_ms)
                 VALUES('WF-old~check','EXTERNAL_WORK','READY',?,'WF-old',1,100,100)
                 """, WORKFLOW);
         var before = legacy.queryForMap("SELECT * FROM work_task");
-        Flyway.configure().dataSource(source).mixed(true).load().migrate();
+        flyway.validate();
         assertThat(legacy.queryForMap("SELECT * FROM work_task")).isEqualTo(before);
         assertThat(legacy.queryForObject("SELECT COUNT(*) FROM external_workflow_receipt", Integer.class)).isZero();
     }

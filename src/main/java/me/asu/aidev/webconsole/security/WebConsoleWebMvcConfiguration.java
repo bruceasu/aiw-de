@@ -17,7 +17,7 @@ public class WebConsoleWebMvcConfiguration implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(workers).addPathPatterns("/api/r1/worker-protocol/**").order(-200);
-        registry.addInterceptor(interceptor).addPathPatterns("/ui", "/ui/**","/api/r1/**")
+        registry.addInterceptor(interceptor).addPathPatterns("/ui", "/ui/**","/api/r1/**","/api/tasks","/api/tasks/**")
                 .excludePathPatterns("/api/r1/worker-protocol/**","/api/r1/authority/**").order(-100);
     }
 }

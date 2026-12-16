@@ -21,21 +21,6 @@
   const node = (tag, text, className) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (className) n.className = className; return n; };
   const local=(cn,en)=>window.aiwI18n?.locale==='zh'?cn:en;
   let progress=null;
-  function serviceBrief(){
-    const brief=$('goal-service-brief');
-    brief.hidden=!current||current.deleted||!!$('goal-body').value||!!data?.managerChat?.secretaryExecution;
-    $('goal-use-brief').textContent=local('插入服务委托模板','Insert service brief');
-    brief.querySelector('span').textContent=local('仅填入草稿。请用客户代号，省略敏感信息。','Draft only. Use a client alias and omit private details.');
-  }
-  $('goal-use-brief').onclick=()=>{
-    const body=$('goal-body');
-    if(busy||!current||current.deleted||body.value||body.readOnly||body.disabled)return;
-    body.value=local('服务对象与要解决的问题\n当前做法和耗时\n可使用的资料\n本次交付物及不包含的工作\n交付时间\n验收人和验收方法\n需要我决定的情况及禁止操作',
-      'Client and problem\nCurrent process and time needed\nPermitted sources\nDeliverables and exclusions\nDue date\nReviewer and acceptance checks\nWhen to ask me and what is off limits')
-      .split('\n').map(line=>line+'  ').join('\n');
-    body.dispatchEvent(new Event('input',{bubbles:true}));
-    body.focus();body.setSelectionRange(body.value.indexOf('\n'),body.value.indexOf('\n'));
-  };
   function deliveryState({state,taskState,verdict,report}){
     if(['STOPPED','STOPPING'].includes(state))return local('正在停止或已停止，请核对最后一次执行。','Stopping or stopped. Check the last attempt.');
     if(taskState==='INTERRUPTED')return local('执行中断。请先核对原任务，避免重复操作。','Interrupted. Check the original task before retrying.');
@@ -46,7 +31,7 @@
     if(state==='COMPLETED'){
       if(!report)return local('执行已结束，未找到正式报告。','Execution ended without a recorded report.');
       if(verdict==='REPAIR_REQUIRED')return local('员工报告需要返工，请核对未满足的要求。','The employee requested repair. Check the unmet requirements.');
-      return local('已有员工报告，请按约定验收。客户确认和收款需另行核实。','Report ready for review. Check client acceptance and payment separately.');
+      return local('已有员工报告，请按任务的验收条件核对。','Report ready for review. Check the task acceptance criteria.');
     }
     if(taskState==='READY')return local('已派工，等待员工领取。','Assigned and waiting for an employee.');
     return local('工作正在推进，尚无最终交付。','Work is in progress. Final delivery is pending.');
@@ -128,7 +113,6 @@
     if (!response.ok) throw failure(result?.message || result?.error || result?.detail || `请求失败（HTTP ${response.status}）。`);
     return result;
   }
-  const business=window.aiwGoalBusiness?.({api,node,local,ready:()=>!busy});
   async function run(action, target = null) {
     if (busy) return;
     busy = true;
@@ -203,7 +187,7 @@
     const detail=$('goal-detail');
     if(window.aiwDesktopWindow?.has(detail)){window.aiwDesktopWindow.close(detail);return;}
     if ($('goal-discussion-dialog').open) $('goal-discussion-dialog').close();
-    current = null; data = null; dirty = false;progress=null;renderProgress();business?.select(null);
+    current = null; data = null; dirty = false;progress=null;renderProgress();
     $('goal-detail').hidden = true; $('goal-catalogue').hidden = false;
     updateGoalLocation();
     clearComposers();
@@ -331,6 +315,7 @@
     $('goal-catalogue').hidden = !window.aiwDesktopWindow;
     updateGoalLocation(current.id,current.title);
     $('goal-title').value = current.title; $('goal-body').value = current.content.body;
+    $('goal-direct-tasks').href='/ui/direct-tasks?goalId='+encodeURIComponent(current.id);
     $('goal-discussion-subtitle').textContent = current.title;
     $('goal-board-link').href='/ui/discussions?wish='+encodeURIComponent(current.id);
     selectedSources = new Set(current.content.knowledgeIds);
@@ -360,7 +345,6 @@
       $('goal-messages').append(box);
     });
     renderManagerChat();
-    business?.select(current);
     if (!preserveEdits) {
       $('goal-sources').replaceChildren(); selectedSources.forEach(id => sourceChoice({id, preview:'Selected project source'}));
       renderFiles(); renderVersions();
@@ -374,7 +358,7 @@
     const id = current.id;
     replyTimer = setTimeout(async () => {
       if (current?.id !== id) return;
-      if (busy || dirty || business?.open) { scheduleReplies(); return; }
+      if (busy || dirty) { scheduleReplies(); return; }
       replyPolls++;
       await run(async () => {
         const results = [];
@@ -391,7 +375,7 @@
   ['goal-title','goal-body'].forEach(id => $(id).addEventListener('input', () => {
     const wasDirty=dirty;
     dirty = true;
-    serviceBrief();if(!wasDirty&&progress)renderProgress();
+    if(!wasDirty&&progress)renderProgress();
     $('goal-manager-compose').hidden=current.deleted||Boolean(data.managerChat.secretaryExecution);
   }));
   $('goal-new').onclick = () => run(async () => {
@@ -416,7 +400,7 @@
     try {
       const images=await draftImages.images();
       await api(`/${id}/edit`, {revision,title:title.value,body:body.value,missing:content.missing,
-        backend:content.backend,knowledgeIds:[...selectedSources],images});
+        knowledgeIds:[...selectedSources],images});
       draftImages.clear();
       await load(id);
       const toSelect = new Set(images.map(image => image.sha256));
@@ -470,7 +454,7 @@
       const convert=node('button','Convert locally','btn ghost'); convert.onclick=()=>run(async()=>{clean();status('Converting locally…');await api(`/${current.id}/attachments/${a.id}/convert`,{});await load(current.id);status('Conversion status updated.');});
       box.append(link,node('p',`${a.status}: ${a.detail}`));if(a.status!=='IMAGE_READY')box.append(convert);
       if(a.extracted){const detail=node('details');detail.append(node('summary','Review extracted text'),node('pre',a.extracted));box.append(detail);}
-      if(a.status==='TEXT_EXTRACTED'){const label=node('label');const check=document.createElement('input');check.type='checkbox';check.value=a.id;check.dataset.shareFile='true';label.append(check,document.createTextNode(' Share this extracted text with the selected backend in my next message'));box.append(label);}
+      if(a.status==='TEXT_EXTRACTED'){const label=node('label');const check=document.createElement('input');check.type='checkbox';check.value=a.id;check.dataset.shareFile='true';label.append(check,document.createTextNode(' Include this extracted text in my next message'));box.append(label);}
       if(a.status==='IMAGE_READY'){const label=node('label');const check=document.createElement('input');check.type='checkbox';check.value=a.id;check.dataset.shareFile='true';label.append(check,document.createTextNode(' 将这张图片随本次讨论发送给所选视觉模型'));box.append(label,attachmentPreview(a.id));}
       $('goal-attachments').append(box);
     });
@@ -499,7 +483,7 @@
     }
   }
   function renderManagerChat() {
-    serviceBrief();loadProgress();
+    loadProgress();
     const chat=data.managerChat, log=$('goal-manager-turns');
     log.replaceChildren();
     function bubble(role,body) {
@@ -670,8 +654,8 @@
       $('goal-versions').append(box);
     });
   }
-  window.addEventListener('aiw:locale-changed',()=>{serviceBrief();renderProgress();});
-  window.addEventListener('aiw:i18n-ready',()=>{serviceBrief();renderProgress();},{once:true});
+  window.addEventListener('aiw:locale-changed',()=>{renderProgress();});
+  window.addEventListener('aiw:i18n-ready',()=>{renderProgress();},{once:true});
   run(async () => {
     await list();
     const goal = new URLSearchParams(location.search).get('goal');

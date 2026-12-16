@@ -17,8 +17,9 @@
     <header th:replace="~{ui/fragments :: topbar('Jenkins','Test environment delivery')}"></header>
     <div class="content">
       <p role="status" data-jenkins-message></p>
+      <div class="module-workspace">
       <section class="card" data-jenkins-settings hidden>
-        <div class="form-actions">
+        <div class="console-action-list">
           <a class="btn ghost" href="/ui/tasks" data-jenkins-back data-jenkins-label>Back to tasks</a>
           <button type="button" class="btn ghost" data-jenkins-refresh data-jenkins-label>Refresh</button>
           <button type="button" class="btn ghost" data-jenkins-open="register" th:if="${canAdmin}" data-jenkins-label>Register Job</button>
@@ -36,6 +37,7 @@
           </table>
         </div>
       </section>
+      </div>
       <dialog data-jenkins-form-dialog aria-labelledby="jenkins-form-title">
         <form data-jenkins-form>
           <h2 id="jenkins-form-title" data-jenkins-form-title></h2>

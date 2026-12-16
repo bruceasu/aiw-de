@@ -6,10 +6,6 @@
   const skillHistories=new Map();
   const openSkillPanels=new Set();
   const words={
-    'Role draft. Save to create a new member.':['岗位草稿，保存后才会创建新员工。'],
-    'This version is no longer accepted.':['这个交付版本已不再处于验收通过状态。'],
-    'The draft changed. Open the latest draft.':['工作方法已更新，请重新打开最新草稿。'],
-    'Open an active business record first.':['请先打开跟进中的业务事项。'],
     'Team members':['团队成员'],'Create in Agent factory':['到 Agent 工厂创建'],'Create member':['创建成员'],'Create team member':['创建团队成员'],'Refresh members':['刷新成员'],
     'Team member':['员工'],'Status':['状态'],'Skills':['技能'],'Active work':['当前任务'],'Search members':['搜索员工'],
     'No matching members':['没有匹配的员工'],'Close details':['关闭详情'],
@@ -584,18 +580,6 @@
   }
   window.addEventListener('aiw:i18n-ready',applyLanguage,{once:true});
   window.addEventListener('aiw:locale-changed',applyLanguage);
-  translate();act(async()=>{
-    await load();
-    const route=new URLSearchParams(location.search);
-    if(factory&&route.has('methodGoal')&&route.has('methodEntry')){
-      const path='/'+encodeURIComponent(route.get('methodGoal'))+'/business/methods/'+encodeURIComponent(route.get('methodEntry'));
-      const {role}=await request(path,undefined,20000,'/api/r1/goals');
-      newMember(role);status('Role draft. Save to create a new member.');
-    }else if(factory&&route.has('trialGoal')&&route.has('trialEntry')){
-      const path='/'+encodeURIComponent(route.get('trialGoal'))+'/business/trials/'+encodeURIComponent(route.get('trialEntry'))+'/role';
-      const {role}=await request(path,undefined,20000,'/api/r1/goals');
-      newMember(role);status('Role draft. Save to create a new member.');
-    }
-  });
+  translate();act(load);
   const timer=setInterval(()=>{if(!document.hidden&&!editing&&!reviewDialog.open&&!patrol?.open&&!busy&&!loading)act(load);},8000);window.addEventListener('pagehide',()=>clearInterval(timer));
 })();

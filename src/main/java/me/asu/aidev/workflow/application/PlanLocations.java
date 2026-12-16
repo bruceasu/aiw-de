@@ -34,6 +34,8 @@ public class PlanLocations {
     }
     @Transactional
     public String forTask(WorkTask task) {
+        if (me.asu.aidev.work.application.WorkTaskService.direct(task))
+            return allocate("task:" + task.id().value(), null);
         var plan=plans.find(task.subjectId());
         String scope=plan.isPresent()?plan.get().id():task.subjectType()+":"+task.subjectId();
         return allocate(scope,plan.map(p->p.spec().location()).orElse(null));

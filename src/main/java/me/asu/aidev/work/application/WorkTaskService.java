@@ -15,6 +15,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class WorkTaskService {
+    public static final String USER_TASK = "user-task";
+    public static final String GOAL_TASK = "goal-task";
+
+    public static boolean direct(WorkTask task) {
+        return USER_TASK.equals(task.subjectType()) || GOAL_TASK.equals(task.subjectType());
+    }
     @Autowired private me.asu.aidev.execution.tools.SharedToolAccess sharedToolAccess;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.config.FactoryTaskProfiles factoryProfiles;
     @org.springframework.beans.factory.annotation.Autowired private org.springframework.beans.factory.ObjectProvider<me.asu.aidev.modelauth.ModelConnections> modelConnections;

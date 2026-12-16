@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="csrf-token" th:content="${csrfToken}">
+  <title>独立任务 · AIW:DE</title>
+  <link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css">
+  <script src="/ui/appearance.js"></script><script src="/ui/direct-tasks.js?v=2" defer></script>
+</head>
+<body><div class="app">
+  <nav th:replace="~{ui/fragments :: nav('direct-tasks')}"></nav>
+  <main class="main">
+    <header th:replace="~{ui/fragments :: topbar('独立任务','创建任务并跟进员工的结果。')}"></header>
+    <div class="content module-workspace">
+      <aside class="module-stack">
+        <form class="module-filter-panel" id="direct-create">
+          <h2>新建任务</h2>
+          <label class="field">任务说明<textarea name="instruction" rows="4" maxlength="8000" required></textarea></label>
+          <label class="field">验收条件<textarea name="acceptance" rows="2" maxlength="2000"></textarea></label>
+          <label class="field">前置任务<select name="dependsOn" multiple size="4"></select></label>
+          <button class="btn primary" type="submit">创建任务</button>
+        </form>
+      </aside>
+      <div class="module-stack">
+        <section class="card">
+          <div class="section-title"><h2 id="direct-list-title">独立任务</h2><button type="button" class="btn ghost" id="direct-refresh">刷新</button></div>
+          <p id="direct-status" role="status" aria-live="polite"></p>
+          <ul class="compact-list" id="direct-list"></ul>
+        </section>
+        <section class="card" aria-labelledby="direct-heading" id="direct-detail" hidden>
+          <h2 id="direct-heading">任务详情</h2>
+          <div id="direct-result"></div>
+          <form id="direct-control" hidden>
+            <label class="field">操作理由<input name="reason" maxlength="2000" required></label>
+            <button class="btn" type="submit"></button>
+          </form>
+        </section>
+      </div>
+    </div>
+  </main>
+</div></body></html>

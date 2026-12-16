@@ -42,7 +42,6 @@ class MemberReviewsTest {
         attempt("original", "failed", 1, "FAILED", null);
         attempt("original", "pass", 2, "COMPLETED", "PASS");
         jdbc.update("INSERT INTO worker_team_experience VALUES('original',?,?,'run','Unconfirmed suggestion',1)", OWNER, MEMBER);
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V2__worker_team_review.sql")).execute(data);
     }
     @AfterEach void close() { data.destroy(); }
 

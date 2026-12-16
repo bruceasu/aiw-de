@@ -29,7 +29,7 @@ mkdir -p data
 bash scripts/startup.sh
 ```
 
-Both startup scripts load the root `.env`. If you use `mvn spring-boot:run` directly, set the same variables in that process environment; Maven does not load this file. Open `http://127.0.0.1:8080/ui`. For a fresh trial, point the application at an empty database. If you already have data, see the [deployment and operations guide](../current-zh/DEPLOYMENT-AND-OPERATIONS.md) for backups and migrations.
+Both startup scripts load the root `.env`. If you use `mvn spring-boot:run` directly, set the same variables in that process environment; Maven does not load this file. Open `http://127.0.0.1:8080/ui`. For a fresh trial, point the application at an empty database so Flyway can apply V1. If you have an older database, keep it with its matching application release and configure a new database path. See the [database setup and backup guide](../current-zh/DEPLOYMENT-AND-OPERATIONS.md#database-upgrade).
 
 ## Connect a model and start work
 

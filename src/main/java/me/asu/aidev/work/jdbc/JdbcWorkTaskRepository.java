@@ -28,10 +28,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class JdbcWorkTaskRepository implements WorkTaskRepository {
     // An expired lease or an acknowledged stop cannot prove that an external action did not happen.
     private static final String RUNNING_EVENT = """
-            state='RUNNING' AND task_type='EXTERNAL_WORK' AND EXISTS (
+            state='RUNNING' AND task_type='EXTERNAL_WORK' AND (subject_type IN ('user-task','goal-task') OR EXISTS (
                 SELECT 1 FROM external_workflow_receipt r
                 WHERE r.run_id=work_task.subject_id AND r.workflow_id=work_task.subject_type
-            )
+            ))
             """;
     private final JdbcTemplate jdbc;
     private final DataSource dataSource;
@@ -149,6 +149,17 @@ public class JdbcWorkTaskRepository implements WorkTaskRepository {
                 ) VALUES(?,?,?,?,?,?,?,?)
                 """, eventId, id.value(), attemptId, action, actor, reason,
                 warningConfirmed ? 1 : 0, createdAt.toEpochMilli());
+    }
+
+    @Override
+    public boolean cancellationRequested(TaskId id, LeaseToken token) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM work_task_control_event c
+                    JOIN execution_attempt e ON e.id=c.attempt_id AND e.task_id=c.task_id
+                    WHERE c.task_id=? AND e.lease_token=? AND c.action='TASK_CANCEL_REQUESTED'
+                )
+                """, Boolean.class, id.value(), token.value()));
     }
 
     @Override

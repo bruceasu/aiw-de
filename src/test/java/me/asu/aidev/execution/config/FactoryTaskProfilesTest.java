@@ -31,7 +31,6 @@ class FactoryTaskProfilesTest {
         jdbc.execute("CREATE TABLE workflow_definition(spec_json TEXT)");
         jdbc.execute("CREATE TABLE workflow_execution(id TEXT, state TEXT, run_json TEXT)");
         jdbc.execute("CREATE TABLE worker_team_assignment(run_id TEXT, profile_json TEXT)");
-        jdbc.execute("CREATE TABLE workflow_schedule(state TEXT, spec_json TEXT)");
         jdbc.execute("CREATE TABLE workflow_task_runtime(task_id TEXT PRIMARY KEY, profile_json TEXT)");
         var repo=new AuthorityRepository(jdbc);
         var catalogue=mock(AiProfileCatalog.class);

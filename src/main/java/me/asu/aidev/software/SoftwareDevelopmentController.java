@@ -9,10 +9,9 @@ import org.springframework.web.bind.annotation.*;
 
 @Controller
 public class SoftwareDevelopmentController {
-    public record Read(String ownerId,String planId) {}
-    private final AuthorityRepository repo;private final GoalProposals goals;private final SoftwareDelivery delivery;
+    private final AuthorityRepository repo;private final GoalProposals goals;
     private final SecretaryWishes secretaryWishes;
-    public SoftwareDevelopmentController(AuthorityRepository repo,GoalProposals goals,SoftwareDelivery delivery,SecretaryWishes secretaryWishes){this.repo=repo;this.goals=goals;this.delivery=delivery;this.secretaryWishes=secretaryWishes;}
+    public SoftwareDevelopmentController(AuthorityRepository repo,GoalProposals goals,SecretaryWishes secretaryWishes){this.repo=repo;this.goals=goals;this.secretaryWishes=secretaryWishes;}
     private <T> T read(String raw,Class<T> type){if(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>(type==SecretaryWishes.Answer.class?800000:32768))throw new IllegalArgumentException("Selected envelope limit");return repo.decode(raw,type);}
     @PostMapping("/api/r1/authority/goal-proposals") @ResponseBody public Object propose(HttpServletRequest request,@RequestBody String raw) {
         var input=read(raw,GoalProposals.Proposal.class);
@@ -39,7 +38,6 @@ public class SoftwareDevelopmentController {
         return secretaryWishes.assign(principal(request),request.getHeader("X-AIW-Agent-Boot"),id,read(raw,SecretaryWishes.Assign.class));
     }
     private AuthorityBoundary.Principal principal(HttpServletRequest request){return (AuthorityBoundary.Principal)request.getAttribute("authorityPrincipal");}
-    @PostMapping("/api/r1/authority/software-development/read") @ResponseBody public Object progress(@RequestBody String raw){var r=read(raw,Read.class);return delivery.read(r.ownerId(),r.planId());}
     @ExceptionHandler(SecurityException.class) @ResponseBody public ResponseEntity<?> denied(){return ResponseEntity.status(403).body(Map.of("code","SOFTWARE_SCOPE_DENIED"));}
     @ExceptionHandler(org.springframework.dao.EmptyResultDataAccessException.class) @ResponseBody public ResponseEntity<?> missing(){return ResponseEntity.status(404).body(Map.of("code","SOFTWARE_RECORD_NOT_FOUND","replayAllowed",false));}
     @ExceptionHandler({IllegalArgumentException.class,NoSuchElementException.class}) @ResponseBody public ResponseEntity<?> invalid(){return ResponseEntity.unprocessableContent().body(Map.of("code","SOFTWARE_INVALID_INPUT"));}

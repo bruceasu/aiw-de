@@ -12,7 +12,7 @@
     <header th:replace="~{ui/fragments :: topbar('平台 Skills','维护可复用的任务说明，并查看派发可用版本。')}"></header>
     <div class="content">
       <p id="skill-status" class="help" role="status"></p>
-      <section class="card console-list" id="skill-catalogue">
+    <section class="card console-list module-catalogue" id="skill-catalogue">
         <div class="section-title"><h2 data-console-icon="skills">Skills 列表</h2><div class="form-actions"><button type="button" class="btn ghost" id="skill-reload">刷新</button><button type="button" class="btn primary" id="skill-new">新建 Skill</button></div></div>
         <div class="console-list-toolbar">
           <label class="field">搜索<input type="search" id="skill-search" maxlength="160" placeholder="名称或标识"></label>

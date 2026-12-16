@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import static me.asu.aidev.goal.domain.GoalData.DISCUSSION_BY_CAPABILITY;
 import me.asu.aidev.goal.domain.GoalData.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -39,7 +40,7 @@ public class GoalRepository {
     public Draft create(String actor) {
         String id = UUID.randomUUID().toString();
         jdbc.update("INSERT INTO goal_draft VALUES (?,?,?,0,0,FALSE,?,?)", id, actor, "New goal",
-            encode(new Content("", "Goal, scope and acceptance need discussion", "openai", List.of(), List.of())), now());
+            encode(new Content("", "Goal, scope and acceptance need discussion", DISCUSSION_BY_CAPABILITY, List.of(), List.of())), now());
         return get(id, actor);
     }
     public Draft save(Draft before, String title, Content content, boolean deleted, boolean changeEpoch) {

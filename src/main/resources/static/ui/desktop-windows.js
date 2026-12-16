@@ -1,6 +1,7 @@
 (() => {
   const tray = document.querySelector('[data-desktop-windows]');
   if (!tray) return;
+  const menu = tray.closest('[data-desktop-menu]');
   const windows = new WeakMap();
   const smallScreen = matchMedia('(max-width: 760px)');
   let nextId = 0;
@@ -33,6 +34,7 @@
   function show(entry) {
     entry.restore?.remove();
     tray.hidden = !tray.childElementCount;
+    menu.open = false;
     if (!entry.dialog.open) entry.dialog.showModal();
     (entry.options.focus || entry.title).focus({ preventScroll: true });
   }
@@ -88,7 +90,11 @@
       labelRestore();
       tray.append(entry.restore);
       tray.hidden = false;
-      entry.restore.focus();
+      requestAnimationFrame(() => {
+        if (!entry.restore?.isConnected) return;
+        menu.open = true;
+        entry.restore.focus();
+      });
     });
     const maximize = button('Maximize window', '□', () => {
       const expanded = dialog.dataset.maximized !== 'true';

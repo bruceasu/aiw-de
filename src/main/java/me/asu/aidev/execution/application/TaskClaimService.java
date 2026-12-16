@@ -130,7 +130,7 @@ public class TaskClaimService {
         for (var schedulingCandidate : rankedCandidates) {
             var candidate = schedulingCandidate.task();
             var workflow=unifiedWorkflows==null?null:unifiedWorkflows.getIfAvailable();
-            if(workflow!=null&&!workflow.canClaim(candidate))continue;
+            if(workflow!=null&&!me.asu.aidev.work.application.WorkTaskService.direct(candidate)&&!workflow.canClaim(candidate))continue;
             boolean configured = configurations != null && configurations.managed(candidate.id().value());
             boolean fixed = factoryProfiles!=null&&factoryProfiles.read(candidate)!=null;
             if(fixed&&!factoryProfiles.canClaim(candidate,worker))continue;

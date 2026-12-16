@@ -241,25 +241,30 @@ public class WorkerProtocolV1Controller {
 
     private ClaimedTaskResponse toResponse(ClaimedTask claimed,String runtimeType) {
         var task=claimed.task();var lease=claimed.lease();
+        boolean direct = me.asu.aidev.work.application.WorkTaskService.direct(task);
+        String scope = direct ? task.id().value() : task.subjectId();
+        String subject = me.asu.aidev.work.application.WorkTaskService.USER_TASK.equals(task.subjectType()) ? scope : task.subjectId();
         var fixed=factoryProfiles==null?null:factoryProfiles.read(task);
-        return new ClaimedTaskResponse(task.id().value(),task.type().name(),task.subjectType(),task.subjectId(),
+        return new ClaimedTaskResponse(task.id().value(),task.type().name(),task.subjectType(),subject,
                 task.requiredCapabilities(),task.skillRef(),task.instruction(),task.instructionRevision(),task.priority().value(),
                 claimed.attemptId().value(),claimed.attemptNo(),lease.token().value(),lease.acquiredAt(),lease.expiresAt(),
-                task.subjectId(),me.asu.aidev.execution.pricing.ModelPriceRepairDispatch.SUBJECT.equals(task.subjectType()) ? null : locations.forTask(task),"aiw.handoff.v1",
+                scope,me.asu.aidev.execution.pricing.ModelPriceRepairDispatch.SUBJECT.equals(task.subjectType()) ? null : locations.forTask(task),"aiw.handoff.v1",
                 claimed.inputs().stream().map(input->new TaskInputResponse(input.taskId().value(),input.taskType().name(),
                     input.completionVerdict()==null?null:input.completionVerdict().name(),input.completionSummary(),input.attemptId(),handoffs.input(input.attemptId()))).toList(),
                 fixed!=null?factoryProfiles.guidance(fixed)
                     :configurations!=null && configurations.managed(task.id().value())?configurations.binding(task.id().value()).guidance()
                     :goalPolicy!=null && goalPolicy.managed(task)?goalPolicy.guidance(task,runtimeType)
                     :recommendationPolicy!=null && recommendationPolicy.managed(task)?recommendationPolicy.guidance(task,runtimeType)
+                    :direct?aiProfiles.guidance(task.type(),runtimeType,attempts.findPreviousAiAttempt(task.id(),claimed.attemptNo()).orElse(null))
                     :delegatedGuidance(task,runtimeType,claimed.attemptNo()),
-                fixed!=null||configurations!=null && configurations.managed(task.id().value())?null:workflowAiPreferences==null?null:workflowAiPreferences.forTask(task),
+                direct||fixed!=null||configurations!=null && configurations.managed(task.id().value())?null:workflowAiPreferences==null?null:workflowAiPreferences.forTask(task),
                 configurations==null?null:configurations.payload(task.id().value(),claimed.attemptId().value()),
                 skillFiles==null?null:skillFiles.payload(task.id().value(),claimed.attemptId().value()),
                 me.asu.aidev.goal.application.GoalImages.merge(
-                    goalPolicy!=null&&goalPolicy.managed(task)?goalPolicy.frozen(task).images():workflowRuns.getObject().images(task),
-                    questionImages==null?List.of():questionImages.getObject().forTask(task)),
-                workflowRuns.getObject().sources(task),locations.stoppedAttempts(task),workflowRuns.getObject().requiredChecks(task),
+                    direct?List.of():goalPolicy!=null&&goalPolicy.managed(task)?goalPolicy.frozen(task).images():workflowRuns.getObject().images(task),
+                    direct||questionImages==null?List.of():questionImages.getObject().forTask(task)),
+                direct?List.of():workflowRuns.getObject().sources(task),direct?List.of():locations.stoppedAttempts(task),
+                direct?List.of():workflowRuns.getObject().requiredChecks(task),
                 runtimeType.startsWith("openai-agents:")&&task.requiredCapabilities().contains(me.asu.aidev.execution.guard.GuardContract.CAPABILITY)
                         ?executionRuns.previousChecklist(task.id().value(),claimed.attemptId().value(),task.instructionRevision()):List.of(),
                 factoryProfiles==null||!"workspace-work".equals(task.skillRef())?null:factoryProfiles.canonicalLocation(task));

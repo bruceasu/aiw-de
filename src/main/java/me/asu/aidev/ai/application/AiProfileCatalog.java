@@ -53,6 +53,19 @@ public class AiProfileCatalog {
         return value != null && value.matches("[A-Za-z0-9._-]{1,120}");
     }
 
+    /** Pi uses a provider-qualified runtime identity; never select another provider's model. */
+    public static boolean matches(Profile profile, String workerRuntime) {
+        if ("pi-core".equals(profile.runtime())) {
+            return Set.of("openai", "deepseek", "codex").contains(profile.provider()) && !profile.fast()
+                    && !("codex".equals(profile.provider()) && "max".equals(profile.effort()))
+                    && ("deepseek".equals(profile.provider())
+                        ? Set.of("default", "none", "off", "low", "high", "max")
+                        : Set.of("default", "none", "off", "minimal", "low", "medium", "high", "xhigh", "max")).contains(profile.effort())
+                    && workerRuntime.equals("pi-core:" + profile.provider() + ":task");
+        }
+        return workerRuntime.startsWith(profile.runtime() + ":");
+    }
+
     public boolean hasPolicy(TaskType type) { return policies.containsKey(type); }
 
     public String version() { return version; }
@@ -63,7 +76,7 @@ public class AiProfileCatalog {
     public boolean canRun(TaskType type, String workerRuntime) {
         if (!hasPolicy(type)) return true;
         return policies.get(type).stream().map(profiles::get)
-                .anyMatch(profile -> workerRuntime.startsWith(profile.runtime() + ":"));
+                .anyMatch(profile -> matches(profile, workerRuntime));
     }
 
     public Guidance guidance(TaskType type, String workerRuntime, AiAttemptHistory previous) {
@@ -71,7 +84,7 @@ public class AiProfileCatalog {
         List<NamedProfile> allowed = new ArrayList<>();
         for (String id : policies.get(type)) {
             Profile profile = profiles.get(id);
-            if (workerRuntime.startsWith(profile.runtime() + ":")) allowed.add(new NamedProfile(id, profile));
+            if (matches(profile, workerRuntime)) allowed.add(new NamedProfile(id, profile));
         }
         if (allowed.isEmpty()) throw new IllegalStateException("worker has no approved AI profile for " + type);
         String suggestion = allowed.get(0).id();
@@ -98,7 +111,7 @@ public class AiProfileCatalog {
         }
         if (!policies.get(type).contains(profileId)) throw new IllegalArgumentException("AI profile is not approved for " + type);
         Profile profile = profiles.get(profileId);
-        if (!workerRuntime.startsWith(profile.runtime() + ":")) throw new IllegalArgumentException("AI profile runtime does not match worker");
+        if (!matches(profile, workerRuntime)) throw new IllegalArgumentException("AI profile runtime does not match worker");
         return new AiSelection(profileId, version, profile.provider(), profile.runtime(), profile.model(),
                 profile.effort(), profile.fast(), reason.strip());
     }

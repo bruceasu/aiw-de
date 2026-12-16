@@ -70,7 +70,9 @@
       .sort((a,b)=>priority[category(a)]-priority[category(b)]||a.worker.workerId.localeCompare(b.worker.workerId));
     const list=$('[data-workers-list]');list.replaceChildren();
     for(const m of members){
-      const tr=text('tr'),name=text('td'),person=text('div',null,'workers-person');person.append(text('span',m.mark,'workers-mark'),text('strong','Worker '+m.mark));name.append(person,text('small',t(label[m.source]||'Unknown')));
+      const tr=text('tr'),name=text('td'),person=text('div',null,'workers-person');
+      person.append(text('span',m.mark,'workers-mark'),text('strong',m.worker.workerId));
+      name.append(person,text('small',t(label[m.source]||'Unknown')));
       const work=text('td');for(const w of m.work.slice(0,3)){work.append(text('strong',w.title),text('small',(w.plan_title||w.plan_id||t('Not recorded'))+' · '+(w.skill_ref||t('Not recorded'))),text('small',w.ai_model||t('Not recorded')));if(w.display_state==='INTERRUPTED')work.append(text('small',t(w.display_state)));if(w.member_name)work.append(text('small',t('Team member')+': '+w.member_name));}
       if(!m.work.length)work.append(text('span',t('No visible current work')));
       if(m.visibleWorkCount>3||m.visibleWorkCount>m.work.length)work.append(text('small',t('Active work shown')+': '+m.work.length+' / '+m.visibleWorkCount));

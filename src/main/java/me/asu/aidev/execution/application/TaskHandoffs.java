@@ -45,7 +45,15 @@ public class TaskHandoffs {
                 throw new IllegalStateException("Handoff is immutable");
             return;
         }
-        var work=tasks.find(new TaskId(task)).orElseThrow();
+        var id = new TaskId(task);
+        var work = tasks.find(id).orElseThrow();
+        if (me.asu.aidev.work.application.WorkTaskService.direct(work)) {
+            if (!tasks.lock(id)) throw new IllegalStateException("Task no longer exists");
+            var lease = tasks.findLease(id).orElseThrow(() -> new IllegalStateException("Running owned lease required for handoff"));
+            if (!lease.workerId().value().equals(worker) || !lease.token().value().equals(token)
+                    || !lease.expiresAt().isAfter(java.time.Instant.now()) || tasks.cancellationRequested(id, lease.token()))
+                throw new IllegalStateException("Running owned lease required for handoff");
+        }
         jdbc.update("INSERT INTO execution_handoff(attempt_id,task_id,location,manifest_path,sha256) VALUES(?,?,?,?,?)",
                 attempt,task,me.asu.aidev.execution.pricing.ModelPriceRepairDispatch.SUBJECT.equals(work.subjectType())
                         ? "worker-local:" + worker : locations.forTask(work),ref.manifest(),ref.sha256());

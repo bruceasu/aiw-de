@@ -65,10 +65,6 @@
     'Check the knowledge HTTPS address and read-only token file.':['请检查知识库 HTTPS 地址和只读令牌文件。'],
     'Knowledge is unavailable or returned an invalid response. Check the connection and retry.':['知识库无法连接或响应无效，请检查连接后重试。'],
     'KNOWLEDGE':['本次引用的知识库版本','Knowledge version used for this run'],
-    'Workflow draft. Check and save before starting.':['工作流草稿，请先检查并保存，再决定是否启动。'],
-    'This version is no longer accepted.':['这个交付版本已不再处于验收通过状态。'],
-    'The draft changed. Open the latest draft.':['工作方法已更新，请重新打开最新草稿。'],
-    'Open an active business record first.':['请先打开跟进中的业务事项。'],
     'See attached images.':['请查看所附图片。'],
     'WORKBENCH':['已送往员工工作台，可在工作台查看回执'],
     'Acceptance criteria (optional)':['验收条件（可选）'], 'Required checks':['必需检查'],
@@ -373,7 +369,6 @@
     const hex=Array.from(bytes,byte=>byte.toString(16).padStart(2,'0')).join('');
     return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
   }
-  let scheduleSpec=null,scheduleRequest=newRequest();
   let taskRequest=newRequest(), startRequest=newRequest(), inputRequest=newRequest(), amendmentRequest=newRequest();
   const route=new URLSearchParams(location.search);
   const pageMode=document.body.dataset.wfMode==='tasks'?'tasks':'workflows';
@@ -431,7 +426,6 @@
     taskForm.elements.autonomousShell.disabled=!fileTask;
     taskForm.elements.commands.disabled=!fileTask;
     taskForm.querySelector('[data-wf-aiw-commands]').disabled=!fileTask;
-    $('[data-wf-schedule-task]').hidden=fileTask;
     const container=$('[data-wf-check-options]');
     const selected=new Set([...container.querySelectorAll('input:checked')].map(input=>input.value));
     let profiles=[];
@@ -498,7 +492,6 @@
       return;
     }
     section.prepend($('[data-wf-member-status]'));
-    section.append($('[data-wf-schedule-editor]'));
     section.hidden=false;
     workWindow(section,t('New task'),'tasks',()=>{
       section.hidden=true;
@@ -1075,12 +1068,10 @@
     const request=++libraryRequest;
     if(pageMode==='tasks') {
       if(taskPage!=='list')return;
-      const [,schedules]=await Promise.all([refreshTaskHistory(),api('/schedules')]);
-      if(request!==libraryRequest)return;
-      renderSchedules(schedules);
+      await refreshTaskHistory();
       return;
     }
-    const [data,schedules]=await Promise.all([api('?kind='+pageMode),api('/schedules')]);
+    const data=await api('?kind='+pageMode);
     if(request!==libraryRequest)return;
     definitions=data.definitions;
     const list=$('[data-wf-definitions]');list.replaceChildren();
@@ -1097,7 +1088,6 @@
       });
       name.append(link);
       controls.append(button('Make a copy',()=>openEditorWindow({id:null,version:0,spec:definition.spec})));
-      if(!definition.spec.checkBrief)controls.append(button('Schedule',()=>act(()=>arrange(definition.spec))));
       actions.append(controls);row.append(name,actions);list.append(row);
     }
     const runs=$('[data-wf-executions]');runs.replaceChildren();
@@ -1114,39 +1104,6 @@
       row.append(name,state,updatedCell(run.updated_ms));runs.append(row);
     }
     loadMembers();
-    renderSchedules(schedules);
-  }
-  function localDateInput(value){const d=new Date(value);return new Date(value-d.getTimezoneOffset()*60000).toISOString().slice(0,16);}
-  function arrange(spec){
-    if(spec.nodes.some(n=>n.workspaceTools)||(spec.commands||[]).length)throw new Error('Schedules currently support text workflows only');
-    if(spec.nodes.some(n=>n.rule?.source==='INPUT'))throw new Error('This workflow needs JSON input for each run');
-    scheduleSpec=structuredClone(spec);scheduleRequest=newRequest();
-    const details=$('[data-wf-schedule-editor]');details.hidden=false;details.open=true;
-    $('[data-wf-schedule-title]').textContent=spec.title;
-    $('[data-wf-schedule-content]').textContent=JSON.stringify(spec,null,2);
-    $('[data-wf-schedule-zone]').textContent=t('Time zone')+': '+Intl.DateTimeFormat().resolvedOptions().timeZone;
-    $('[data-wf-schedule-form]').elements.firstAt.value=localDateInput(Date.now()+3600000);
-    details.scrollIntoView({block:'nearest'});
-  }
-  function renderSchedules(rows){
-    const host=$('[data-wf-schedules]');host.replaceChildren();
-    if(!rows.length)host.append(element('p',t('No arrangements yet'),'help'));
-    for(const row of rows){
-      const entry=element('details',undefined,'wf-event');entry.append(element('summary',row.title+' · '+t(row.state)));
-      entry.append(element('p',new Date(row.next_ms).toLocaleString(window.aiwI18n?.locale||undefined,{timeZone:row.zone_id})+' · '+row.zone_id),element('p',t(row.message),'help'));
-      if(row.last_execution){const link=element('a',t('View execution')+' · '+t(row.last_state));link.href='/ui/tasks?execution='+encodeURIComponent(row.last_execution);entry.append(link);}
-      const controls=element('div',undefined,'wf-actions');
-      controls.append(button('New arrangement with captured work',()=>act(async()=>arrange((await api('/schedules/'+encodeURIComponent(row.id))).spec))));
-      const send=(action,extra={})=>act(async()=>{if(action==='run-now'&&!window.confirm(t('Run this occurrence now? Check the prior result first.')))return;await api('/schedules/'+encodeURIComponent(row.id)+'/control',{version:row.version,action,...extra});await library();});
-      if(row.state==='ACTIVE')controls.append(button('Pause arrangement',()=>send('pause')));
-      if(['PAUSED','NEEDS_CONFIRMATION'].includes(row.state))controls.append(button('Checked; resume arrangement',()=>send('resume')));
-      if(!['STOPPED','TRIGGERED'].includes(row.state)){
-        controls.append(button('Run once now',()=>send('run-now')),button('Skip occurrence',()=>send('skip')),button('Disable arrangement',()=>send('stop')));
-        const date=element('input');date.type='datetime-local';date.value=localDateInput(Math.max(Date.now()+3600000,row.next_ms));date.ariaLabel=t('First time (browser time zone)');
-        controls.append(date,button('Reschedule',()=>send('reschedule',{firstAt:new Date(date.value).getTime()})));
-      }
-      entry.append(controls);host.append(entry);
-    }
   }
   let teamLoading=false;
   async function loadMembers(){
@@ -1331,10 +1288,6 @@
     if(!onDesktop||selectedRun!==id||section.hidden)return;
     if(pageMode==='workflows')$('.wf-library').hidden=false;
     const title=$('[data-wf-run-title]').textContent||id;
-    if(pageMode==='workflows'){
-      const href='/ui/workflows?execution='+encodeURIComponent(id);
-      window.dispatchEvent(new CustomEvent('aiw:desktop-record',{detail:{href,title}}));
-    }
     workWindow(section,title,pageMode,()=>{
       selectedRun=null;currentView=null;signature='';panel('');
       if(pageMode==='tasks'&&taskPage==='detail')location.replace(taskListUrl());
@@ -1935,26 +1888,6 @@
     signature='';await refreshRun();await library();
   });};
   $('[data-wf-amendment-mode]').onchange=()=>{amendmentRequest=newRequest();syncAmendmentMode();};
-  $('[data-wf-schedule-task]').onclick=()=>act(async()=>{
-    const images=await taskImages.images();
-    const form=new FormData($('[data-wf-task-form]')),instruction=String(form.get('instruction')||'').trim()||(images.length?t('See attached images.'):'');
-    if(!instruction)throw new Error('Schedule work must have an instruction');
-    if(form.has('workspaceTools'))throw new Error('Schedules currently support text workflows only');
-    if(String(form.get('location')||'').trim())throw new Error('Schedules use temporary locations; attach selected text sources');
-    const acceptance=String(form.get('acceptance')||'').trim();
-    arrange({title:instruction.slice(0,80),goal:instruction,entry:'task',simpleTask:true,nodes:[
-      {key:'task',title:'Task',kind:'TASK',instruction,acceptance:acceptance||null,next:null,branches:{},...assignment($('[data-wf-member]').value),runtimeProfile:form.get('runtimeProfile')||null,requiredSkills:taskSkills}],sources:taskSources,commands:[],images});
-  });
-  $('[data-wf-schedule-form]').onsubmit=e=>{e.preventDefault();act(async()=>{
-    const form=new FormData(e.target);
-    await api('/schedules',{requestId:scheduleRequest,spec:scheduleSpec,repeat:form.get('repeat'),zone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC',firstAt:new Date(form.get('firstAt')).getTime()});
-    $('[data-wf-schedule-editor]').hidden=true;scheduleSpec=null;
-    if(pageMode==='tasks'&&taskPage==='new')window.location.assign(taskListUrl());
-    else {
-      window.aiwDesktopWindow?.close($('[data-wf-task]'));
-      await library();
-    }
-  });};
   window.addEventListener('aiw:i18n-ready',translate,{once:true});
   window.addEventListener('aiw:locale-changed',()=>{translate();const member=$('[data-wf-member]');memberOptions(member,member.value);renderSources($('[data-wf-task-sources]'),taskSources,values=>taskSources=values);if(editing)renderSources($('[data-wf-definition-sources]'),editing.spec.sources||[],values=>editing.spec.sources=values);signature='';$('[data-wf-usage]').dataset.stamp='';$('[data-wf-amendment]').dataset.stamp='';if(editing){renderNodes();redraw();}act(async()=>{await library();await refreshRun();});});
   if(pageMode==='tasks'&&taskPage==='list') {
@@ -1993,7 +1926,7 @@
     if(taskPage==='new') {
       window.addEventListener('DOMContentLoaded',()=>{
         if(window.aiwDesktopWindow)showNewTask();
-        else {panel('task');$('[data-wf-task]').append($('[data-wf-schedule-editor]'));loadMembers();}
+        else {panel('task');loadMembers();}
       },{once:true});
     } else if(taskPage==='detail') {
       window.addEventListener('DOMContentLoaded',()=>act(()=>openRun(taskExecution)),{once:true});
@@ -2005,12 +1938,6 @@
     window.addEventListener('DOMContentLoaded',()=>act(async()=>{
       if(route.get('execution'))await openRun(route.get('execution'));
       else if(route.get('definition'))openEditorWindow(await api('/definitions/'+encodeURIComponent(route.get('definition'))));
-      else if(route.has('methodGoal')&&route.has('methodEntry')){
-        const path='/'+encodeURIComponent(route.get('methodGoal'))+'/business/methods/'+encodeURIComponent(route.get('methodEntry'));
-        const {workflow}=await api(path,undefined,'/api/r1/goals');
-        openEditorWindow({id:null,version:0,spec:workflow});
-        status(t('Workflow draft. Check and save before starting.'));
-      }
       await library();
     }),{once:true});
   }

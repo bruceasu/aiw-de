@@ -2,7 +2,7 @@
 <html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="csrf-token" th:content="${csrfToken}"><title>Agent 权限 · AIW:DE</title>
-<link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css"><script src="/ui/appearance.js"></script><link rel="stylesheet" href="/ui/authority.css?v=permission-multiselect-1"><script src="/ui/authority.js?v=retry-confirm-1" defer></script><link rel="stylesheet" href="/ui/action-permissions.css?v=permission-multiselect-1"><script src="/ui/action-permissions.js?v=permission-multiselect-1" defer></script></head>
+<link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css"><script src="/ui/appearance.js"></script><link rel="stylesheet" href="/ui/authority.css?v=permission-multiselect-1"><script src="/ui/authority.js?v=console-3" defer></script><link rel="stylesheet" href="/ui/action-permissions.css?v=permission-multiselect-1"><script src="/ui/action-permissions.js?v=permission-multiselect-1" defer></script></head>
 <body><div class="app authority-page"><nav th:replace="~{ui/fragments :: nav('authority')}"></nav><main class="main">
 <header th:replace="~{ui/fragments :: topbar('Agent 权限','查看经理的系统权限，管理秘书的代理授权')}"></header>
 <div class="content">
@@ -10,16 +10,21 @@
 <div class="authority-intro-copy"><h2 id="authority-intro-title">系统管理与个人代办</h2><p>经理负责系统运行。秘书在当前账号授予的范围内代办事项。</p></div>
 <div class="authority-intro-actions"><a class="btn ghost" href="/ui/agents">Agent 管理</a><a class="authority-refresh" href="/ui/authority" data-authority-refresh>刷新状态</a></div>
 </section>
-<div class="authority-tabs" role="tablist" aria-label="授权管理分区" data-authority-navigation>
+<div class="module-workspace authority-console">
+<div class="module-sections authority-tabs" role="tablist" aria-label="授权管理分区" data-authority-navigation>
 <button type="button" id="authority-tab-manager" role="tab" aria-controls="authority-manager" aria-selected="true" data-authority-tab="authority-manager">经理权限</button>
 <button type="button" id="authority-tab-permissions" role="tab" aria-controls="authority-permissions" aria-selected="false" tabindex="-1" data-authority-tab="authority-permissions">秘书授权</button>
+<button type="button" id="authority-tab-plans" role="tab" aria-controls="authority-plans" aria-selected="false" tabindex="-1" data-authority-tab="authority-plans">计划委托</button>
+<button type="button" id="authority-tab-execution" role="tab" aria-controls="authority-execution" aria-selected="false" tabindex="-1" data-authority-tab="authority-execution">员工执行策略</button>
+<button type="button" id="authority-tab-audit" role="tab" aria-controls="authority-audit" aria-selected="false" tabindex="-1" data-authority-tab="authority-audit">执行审计与核对</button>
 </div>
+<div class="authority-console-work">
 <p id="authority-result" class="authority-feedback" role="status" aria-live="polite" hidden></p>
 <noscript><p class="callout warn-callout">此页面需要 JavaScript 切换分区和提交操作。</p></noscript>
 <section id="authority-manager" class="authority-panel" aria-labelledby="authority-manager-title" data-authority-panel>
 <div class="authority-panel-heading"><div><h2 id="authority-manager-title">Control Plane 内置经理</h2><p>负责巡察系统、处理阻塞、管理员工以及维护许愿池。</p></div><span class="pill neutral">内置角色</span></div>
 <section class="card"><h2>自动故障诊断</h2>
-<p><span class="pill neutral" th:text="${managerAutomaticDiagnosis ? '已启用' : '已停用'}"></span> 系统按现有任务归属和执行证据安排诊断，恢复操作由有权限的用户决定。</p>
+<p><span class="console-state" th:attr="data-status=${managerAutomaticDiagnosis ? 'ACTIVE' : 'OFFLINE'}" th:text="${managerAutomaticDiagnosis ? '已启用' : '已停用'}"></span> 系统按现有任务归属和执行证据安排诊断，恢复操作由有权限的用户决定。</p>
 <p class="help">部署设置 <code>AIW_MANAGER_AUTOMATIC_DIAGNOSIS</code> 控制自动诊断，重启 Control Plane 后生效。</p>
 </section>
 <section class="card"><h2>管理入口</h2><div class="form-actions">
@@ -94,4 +99,5 @@
 </section>
 <div id="authority-identities" hidden><span th:each="delegate : ${delegates}" data-authority-identity th:attr="data-agent=${delegate['worker_id']},data-owner=${delegate['owner_id']}"></span></div>
 <p class="authority-page-note">本页展示打开时的记录。操作完成后刷新状态；页面中的记录数量不代表执行成功。</p>
+</div></div>
 </div></main></div><dialog id="permission-confirm" class="workspace-confirm" aria-labelledby="permission-confirm-title"><div class="workspace-confirm__top">动作授权确认</div><div class="workspace-confirm__body"><h2 id="permission-confirm-title"></h2><p id="permission-confirm-note"></p></div><div class="workspace-confirm__target"><span>本次授权对象与范围</span><strong id="permission-confirm-target"></strong></div><div class="workspace-confirm__footer"><button id="permission-confirm-dismiss" type="button" class="btn ghost">返回</button><button id="permission-confirm-submit" type="button" class="btn primary">确认</button></div></dialog><script src="/ui/console.js"></script></body></html>

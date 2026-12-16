@@ -155,8 +155,7 @@ public class AgentFactorySettings {
                     WHERE state NOT IN ('COMPLETED','STOPPED') AND run_json LIKE ? ESCAPE '!'
                 UNION ALL SELECT a.profile_json FROM worker_team_assignment a JOIN workflow_execution e ON e.id=a.run_id
                     WHERE e.state NOT IN ('COMPLETED','STOPPED') AND a.profile_json LIKE ? ESCAPE '!'
-                UNION ALL SELECT spec_json FROM workflow_schedule WHERE state<>'STOPPED' AND spec_json LIKE ? ESCAPE '!'
-                """,String.class,candidate,candidate,candidate,candidate,candidate);
+                """,String.class,candidate,candidate,candidate,candidate);
         for(String document:documents) {
             var json=repo.decode(document,JsonNode.class);
             if(json.findValues("runtimeProfile").stream().anyMatch(value->id.equals(value.textValue())))return true;

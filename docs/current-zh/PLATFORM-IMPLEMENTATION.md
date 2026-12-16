@@ -16,23 +16,17 @@ Control Plane 是 Java 模块化单体。构建由根目录 Maven 项目管理�
 
 平台数据库保存业务状态及其变更。员工持有执行环境，通过协议提交有租约的变化。领取时先筛选就绪和能力，再检查策略、并发与容量，最后用事务将 `READY` 原子更新为 `CLAIMED`。改动排序不会代替领取的并发控制。对于旧式 Run，请同时查看 Run、Fleet 和员工准入；全局容量调整不抢占已有租约。 [Worker Protocol](CONTROL-PLANE-API.md#worker-protocol-v1) · [Fleet 调度](CONTROL-PLANE-API.md#fleet-scheduling)
 
-任务完成须匹配原员工、任务和租约。报告可用于推动业务流程，或者通过 formal verdict 提出返工。新尝试独立保留，依赖和审核继续引用原来确定的生产者。需要审批时，按 `sourceTaskId` 对照 Gate、结果版本和对应的审批请求。 [工作流执行契约](../WORKFLOW-GRAPHS.md) · [Approval API](CONTROL-PLANE-API.md#approval-api)
+任务完成须匹配原员工、任务和租约。报告可用于推动业务流程，或者通过 formal verdict 提出返工。新尝试独立保留，依赖和审核继续引用原来确定的生产者。需要审批时，按 `sourceTaskId` 对照 Gate、结果版本和对应的审批请求。 [独立任务与交付](TASK-CONTROL-PLANE.md) · [Approval API](CONTROL-PLANE-API.md#approval-api)
 
 <a id="persistence"></a>
 
 ## 数据与迁移
 
-[V1](../../src/main/resources/db/migration/V1__initial_schema.sql) 建立初始表、外键、索引与初始记录。[V2](../../src/main/resources/db/migration/V2__worker_team_review.sql) 增加员工复盘表及索引，以尝试编号和复盘版本作为主键。复盘只保存人工标注、证据摘要和来源关联，任务报告仍由原执行记录提供。物理删除执行尝试时关联复盘一并删除。已使用旧迁移链的数据库须保留匹配的应用版本和迁移历史。
-
-[V3](../../src/main/resources/db/migration/V3__member_skill_improvements.sql) 增加经理建议和索引。相同问题只能有一条活动建议。草稿保存后，基准内容、候选内容、案例节选、人工标签和来源版本作为快照保留。删除执行记录不会自动清除这些快照，制定数据保留和备份策略时应包括它们。批准只向已有员工 Skill 历史追加版本。详见[经理复盘专项](MANAGER-IMPROVEMENTS.md)。
-
-[V4](../../src/main/resources/db/migration/V4__goal_business_revision.sql) 新增 `goal_business_revision`。一项愿望的业务变更以 `(goal_id, revision)` 为主键按次追加。写入在同一事务锁定所属愿望并核对愿望及业务修订号，保留约定、确认和跟进快照。愿望正文、修订号、任务和模型输入均不随之改变。按各时区的当地日期计算排序时间。愿望软删除后业务记录保留且只读。详见[业务接口](CONTROL-PLANE-API.md#goal-business-api)。
+空数据库通过 [V1](../../src/main/resources/db/migration/V1__initial_schema.sql) 建立表、外键、索引与初始记录。员工复盘按尝试编号和复盘版本保存。经理建议保留来源和内容快照，相同问题只允许一条活动建议。备份和保留策略应覆盖这些快照。详见[经理复盘专项](MANAGER-IMPROVEMENTS.md)。
 
 工作目录、Git worktree 和共享交接位于数据库之外。数据库保存受平台管理的状态、批准、执行摘要和产物引用；平台注册的附件或文档入库另遵循对应契约。跨员工交接通过固定生产者尝试、SHA-256 和共享引用追溯。 [输出接口](CONTROL-PLANE-API.md#worker-task-outputs) · [交接文件](../../../employ/docs/WORKER-GUIDE.md#plan-locations)
 
 默认 SQLite profile 将连接池固定为 1，事务模式为 `IMMEDIATE`。避免在持有连接的 JDBC 回调内嵌套查询。PostgreSQL 共享模式使用数据库锁与事务实现准入，计划多 Plane 部署时按实际环境验证并发和恢复。 [部署与备份](DEPLOYMENT-AND-OPERATIONS.md)
-
-[V5](../../src/main/resources/db/migration/V5__goal_delivery.sql) 按愿望及序号追加[交付记录](TASKS-AND-WORKFLOWS.md#goal-delivery)，外键引用当时的业务修订。写入复用愿望锁，同时核对愿望修订、业务修订和登记条数。核验及登记发送时服务端核对任务、尝试、报告全文及已有产物清单的摘要。平台不读取或验证未登记的外部原件。
 
 ## 扩展任务与员工
 

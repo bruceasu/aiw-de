@@ -33,7 +33,7 @@
 - **人工监督**：工程门禁、人类审批、控制台操作、时间线与审计记录。
 - **可替换执行端**：提供 Python、TypeScript、JavaScript、Go、Java Worker 示例，以及 Go、Python、TypeScript 流程 Worker。
 - **私人秘书**：独立对话、本地小工作、会话日志与真实执行过程查看；确认选定内容后可送入许愿池或委派任务。
-- **安排与费用记录**：单次／每日／每周安排，错过时间等待决定；记录已获知的 Token 与价格，缺少信息时显示未记录。
+- **费用记录**：记录已获知的 Token 与价格，缺少信息时显示未记录。
 
 不同 Runtime 的工具能力以当前配置和各自指南为准。保存需求或工作流草稿不会自动开始业务执行；失败时保留原因与结果，重做或修复由用户决定。
 
@@ -42,6 +42,8 @@
 **部署发行版**可直接使用 [Windows 和 Linux 统一安装入口](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#distribution)。在仓库根目录运行 `python scripts/package-aiwde.py` 生成 ZIP 和 SHA-256。解压后执行 `python aiwde.py install --prefix D:\apps\aiwde`，只部署控制平面时加 `--profile plane`。安装完成后进入安装目录运行 `python aiwde.py start plane`。Linux 使用 `python3` 并替换安装路径。
 
 以下步骤适用于从源码启动。
+
+独立文字任务可以从「全部功能 → 独立任务」创建，也可以使用 `/api/tasks`。任务直接进入已有调度队列，可按愿望分组并指定已存在的前置任务。查看 [Task API、Worker 接入与数据库说明](docs/current-zh/TASK-CONTROL-PLANE.md)。
 
 从本机文字任务开始即可，不要求 Git、工作区或 Codex CLI。Windows、Linux／macOS 及远程连接的步骤见 [快速开始](docs/current-zh/QUICK-START.md) / [Quick Start](docs/current/QUICK-START.md)。
 
@@ -54,7 +56,7 @@
 bash scripts/startup.sh
 ```
 
-启动后打开 `http://127.0.0.1:8080/ui`。默认启用 `sqlite` profile，其内置地址为 `jdbc:sqlite:d:/temp/data/aiwde.db`；请按 Quick Start 用 `AIW_DB_URL` 显式指定当前系统的路径。切换 PostgreSQL 时须同时调整 profile 和连接配置，不能只替换 SQLite profile 下的 URL。
+启动后打开 `http://127.0.0.1:8080/ui`。默认启用 `sqlite` profile，其内置地址为 `jdbc:sqlite:d:/temp/data/aiwde.db`；请按 Quick Start 用 `AIW_DB_URL` 显式指定当前系统的路径。切换 PostgreSQL 时须同时调整 profile 和连接配置，不能只替换 SQLite profile 下的 URL。新库只执行 `V1__initial_schema.sql`。若已有旧版数据库，改用另一份空库，旧库保留给匹配的应用版本。
 
 ### 2. 启动数字员工
 
@@ -75,7 +77,6 @@ Python 依赖与 Runtime 须事先准备好。私人秘书可通过 `../personal
 
 如需放弃尚未保存的正文和草稿图片，点「重新拾起已保存的愿望」。愿望详情读取失败时，草稿仍可继续编辑。确认放弃并关闭愿望窗口会清除该窗口中待发送的文字和图片。
 
-有客户委托时，在愿望里点「记录业务事项」，单独保存客户代号、交期、约定版本和下一步。从许愿池的「业务跟进」查看各单的日期，再打开原愿望核对进展。详见[第一单的操作示例](docs/current-zh/TASKS-AND-WORKFLOWS.md#goal-business)。
 
 在 Web Console 可查看任务、员工、时间线和结果，按需暂停、恢复、取消运行或处理人工审批。详见 [Web Console 指南](docs/current-zh/WEB-CONSOLE.md)。
 

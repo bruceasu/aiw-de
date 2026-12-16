@@ -8,12 +8,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import me.asu.aidev.authority.AuthorityRepository;
-import me.asu.aidev.goal.application.GoalBusiness;
-import me.asu.aidev.goal.application.GoalDelivery;
-import me.asu.aidev.goal.jdbc.GoalRepository;
-import me.asu.aidev.goal.protocol.http.GoalBusinessController;
 import me.asu.aidev.webconsole.security.WebConsoleSecurityService;
-import me.asu.aidev.workflow.application.WorkflowRuns;
 import me.asu.aidev.workflow.protocol.http.ExternalWorkflowController;
 import me.asu.aidev.work.application.WorkTaskService;
 import me.asu.aidev.work.application.CreateWorkTaskCommand;
@@ -23,49 +18,35 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.springframework.mock.web.MockHttpSession;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import static me.asu.aidev.execution.guard.GuardContract.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /** A local release rehearsal. Every data source points to a file owned by this test. */
-class BusinessReleaseReadinessTest {
+class TaskRecoveryReadinessTest {
     @TempDir Path directory;
 
     private DriverManagerDataSource source(String file) {
         return new DriverManagerDataSource("jdbc:sqlite:"+directory.resolve(file)+"?foreign_keys=on&busy_timeout=5000&transaction_mode=IMMEDIATE");
     }
 
-    private static Flyway flyway(DriverManagerDataSource source,String target) {
-        return Flyway.configure().dataSource(source).mixed(true).target(target).load();
+    private static Flyway flyway(DriverManagerDataSource source) {
+        return Flyway.configure().dataSource(source).mixed(true).load();
     }
 
-    @Test void upgradedSnapshotRestoresPrivateOrdersAndTheOriginalExternalReceipt() throws Exception {
+    @Test void v1SnapshotRestoresTheOriginalExternalReceipt() throws Exception {
         var db=source("live.db");
-        flyway(db,"5").migrate();
-        var jdbc=new JdbcTemplate(db);
-        var goals=new GoalRepository(jdbc);
-        var business=new GoalBusiness(goals,mock(WorkflowRuns.class),null,null,null);
-        var tx=new TransactionTemplate(new DataSourceTransactionManager(db));
-        String a=tx.execute(s->order(business,goals,"web:owner-a","Customer A","A-only-reference"));
-        String b=tx.execute(s->order(business,goals,"web:owner-b","Customer B","B-only-reference"));
-        var aBefore=business.delivery("web:owner-a",a);
-        var bBefore=business.delivery("web:owner-b",b);
-        jdbc.update("VACUUM INTO ?",directory.resolve("before-v6.db").toString());
-        var migration=flyway(db,"6");
+        var migration=flyway(db);
         migration.migrate();
-        assertThat(migration.info().current().getVersion().getVersion()).isEqualTo("6");
-        assertThat(business.delivery("web:owner-a",a)).isEqualTo(aBefore);
-        assertThat(business.delivery("web:owner-b",b)).isEqualTo(bBefore);
-
+        assertThat(migration.info().applied()).extracting(info->info.getVersion().getVersion()).containsExactly("1");
+        var jdbc=new JdbcTemplate(db);
+        assertThat(jdbc.queryForList("SELECT name FROM sqlite_schema WHERE name IN ('goal_business_revision','goal_delivery')")).isEmpty();
+        var tx=new TransactionTemplate(new DataSourceTransactionManager(db));
         var repo=new AuthorityRepository(jdbc);
         var security=new WebConsoleSecurityService("owner-a","synthetic-password");
-        var payload=new ExternalWorkflowController.IntakeRequest("general-work","Synthetic order A");
+        var payload=new ExternalWorkflowController.IntakeRequest("general-work","Synthetic task A");
         var createTask=mock(WorkTaskService.class);
         when(createTask.create(any(CreateWorkTaskCommand.class))).thenAnswer(call->{
             CreateWorkTaskCommand command=call.getArgument(0);
@@ -92,50 +73,16 @@ class BusinessReleaseReadinessTest {
         verify(createTask,times(1)).create(any(CreateWorkTaskCommand.class));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM external_workflow_receipt",Integer.class)).isOne();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_task",Integer.class)).isOne();
-        jdbc.update("VACUUM INTO ?",directory.resolve("after-v6.db").toString());
+        jdbc.update("VACUUM INTO ?",directory.resolve("backup.db").toString());
 
-        tx.executeWithoutResult(s->business.recordDelivery("web:owner-a",a,new GoalDelivery.Add(
-                aBefore.business().goalRevision(),aBefore.business().latest().revision(),aBefore.entries().size(),
-                "EFFORT",null,java.util.Map.of("minutes","13","reference","Written after backup"),null)));
-        assertThat(business.delivery("web:owner-a",a)).isNotEqualTo(aBefore);
-        Files.copy(directory.resolve("before-v6.db"),directory.resolve("rollback.db"));
-        var rollback=source("rollback.db");
-        assertThat(flyway(rollback,"5").info().current().getVersion().getVersion()).isEqualTo("5");
-        var rollbackBusiness=new GoalBusiness(new GoalRepository(new JdbcTemplate(rollback)),mock(WorkflowRuns.class),null,null,null);
-        assertThat(rollbackBusiness.delivery("web:owner-a",a)).isEqualTo(aBefore);
-
-        Files.copy(directory.resolve("after-v6.db"),directory.resolve("restored.db"));
+        Files.copy(directory.resolve("backup.db"),directory.resolve("restored.db"));
         var restored=source("restored.db");
-        flyway(restored,"6").validate();
+        flyway(restored).validate();
         var reopenedJdbc=new JdbcTemplate(restored);
         assertThat(reopenedJdbc.queryForObject("PRAGMA integrity_check",String.class)).isEqualTo("ok");
         assertThat(reopenedJdbc.queryForList("PRAGMA foreign_key_check")).isEmpty();
-        var reopened=new GoalBusiness(new GoalRepository(reopenedJdbc),mock(WorkflowRuns.class),null,null,null);
-        assertThat(reopened.delivery("web:owner-a",a)).isEqualTo(aBefore);
-        assertThat(reopened.delivery("web:owner-b",b)).isEqualTo(bBefore);
-
-        var aSession=new MockHttpSession();
-        security.login(aSession);
-        var bSession=new MockHttpSession();
-        // Synthetic owner identity, separate from testing how additional users obtain a session.
-        security.login(bSession);
-        bSession.setAttribute(WebConsoleSecurityService.SESSION_USERNAME,"owner-b");
-        var authority=new AuthorityRepository(reopenedJdbc);
-        var http=MockMvcBuilders.standaloneSetup(new GoalBusinessController(reopened,security,authority)).build();
-        var path="/api/r1/goals/%s/business/delivery";
-        http.perform(get(path.formatted(a)).session(bSession)).andExpect(status().isForbidden());
-        http.perform(get(path.formatted(b)).session(aSession)).andExpect(status().isForbidden());
-        http.perform(post(path.formatted(a)).session(bSession).contentType("application/json").content("""
-                {"goalRevision":0,"expectedRevision":2,"expectedCount":1,"kind":"EFFORT",
-                 "fields":{"minutes":"4","reference":"Wrong owner"}}
-                """)).andExpect(status().isForbidden());
-        var alice=http.perform(get(path.formatted(a)).session(aSession)).andExpect(status().isOk()).andReturn().getResponse();
-        assertThat(alice.getContentAsString()).contains("A-only-reference").doesNotContain("B-only-reference");
-        var bob=http.perform(get(path.formatted(b)).session(bSession)).andExpect(status().isOk()).andReturn().getResponse();
-        assertThat(bob.getContentAsString()).contains("B-only-reference").doesNotContain("A-only-reference");
-
         var taskService=mock(WorkTaskService.class);
-        var external=new ExternalWorkflowController(taskService,null,authority,security,"submit-token","intake-token");
+        var external=new ExternalWorkflowController(taskService,null,new AuthorityRepository(reopenedJdbc),security,"submit-token","intake-token");
         assertThat(external.request("sample@v1","intake-token","source-a:42",payload).runId()).isEqualTo(runId);
         assertThat(external.status("sample@v1",runId,"submit-token").getBody().state()).isEqualTo("COMPLETED");
         assertThatThrownBy(()->external.request("sample@v1","intake-token","source-a:42",
@@ -144,19 +91,9 @@ class BusinessReleaseReadinessTest {
         verifyNoInteractions(taskService);
     }
 
-    private static String order(GoalBusiness business,GoalRepository goals,String actor,String alias,String reference) {
-        var wish=goals.create(actor);
-        business.save(actor,wish.id(),new GoalBusiness.Save(0L,wish.revision(),
-                new GoalBusiness.Terms(alias,"Synthetic weekly brief",null,"UTC"),new GoalBusiness.FollowUp("",null,"UTC")));
-        var agreed=business.decide(actor,wish.id(),new GoalBusiness.Decision(1L,wish.revision(),"CONFIRM",1L,reference));
-        business.recordDelivery(actor,wish.id(),new GoalDelivery.Add(wish.revision(),agreed.latest().revision(),0,"DUE",null,
-                java.util.Map.of("amount","100","currency","HKD","reference",reference),null));
-        return wish.id();
-    }
-
     @Test void enforcedBudgetRetainsUnknownSpendWhileRecordOnlyLeavesAdmissionOpen() {
         var db=source("budget.db");
-        flyway(db,"6").migrate();
+        flyway(db).migrate();
         var jdbc=new JdbcTemplate(db);
         var repo=new AuthorityRepository(jdbc);
         var ledger=new ExecutionLedger(repo,null,new ExecutionAccounting("enforce"));

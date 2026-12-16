@@ -54,6 +54,10 @@ function activatePanel(hash, updateUrl = false) {
   document.querySelector("[data-authority-refresh]").href = window.location.pathname + window.location.search + `#${target}`;
 }
 navigation.setAttribute("role", "tablist");
+const wideAuthority = matchMedia("(min-width: 1000px)");
+const updateTabOrientation = () => navigation.setAttribute("aria-orientation", wideAuthority.matches ? "vertical" : "horizontal");
+wideAuthority.addEventListener("change", updateTabOrientation);
+updateTabOrientation();
 tabs.forEach((tab, index) => {
   tab.setAttribute("role", "tab");
   tab.setAttribute("aria-controls", tab.dataset.authorityTab);
@@ -64,8 +68,8 @@ tabs.forEach((tab, index) => {
   tab.addEventListener("click", () => activatePanel(`#${tab.dataset.authorityTab}`, true));
   tab.addEventListener("keydown", event => {
     let next;
-    if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
-    if (event.key === "ArrowLeft") next = (index + tabs.length - 1) % tabs.length;
+    if (event.key === (wideAuthority.matches ? "ArrowDown" : "ArrowRight")) next = (index + 1) % tabs.length;
+    if (event.key === (wideAuthority.matches ? "ArrowUp" : "ArrowLeft")) next = (index + tabs.length - 1) % tabs.length;
     if (event.key === "Home") next = 0;
     if (event.key === "End") next = tabs.length - 1;
     if (next === undefined) return;
