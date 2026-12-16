@@ -38,7 +38,7 @@ In Agent factory, choose the connection, model and execution method. API keys ca
 The factory starts local Workers when needed. A remote Worker manages its own model connection and cannot assume access to credential files on the Plane device. If work fails, inspect the reason and existing results before choosing retry or repair.
 
 - Use Tasks for a direct request and explicitly start it.
-- Describe the outcome in Wish Pool and choose **Send to the manager**. Reply to questions in the conversation. The manager adds agreed details to the goal and assigns an employee when the wish is ready. Choose **View employee task** to follow progress. Use **Supporting materials and discussion** to review attachments.
+- Create a task directly for defined work. Use **Client work** to track a commission and link its delivery task.
 - Paste a screenshot into the message box or choose an image file. Check the thumbnails before sending. The assigned employee receives the images submitted to the manager.
 - Use Workflows for task, LLM decision and human-question nodes. Review the draft before starting business work.
 - Use Workers to observe actual work, and Pending work for questions and approvals. Stopping new claims lets current work continue. Marking a Worker offline does not terminate its remote process.

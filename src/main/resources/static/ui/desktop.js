@@ -54,6 +54,12 @@
         const value = url.searchParams.get(name);
         if (value) search.set(name, value.slice(0, 160));
       }
+    } else if (path === '/ui/direct-tasks') {
+      for (const name of ['goalId','task']) {
+        const value = url.searchParams.get(name);
+        if (identifier.test(value || '')) search.set(name, value);
+      }
+      if (search.size) key += '?' + search;
     } else if (path === '/ui/workflows') {
       for (const name of ['definition', 'execution']) {
         const value = url.searchParams.get(name);
@@ -63,8 +69,9 @@
           break;
         }
       }
-    } else if (path === '/ui/skills' || path === '/ui/goals' || path === '/ui/discussions') {
-      const name = path === '/ui/skills' ? 'skill' : path === '/ui/goals' ? 'goal' : 'wish';
+    } else if (path === '/ui/skills' || path === '/ui/discussions/goal' || path === '/ui/discussions') {
+      if (path === '/ui/discussions/goal') section = '/ui/discussions';
+      const name = path === '/ui/skills' ? 'skill' : path === '/ui/discussions/goal' ? 'goal' : 'wish';
       const value = url.searchParams.get(name);
       if (identifier.test(value || '')) {
         search.set(name, value);
@@ -153,7 +160,7 @@
   });
   window.addEventListener('aiw:desktop-location', () => {
     // The Wish Pool clears its detail selection in place when the window closes.
-    if (page(location.href)?.key === '/ui/goals' && active?.startsWith('/ui/goals?goal=')) {
+    if (page(location.href)?.key === '/ui/discussions/goal' && active?.startsWith('/ui/discussions/goal?goal=')) {
       pages = pages.filter(entry => entry.key !== active);
     }
     rememberCurrent(location.href);

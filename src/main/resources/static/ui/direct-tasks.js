@@ -97,5 +97,6 @@
   };
   if (goalId) $('direct-list-title').textContent = '这个愿望的任务';
   $('direct-refresh').onclick = () => perform(refresh);
-  perform(refresh);
+  const taskId=new URLSearchParams(location.search).get('task');
+  perform(async()=>{await refresh();if(taskId)await show(taskId);});
 })();

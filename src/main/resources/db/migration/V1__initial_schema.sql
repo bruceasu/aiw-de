@@ -1778,3 +1778,33 @@ CREATE TABLE external_workflow_receipt (
     created_ms BIGINT NOT NULL,
     UNIQUE (workflow_id, entry_kind, event_digest)
 );
+
+CREATE TABLE client_work (
+    id VARCHAR(64) PRIMARY KEY,
+    actor VARCHAR(256) NOT NULL,
+    title VARCHAR(160) NOT NULL,
+    task_id VARCHAR(64) REFERENCES work_task(id) ON DELETE SET NULL
+);
+
+CREATE TABLE client_work_revision (
+    client_work_id VARCHAR(64) NOT NULL REFERENCES client_work(id),
+    revision BIGINT NOT NULL CHECK (revision > 0),
+    actor VARCHAR(256) NOT NULL,
+    change_kind VARCHAR(20) NOT NULL CHECK (change_kind IN ('DRAFT','FOLLOW_UP','CONFIRM','WITHDRAW','PAUSE','RESUME')),
+    snapshot_json TEXT NOT NULL,
+    paused BOOLEAN NOT NULL,
+    next_date_ms BIGINT,
+    created_ms BIGINT NOT NULL,
+    PRIMARY KEY (client_work_id, revision)
+);
+
+CREATE INDEX client_work_follow_up ON client_work_revision(actor,paused,next_date_ms,client_work_id);
+
+CREATE TABLE client_work_delivery (
+    client_work_id VARCHAR(64) NOT NULL,
+    entry_no INTEGER NOT NULL CHECK (entry_no > 0),
+    business_revision BIGINT NOT NULL,
+    entry_json TEXT NOT NULL,
+    PRIMARY KEY (client_work_id, entry_no),
+    FOREIGN KEY (client_work_id, business_revision) REFERENCES client_work_revision(client_work_id, revision)
+);

@@ -7,7 +7,6 @@
   let managerFileIds=new Set();
   const csrf = document.querySelector('meta[name="csrf-token"]').content;
   let current = null, data = null, dirty = false, selectedSources = new Set(), busy = false;
-  let goals = [], showDeleted = false;
   let pendingDeletion = null;
   let activeStatus = null, replyTimer = null, replyPolls = 0;
   let advicePage = 0, adviceRequest = 0;
@@ -125,73 +124,22 @@
         login.href = '/ui/login?next=' + encodeURIComponent(window.location.pathname);
         $('goal-status').append(' ', login);
       }
-    } finally { busy = false; activeStatus = null; renderList(); }
+    } finally { busy = false; activeStatus = null; }
   }
   function clean() {
     if (dirty||draftImages.has()) throw new Error('Save your goal and plan editing changes before continuing, or reload the saved version.');
   }
-  async function list() {
-    goals = await api(''); renderList();
-  }
-  function renderList() {
-    $('goal-show-active').textContent = `当前目标（${goals.filter(row => !row.deleted).length}）`;
-    $('goal-show-deleted').textContent = `已删除（${goals.filter(row => row.deleted).length}）`;
-    $('goal-show-active').setAttribute('aria-pressed', String(!showDeleted));
-    $('goal-show-deleted').setAttribute('aria-pressed', String(showDeleted));
-    $('goal-list').replaceChildren();
-    const query = $('goal-list-search').value.trim().toLocaleLowerCase();
-    const rows = goals.filter(row => row.deleted === showDeleted && [row.title,row.id].some(value=>value.toLocaleLowerCase().includes(query)));
-    rows.forEach(row => {
-      const item = $('goal-list').insertRow(), link = node('a',row.title,'record-name');
-      link.href='/ui/goals?goal='+encodeURIComponent(row.id);
-      link.dataset.consoleIcon='goals';link.dataset.i18nSkip='';
-      link.onclick = event => {
-        if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
-        event.preventDefault();
-        run(async () => {
-          clean();
-          if(current?.id!==row.id&&hasUnsentMessage()&&!await window.aiwConfirm(text('Discard the unsent message?')))return;
-          await load(row.id); $('goal-back').focus();
-        });
-      };
-      const action = node('button', row.deleted ? '恢复' : '删除', `btn ${row.deleted ? 'ghost' : 'danger'} small-btn goal-list-action`);
-      action.type = 'button'; action.setAttribute('aria-label', `${row.deleted ? '恢复' : '删除'}目标：${row.title}`);
-      action.onclick = () => run(() => changeDeleted(row, !row.deleted));
-      action.disabled = busy;
-      item.insertCell().append(link);
-      const badge=node('span',text(row.deleted?'Deleted':'Current wishes'),'badge');badge.dataset.status=row.deleted?'OFFLINE':'ACTIVE';
-      item.insertCell().append(badge);
-      item.insertCell().textContent='v'+row.revision;
-      item.insertCell().append(action);
-    });
-    if (!rows.length) {
-      const cell=$('goal-list').insertRow().insertCell();cell.colSpan=4;cell.className='empty';
-      cell.textContent=text(query?'No matching wishes':showDeleted?'No wishes are resting in the archive.':'The pool is quiet. Plant your first wish when you are ready.');
-    }
-  }
-  $('goal-list-search').oninput=renderList;
   function updateGoalLocation(id,title) {
-    const url=id?'/ui/goals?goal='+encodeURIComponent(id):'/ui/goals';
+    const url='/ui/discussions/goal?goal='+encodeURIComponent(id);
     if(location.pathname+location.search!==url)history.replaceState(null,'',url);
     window.dispatchEvent(new Event('aiw:desktop-location'));
     if(title)window.dispatchEvent(new CustomEvent('aiw:desktop-content',{detail:{title}}));
   }
   $('goal-back').onclick=()=>run(async()=>{
     clean();
-    if(hasUnsentMessage()&&!await window.aiwConfirm(text('Discard the unsent message?'),{title:text('Back to wish list')}))return;
-    clearSelection();
-    await list();
-    $('goal-list-search').focus();
+    if(hasUnsentMessage()&&!await window.aiwConfirm(text('Discard the unsent message?')))return;
+    location.assign('/ui/discussions');
   });
-  function clearSelection() {
-    const detail=$('goal-detail');
-    if(window.aiwDesktopWindow?.has(detail)){window.aiwDesktopWindow.close(detail);return;}
-    if ($('goal-discussion-dialog').open) $('goal-discussion-dialog').close();
-    current = null; data = null; dirty = false;progress=null;renderProgress();
-    $('goal-detail').hidden = true; $('goal-catalogue').hidden = false;
-    updateGoalLocation();
-    clearComposers();
-  }
   function clearComposers() {
     draftImages.clear();
     managerImages.clear();
@@ -231,23 +179,11 @@
     discussionOpener.setAttribute('aria-expanded', 'false');
     setDiscussionMaximized(false);
   });
-  for (const deleted of [false, true]) $(deleted ? 'goal-show-deleted' : 'goal-show-active').onclick = () => run(async () => {
-    clean();
-    if (current && current.deleted !== deleted && hasUnsentMessage() && !await window.aiwConfirm('切换列表将放弃当前未发送的消息，是否继续？', {title:'切换目标列表'})) return;
-    showDeleted = deleted;
-    if (current && current.deleted !== deleted) clearSelection();
-    renderList();
-  });
-  $('goal-refresh-list').onclick = () => run(async () => {
-    clean();
-    if (current) await load(current.id); else await list();
-    status('目标列表已刷新。');
-  });
   async function changeDeleted(draft, deleted) {
     clean();
     if (pendingDeletion) throw new Error('请先使用“核对操作结果”读取上一次删除或恢复的当前状态。无需再次确认或提交。');
     const unsent = current?.id === draft.id && hasUnsentMessage() ? '\n当前未发送的消息也将放弃。' : '';
-    if (deleted && !await window.aiwConfirm(`删除目标“${draft.title}”？\n可在“已删除”中恢复。旧的待处理讨论回复不再采用，已创建的执行计划继续保留。${unsent}`, {title:'删除目标', danger:true})) return;
+    if (deleted && !await window.aiwConfirm(`删除目标“${draft.title}”？\n可以在本页恢复。旧的待处理讨论回复不再采用，已创建的执行计划继续保留。${unsent}`, {title:'删除目标', danger:true})) return;
     $('goal-deletion-check').hidden = true;
     const controls = [...$('goal-workshop').querySelectorAll('input,textarea,select,button')].map(el => [el, el.disabled]);
     controls.forEach(([el]) => { el.disabled = true; });
@@ -272,12 +208,8 @@
     } finally {
       controls.forEach(([el, disabled]) => { el.disabled = disabled; });
     }
-    goals = goals.map(row => row.id === saved.id ? saved : row);
-    if (current?.id === saved.id) clearSelection();
-    renderList();
-    const message = deleted ? '目标已删除，可在“已删除”中恢复；已创建的执行计划保留。' : '目标已恢复，请在“当前目标”中打开。';
-    try { await list(); status(message); }
-    catch (error) { status(`${message} 列表刷新失败：${error.message}`); }
+    await load(saved.id,{discardDraft:true});
+    status(deleted ? '目标已删除，可以在本页恢复。' : '目标已恢复。');
   }
   $('goal-check-deletion').onclick = () => run(async () => {
     if (!pendingDeletion) return;
@@ -287,10 +219,9 @@
     if (draft?.id !== target.id || typeof draft.deleted !== 'boolean' || !Number.isSafeInteger(draft.revision)) {
       throw new Error('未能读取有效的目标状态，请稍后再次核对；无需重复提交删除或恢复。');
     }
-    goals = goals.map(row => row.id === draft.id ? draft : row);
     pendingDeletion = null;
     $('goal-check-deletion').hidden = true;
-    $('goal-deletion-state').textContent = `已读取“${target.title}”的当前状态：${draft.deleted ? '已删除，可在“已删除”中恢复。' : '未删除，可在“当前目标”中打开。'}没有待确认的删除审批。${current?.id === draft.id ? ' 当前详情保留原有内容；请先复制未保存的编辑，再重新加载已保存版本。' : ''}`;
+    $('goal-deletion-state').textContent = `已读取“${target.title}”的当前状态：${draft.deleted ? '已删除，可以在本页恢复。' : '未删除。'}没有待确认的删除审批。${current?.id === draft.id ? ' 当前详情保留原有内容；请先复制未保存的编辑，再重新加载已保存版本。' : ''}`;
     status('目标状态核对完成，未重复提交任何操作。');
   });
   async function load(id, {preserveEdits = false, discardDraft = false} = {}) {
@@ -309,10 +240,8 @@
       draftImages.clear();
     }
     data = latest; current = data.draft; dirty = false;
-    showDeleted = current.deleted;
     const detail=$('goal-detail');
     detail.hidden = false;
-    $('goal-catalogue').hidden = !window.aiwDesktopWindow;
     updateGoalLocation(current.id,current.title);
     $('goal-title').value = current.title; $('goal-body').value = current.content.body;
     $('goal-direct-tasks').href='/ui/direct-tasks?goalId='+encodeURIComponent(current.id);
@@ -329,15 +258,6 @@
     discussionDialog.querySelectorAll('input,textarea,select,button').forEach(el => { el.disabled = current.deleted; });
     $('goal-restore').disabled = false; $('goal-reload').disabled = false;
     $('goal-back').disabled = false;
-    if(window.aiwDesktopWindow?.has(detail)){
-      if(!preserveEdits)window.aiwDesktopWindow.open(detail,{title:current.title,recordTitle:true});
-    }else if(window.aiwDesktopWindow){
-      const notice=$('goal-status'),marker=document.createComment('wish feedback');
-      notice.before(marker);detail.prepend(notice);
-      window.aiwDesktopWindow.open(detail,{title:current.title,recordTitle:true,icon:'goals',canClose:()=>!busy,canMinimize:()=>!busy,
-        beforeClose:()=>!dirty&&!hasUnsentMessage()||window.aiwConfirm(text('Discard unsaved wish changes?'),{title:text('Back to wish list')}),
-        onClose:()=>{marker.replaceWith(notice);clearSelection();renderList();}});
-    }
     $('goal-messages').replaceChildren();
     current.content.messages.forEach(m => {
       const box = node('div', null, 'goal-message'); box.append(node('strong', `${m.role}${m.stale ? ' · Older goal context' : ''}`), node('p',m.text));
@@ -349,7 +269,6 @@
       $('goal-sources').replaceChildren(); selectedSources.forEach(id => sourceChoice({id, preview:'Selected project source'}));
       renderFiles(); renderVersions();
     }
-    await list();
     scheduleReplies();
   }
   function scheduleReplies() {
@@ -378,13 +297,7 @@
     if(!wasDirty&&progress)renderProgress();
     $('goal-manager-compose').hidden=current.deleted||Boolean(data.managerChat.secretaryExecution);
   }));
-  $('goal-new').onclick = () => run(async () => {
-    clean();
-    if(hasUnsentMessage()&&!await window.aiwConfirm(text('Discard the unsent message?')))return;
-    const draft=await api('',{}); await load(draft.id);
-    status('A new wish is ready. What would you like to make real?');
-    $('goal-manager-message').focus();
-  });
+
   $('goal-reload').onclick = () => run(async () => {
     if ((dirty||draftImages.has()) && !await window.aiwConfirm('放弃尚未保存的目标和计划编辑，重新加载已保存版本？', {title:'重新加载目标', danger:true})) return;
     const title = $('goal-title'), body = $('goal-body');
@@ -657,7 +570,6 @@
   window.addEventListener('aiw:locale-changed',()=>{renderProgress();});
   window.addEventListener('aiw:i18n-ready',()=>{renderProgress();},{once:true});
   run(async () => {
-    await list();
     const goal = new URLSearchParams(location.search).get('goal');
     if (goal) await load(goal);
   });

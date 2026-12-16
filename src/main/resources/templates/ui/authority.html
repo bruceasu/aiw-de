@@ -22,13 +22,13 @@
 <p id="authority-result" class="authority-feedback" role="status" aria-live="polite" hidden></p>
 <noscript><p class="callout warn-callout">此页面需要 JavaScript 切换分区和提交操作。</p></noscript>
 <section id="authority-manager" class="authority-panel" aria-labelledby="authority-manager-title" data-authority-panel>
-<div class="authority-panel-heading"><div><h2 id="authority-manager-title">Control Plane 内置经理</h2><p>负责巡察系统、处理阻塞、管理员工以及维护许愿池。</p></div><span class="pill neutral">内置角色</span></div>
+<div class="authority-panel-heading"><div><h2 id="authority-manager-title">Control Plane 内置经理</h2><p>负责巡察系统、处理阻塞、管理员工。</p></div><span class="pill neutral">内置角色</span></div>
 <section class="card"><h2>自动故障诊断</h2>
 <p><span class="console-state" th:attr="data-status=${managerAutomaticDiagnosis ? 'ACTIVE' : 'OFFLINE'}" th:text="${managerAutomaticDiagnosis ? '已启用' : '已停用'}"></span> 系统按现有任务归属和执行证据安排诊断，恢复操作由有权限的用户决定。</p>
 <p class="help">部署设置 <code>AIW_MANAGER_AUTOMATIC_DIAGNOSIS</code> 控制自动诊断，重启 Control Plane 后生效。</p>
 </section>
 <section class="card"><h2>管理入口</h2><div class="form-actions">
-<a class="btn ghost" href="/ui/workers">员工与运行状态</a><a class="btn ghost" th:if="${canOperate}" href="/ui/goals">许愿池</a>
+<a class="btn ghost" href="/ui/workers">员工与运行状态</a>
 <a class="btn ghost" href="#authority-execution">员工执行策略</a><a class="btn ghost" href="#authority-audit">执行审计与核对</a>
 </div></section>
 </section>

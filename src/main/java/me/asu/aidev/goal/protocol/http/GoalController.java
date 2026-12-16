@@ -41,7 +41,15 @@ public class GoalController {
             repo.json().convertValue(version.snapshot(), type), repo.json().convertValue(version.editor(), type),
             version.editorRevision(), version.recommendationId(), version.planId());
     }
-    @GetMapping("/ui/goals") public String page(HttpSession session, Model model) { actor(session); return "ui/goals"; }
+    @GetMapping("/ui/goals") public String formerPool(@RequestParam(required=false) String goal, HttpSession session) {
+        actor(session);
+        return goal==null || goal.isBlank() ? "redirect:/ui/direct-tasks"
+                : "redirect:/ui/discussions/goal?goal="+org.springframework.web.util.UriUtils.encodeQueryParam(goal,java.nio.charset.StandardCharsets.UTF_8);
+    }
+    @GetMapping("/ui/discussions/goal") public String page(HttpSession session,@RequestParam String goal) {
+        repo.get(goal,actor(session));
+        return "ui/goals";
+    }
     @GetMapping("/api/r1/goals") @ResponseBody public Object list(HttpSession session) { return repo.list(actor(session)); }
     @GetMapping("/api/r1/goals/discussion-configuration") @ResponseBody public Object discussionConfiguration(@RequestParam String backend,HttpSession session) {
         actor(session);return discussion.configuration(backend);

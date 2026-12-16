@@ -75,7 +75,7 @@
     clarification = topic.closed ? null : result.clarification;
     const items = byId('discussion-posts'), source = byId('discussion-wish');
     source.hidden = !topic.wishId;
-    if (topic.wishId) source.href = '/ui/goals?goal=' + encodeURIComponent(topic.wishId);
+    if (topic.wishId) source.href = '/ui/discussions/goal?goal=' + encodeURIComponent(topic.wishId);
     items.replaceChildren();
     for (const post of posts) {
       const article = document.createElement('article'), heading = document.createElement('h3');
