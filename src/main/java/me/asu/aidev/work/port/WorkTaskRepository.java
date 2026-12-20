@@ -32,6 +32,8 @@ public interface WorkTaskRepository {
     List<WorkTask> findBySubjectAndType(String subjectType, String subjectId, TaskType type);
     List<WorkTask> findBySubjectAndState(String subjectType, String subjectId, TaskState state);
     List<WorkTask> findBySubject(String subjectType, String subjectId);
+    List<WorkTask> findVisible(String actor, String execution);
+    boolean visible(TaskId taskId, String actor);
     boolean lock(TaskId id);
     boolean transitionState(TaskId id, TaskState expected, TaskState target, Instant updatedAt);
 

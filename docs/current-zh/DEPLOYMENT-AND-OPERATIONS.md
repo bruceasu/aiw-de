@@ -104,7 +104,7 @@ AIW_DB_USER=aiw
 
 Flyway 启动时以 [V1](../../src/main/resources/db/migration/V1__initial_schema.sql) 初始化空数据库，建立任务、尝试、交接、员工复盘和外部工作流回执等现行结构。
 
-已有旧版迁移记录的数据库应保留原文件和匹配的应用版本。新版 V1 校验和已改变。全新开始时可在根目录 `.env` 中将 `AIW_DB_URL` 改为 `jdbc:sqlite:./data/aiw-v1.db`，并先建立 `data` 目录。PostgreSQL 使用新的空数据库及对应 profile。直接用 Maven 启动时运行 `mvn clean spring-boot:run`，以清除旧构建产物中的迁移文件。
+已应用当前 V1 的实例会继续应用 Telegram 迁移。V2 增加账号绑定、任务草稿和通知记录，V3 增加 Bot 设置和一次性验证码。使用更早 V1 基线的数据库仍需匹配的应用版本。全新开始时可在根目录 `.env` 中将 `AIW_DB_URL` 改为 `jdbc:sqlite:./data/aiw-v1.db`，并先建立 `data` 目录。PostgreSQL 使用新的空数据库及对应 profile。直接用 Maven 启动时运行 `mvn clean spring-boot:run`，以清除旧构建产物中的迁移文件。
 
 员工复盘、建议草稿和交付证据可能包含敏感资料。限制数据库和备份的访问。任务与外部工作流回执须一起备份和恢复。恢复后先核对备份时间之后已接收和已交付的工作，再恢复上游重送。
 
@@ -259,8 +259,8 @@ try {
 保持窗口运行，打开 [Web Console](http://127.0.0.1:8080/ui)。确认 `data\aiwde.db` 已在预期位置生成。若启动失败，先看终端和 `logs\aiwde.log`，核对 Java 版本、端口、工作目录和数据库迁移记录。
 
 ### 4. 让经理和员工接手任务
-1. 进入 [Agent 工厂](http://127.0.0.1:8080/ui/agent-factory)，新建运行配置。选择 OpenAI 兼容 API（`openai-agents`）或 Codex App Server（`codex-app-server`）。选择本机 Codex 登录时，在运行控制平面的 Windows 账户下安装并登录 Codex，按需填写可执行文件路径。
-2. 本机员工在「本机运行环境 → 程序路径（高级）」中将「Python 程序」设为 `D:\apps\aiwde\workers\process-python\.venv\Scripts\python.exe` 并开启自动启动。仅用远程员工则关闭本机自动启动。此处的 Python 路径只供员工执行。经理、目录和 OAuth 使用 `aiwde.plane-runtime.python`，所选模型和 Codex 可执行文件仍取自工厂配置。升级时若曾把员工解释器作为登录环境，请单独指定控制平面解释器，或使用安装器新建的环境。
+1. 进入 [模型与连接](http://127.0.0.1:8080/ui/agent-factory?view=models)，新建运行配置。选择 OpenAI 兼容 API（`openai-agents`）或 Codex App Server（`codex-app-server`）。选择本机 Codex 登录时，在运行控制平面的 Windows 账户下安装并登录 Codex，按需填写可执行文件路径。
+2. 分别启动 Worker。同机 Worker 直连本机模式的 Plane（例如 `http://127.0.0.1:8080`）即可接入。远程 Worker 通过 HTTPS 连接，在「员工 → 接入凭据」按 Worker ID 签发 `AIW_WORKER_TOKEN`。模型登录在各 Worker 环境配置。
 3. 启用并保存配置，确认「任务默认」和「经理默认」都有可用配置。经理目前使用控制平面账户的本机 Codex 或环境 API Key。任务使用托管 OAuth 登录时，为经理另选上述本机配置。
 4. 在「任务」提交一条纯文本请求，例如「用三句话说明每日备份的用途」。到[员工页](http://127.0.0.1:8080/ui/workers)查看接单情况，并打开任务核对实际报告。在「客户业务」新建模拟委托并关联该任务，从委托核对员工报告。
 要处理项目文件，在控制台登记实际项目目录并核对工作范围。普通 Codex 任务可继承宿主账户的文件和网络权限，部署时应为执行账户分配符合任务范围的权限。详见[员工部署与工作区权限](../../../employ/README.md#install)。
@@ -273,7 +273,7 @@ try {
 | --- | --- |
 | 完整工作流 | 在「工作流」建立包含文本任务、人工确认和结束节点的流程。启动后在「待处理」答复问题，回到原执行检查节点顺序和最终报告。 |
 | 工作流计划 | 为文本工作流安排几分钟后执行一次，保持控制平面在线。到点后打开关联执行，核对实际结果。错过触发分钟后，计划会等待人工确认。 |
-| Windows 系统任务 | 在 jobs\ 放入管理员准备的测试脚本，例如只向指定日志追加时间的 check.cmd。在[工具目录](http://127.0.0.1:8080/ui/tools)的「服务器计划任务」中按服务器当地时间登记一次性任务，名称填 check-once。在 Windows 任务计划程序中查找 aiwde-tools-check-once，核对运行账户、下次运行时间和登录条件。 |
+| Windows 系统任务 | 在 jobs\ 放入管理员准备的测试脚本，例如只向指定日志追加时间的 check.cmd。在[定时任务](http://127.0.0.1:8080/ui/schedules)中按服务器当地时间登记一次性任务，名称填 check-once。在 Windows 任务计划程序中查找 aiwde-tools-check-once，核对运行账户、下次运行时间和登录条件。 |
 | 独立触发 | 在测试环境等待员工结束工作，停止控制平面并保持主机运行。到点后核对脚本日志和 Windows 任务历史。重启控制平面后清理测试任务。 |
 | 持久化 | 从原工作目录按第 3 步重启，确认历史任务、运行配置和模型连接可用。重新打开秘书，核对私人会话和平台连接。 |
 
@@ -417,7 +417,7 @@ Linux 周期任务需要 `crontab` 和运行中的 cron 服务，一次性任务
 | aiwde.agent-factory.max-workers、aiwde.agent-factory.max-workers-per-configuration | 本机工厂总容量及单一运行配置的进程上限。 |
 | `aiwde.agent-factory.control-plane-url` | 本机员工回连地址。默认根据控制平面协议、端口和上下文路径生成回环 URL。 |
 | `aiwde.workflow.schedule-poll-ms` | 工作流计划轮询间隔，默认 5000 毫秒。 |
-| `aiwde.os-schedule.script-directory`、`adapter`、`python` | 同一配置前缀下分别指定业务脚本目录、调度入口和解释器。业务脚本目录为空时，系统调度功能关闭。 |
+| `aiwde.os-schedule.script-directory`、`adapter`、`python` | 同一配置前缀下分别指定允许排程的脚本目录、操作系统调度入口和解释器。Plane 只列出此目录中的合规脚本，防止从页面指定任意命令或路径。目录为空配置时，服务器脚本排程不可用。 |
 | `aiwde.model-pricing.enabled`、`collector-root`、`python` | 同一配置前缀下分别控制采集开关、采集器目录和解释器。价格采集默认开启。 |
 
 模型凭据、运行配置及任务和经理默认项在工厂和模型设置中管理。改名更新显示名称，引用仍使用原配置 ID。删除前先解除员工、工作流和未结束调度的引用，并按页面要求改选默认项。已派发任务保留固定版本。 [工厂配置](../../../employ/docs/WORKER-GUIDE.md#agent-factory) · [模型认证与存储](../MODEL-AUTHENTICATION.md)
@@ -429,7 +429,11 @@ Linux 周期任务需要 `crontab` 和运行中的 cron 服务，一次性任务
 ### 人工审批与 Telegram
 `AIW_APPROVAL_POLICY` 支持 `MANUAL` 和 `REQUIRED`。通过 `AIW_APPROVAL_REQUESTED_BY` 记录请求者，`AIW_APPROVAL_CHANNEL` 选择 `API`、`TELEGRAM`、`TEAMS`、`WEB` 或 `CLI`，可用 `AIW_APPROVAL_CHANNEL_REF` 提供渠道引用。
 
-`AIW_TELEGRAM_ENABLED` 默认关闭。启用须提供 `AIW_TELEGRAM_BOT_TOKEN`、`AIW_TELEGRAM_ALLOWED_USER_IDS`，并确认审批可解析到 `AIW_TELEGRAM_CHAT_ID` 或该请求的渠道。其余配置为 `AIW_TELEGRAM_API_BASE`、`AIW_TELEGRAM_POLL_TIMEOUT_SECONDS`（30 秒）和 `AIW_TELEGRAM_BACKOFF_MS`（1,000 毫秒）。 [审批接口](CONTROL-PLANE-API.md#approval-api)
+登录 Plane 管理员账号，在「全部功能」底部打开「Telegram」。勾选使用 Bot，粘贴 BotFather 提供的 Token 并保存。Token 会加密保存；Windows 使用现有的账户凭据存储，其他环境使用已配置的 [Plane 凭据密钥](../MODEL-AUTHENTICATION.md)。已有环境变量配置可继续用作启动默认值，首次保存 UI 设置后以该设置为准。
+
+点「绑定 Telegram」，在自己的 Bot 私聊中点 Start。Plane 生成六码验证码，由 Bot 发给该私聊。在发起绑定的同一浏览器会话中输入验证码，五分钟内完成。尝试五次后重新发起。设置和绑定都沿用已登录的管理员会话，操作时无需再次输入密码或填写 Chat ID。替换 Bot 后重新绑定。可选 `AIW_TELEGRAM_PLANE_URL` 用于生成手机能打开的任务链接。
+
+普通任务完成或失败会发送状态、短摘要和任务链接。Bot 私聊用 `/task 任务说明` 起草，发送 `/confirm` 确认最新未过期的草稿，也可用 Bot 给出的完整指令确认指定草稿。待答问题仍从收件箱手动发送。启用旧式审批按钮时，另外配置 `AIW_TELEGRAM_ALLOWED_USER_IDS` 及相应的审批聊天。单个 Bot 由 Plane 的一个接收器读取更新。
 
 ### 共享工具目录
 在 `/ui/tools` 登记远程 MCP 工具或 HTTP 操作。管理员维护入参、启停和目录，已连接员工通过自身 Bearer 凭据查找启用条目。任务或节点授权绑定目录工具版本，实际执行核对租约和授权。指令中列出工具、技能中要求工具和目录中启用工具各有用途，任务的具体工具授权在任务详情管理。

@@ -78,7 +78,7 @@
     <label class="field">选择中断的执行<select name="attemptId" required>
       <option value="">选择计划和执行尝试</option>
       <option th:each="candidate : ${stopCandidates}" th:value="${candidate.attemptId}" th:text="${candidate.label}"
-              th:attr="data-task=${candidate.taskId},data-plan=${candidate.planId},data-workflow=${candidate.workflow},data-evidence-ref=${candidate.evidenceRef},data-evidence-digest=${candidate.evidenceDigest}"></option>
+              th:attr="data-task=${candidate.taskId},data-plan=${candidate.planId},data-workflow=${candidate.workflow},data-direct-task=${candidate.directTask},data-evidence-ref=${candidate.evidenceRef},data-evidence-digest=${candidate.evidenceDigest}"></option>
     </select></label>
     <p id="execution-stop-evidence-note" class="help" role="status"></p>
     <details id="execution-stop-evidence" hidden>

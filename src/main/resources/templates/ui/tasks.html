@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="csrf-token" th:content="${csrfToken}">
+  <title>任务 · AIW:DE</title>
+  <link rel="stylesheet" href="/ui/console.css?v=list-pagination-1"><link rel="stylesheet" href="/ui/appearance.css">
+  <link rel="stylesheet" href="/ui/tasks.css?v=24">
+  <script src="/ui/appearance.js"></script><script src="/ui/task-diagrams.js?v=preview-3" defer></script>
+  <script src="/ui/markdown-editor.js?v=1" defer></script><script src="/ui/tasks.js?v=manager-recovery" defer></script>
+</head>
+<body>
+<svg class="task-icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" th:fragment="taskIcons">
+  <symbol id="task-icon-help" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="9"/>
+    <path d="M9.5 9a2.5 2.5 0 1 1 4.2 1.8c-1 .8-1.7 1.2-1.7 2.7m0 3.2h.01"/>
+  </symbol>
+  <symbol id="task-icon-edit" viewBox="0 0 24 24">
+    <path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6"/>
+    <path d="m10 14 .7-3 6.9-6.9a1.4 1.4 0 0 1 2 2l-6.9 6.9L10 14Zm6-8 2 2"/>
+  </symbol>
+  <symbol id="task-icon-preview" viewBox="0 0 24 24">
+    <path d="M2.5 12s3.4-5.8 9.5-5.8 9.5 5.8 9.5 5.8-3.4 5.8-9.5 5.8S2.5 12 2.5 12Z"/>
+    <circle cx="12" cy="12" r="2.5"/>
+  </symbol>
+  <symbol id="task-icon-split" viewBox="0 0 24 24">
+    <rect x="3" y="5" width="18" height="14" rx="2"/>
+    <path d="M12 5v14M6.5 9h2m-2 3h2m7-3h2m-2 3h2"/>
+  </symbol>
+  <symbol id="task-icon-diagram" viewBox="0 0 24 24">
+    <rect x="9" y="3" width="6" height="5" rx="1"/>
+    <path d="M12 8v4m-6 3v-3h12v3"/>
+    <rect x="3" y="15" width="6" height="5" rx="1"/>
+    <rect x="15" y="15" width="6" height="5" rx="1"/>
+  </symbol>
+  <symbol id="task-icon-import" viewBox="0 0 24 24">
+    <path d="M13 4H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2m-6-13 5 5h-5V4m8 9H10m3-3-3 3 3 3"/>
+  </symbol>
+  <symbol id="task-icon-download" viewBox="0 0 24 24">
+    <path d="M12 4v11m-4-4 4 4 4-4M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"/>
+  </symbol>
+  <symbol id="task-icon-canvas" viewBox="0 0 24 24">
+    <rect x="3" y="4" width="18" height="16" rx="2"/>
+    <rect x="6.5" y="7.5" width="5" height="5" rx="1"/>
+    <circle cx="16" cy="15" r="2.5"/>
+  </symbol>
+  <symbol id="task-icon-list" viewBox="0 0 24 24">
+    <path d="M5 6h1m3 0h10M5 12h1m3 0h10M5 18h1m3 0h10"/>
+  </symbol>
+  <symbol id="task-icon-board" viewBox="0 0 24 24">
+    <rect x="3" y="5" width="18" height="14" rx="2"/>
+    <path d="M9 5v14m6-14v14"/>
+  </symbol>
+  <symbol id="task-icon-cards" viewBox="0 0 24 24">
+    <rect x="4" y="4" width="6" height="6" rx="1"/>
+    <rect x="14" y="4" width="6" height="6" rx="1"/>
+    <rect x="4" y="14" width="6" height="6" rx="1"/>
+    <rect x="14" y="14" width="6" height="6" rx="1"/>
+  </symbol>
+  <symbol id="task-icon-maximize" viewBox="0 0 24 24">
+    <path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>
+  </symbol>
+  <symbol id="task-icon-restore" viewBox="0 0 24 24">
+    <path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5"/>
+  </symbol>
+</svg>
+<div class="app">
+  <nav th:replace="~{ui/fragments :: nav('tasks')}"></nav>
+  <main class="main">
+    <header th:replace="~{ui/fragments :: topbar('任务','创建任务并跟进员工的结果。')}"></header>
+    <div class="content task-page" id="task-page">
+      <p id="task-status" class="task-feedback" role="status" aria-live="polite"></p>
+      <div class="task-layout">
+        <form class="card task-compose" id="task-create" th:data-admin="${taskWorkspaceEnabled}"
+              th:data-open-directory="${canOpenTaskDirectory}" hidden>
+          <div class="task-bar">
+            <h2>新建任务</h2>
+            <button type="button" class="btn ghost" id="task-close-compose">返回列表</button>
+          </div>
+          <div class="task-form-section">
+            <fieldset class="task-options" th:if="${taskWorkspaceEnabled}">
+              <legend>执行方式</legend>
+              <label class="task-choice"><input type="radio" name="workspace" value="write" required checked>读写工作目录</label>
+              <label class="task-choice"><input type="radio" name="workspace" value="report" required>只读并提交报告</label>
+            </fieldset>
+            <div th:if="${localTaskDirectory}" id="task-directory-field">
+              <label for="task-working-directory">工作目录</label>
+              <input id="task-working-directory" name="workingDirectory" type="text" spellcheck="false"
+                     autocomplete="off" placeholder="留空则自动创建" aria-describedby="task-directory-help">
+              <p class="help" id="task-directory-help">可粘贴已有文件夹的完整路径。员工直接在该目录工作，成果也保存在这里。</p>
+            </div>
+            <p th:unless="${taskWorkspaceEnabled}" class="help">当前账号可创建只读任务。允许写文件的独立工作区由管理员授权。</p>
+            <a id="task-linked-issue" hidden></a>
+            <div class="task-editor" data-editor="instruction">
+              <div class="task-editor-heading">
+                <label for="task-instruction">任务说明</label>
+                <button type="button" class="btn ghost task-editor-expand" data-expand-editor aria-pressed="false"
+                        aria-label="放大任务说明编辑区" title="放大编辑"><span aria-hidden="true">⛶</span></button>
+              </div>
+              <div class="task-editor-tools" role="group" aria-label="任务说明编辑工具">
+                <button type="button" class="btn ghost" data-fallback-format data-format="heading">标题</button>
+                <button type="button" class="btn ghost" data-fallback-format data-format="bold">粗体</button>
+                <button type="button" class="btn ghost" data-fallback-format data-format="list">列表</button>
+                <button type="button" class="btn ghost" data-fallback-format data-format="code">代码</button>
+                <span class="task-toolbar-icon task-mermaid-picker">
+                  <svg aria-hidden="true"><use href="#task-icon-diagram"/></svg>
+                  <select class="task-mermaid-templates" data-mermaid-template aria-label="插入 Mermaid 模板" title="Mermaid 模板">
+                    <option value="">Mermaid 模板</option>
+                    <option value="flowchart">流程图</option>
+                    <option value="sequence">时序图</option>
+                    <option value="state">状态图</option>
+                    <option value="class">类图</option>
+                    <option value="er">实体关系图</option>
+                    <option value="architecture">架构图</option>
+                    <option value="gantt">甘特图</option>
+                    <option value="mindmap">思维导图</option>
+                  </select>
+                </span>
+                <button type="button" class="task-toolbar-icon" data-format="import" aria-label="导入 .md" title="导入 .md">
+                  <svg aria-hidden="true"><use href="#task-icon-import"/></svg>
+                </button>
+                <button type="button" class="task-toolbar-icon" data-format="export" aria-label="下载 .md" title="下载 .md">
+                  <svg aria-hidden="true"><use href="#task-icon-download"/></svg>
+                </button>
+                <button type="button" class="task-toolbar-icon" data-format="archyne" aria-label="图形画布" title="图形画布">
+                  <svg aria-hidden="true"><use href="#task-icon-canvas"/></svg>
+                </button>
+                <button type="button" class="task-toolbar-icon" data-task-editor-help aria-label="编辑说明" title="编辑说明">
+                  <svg aria-hidden="true"><use href="#task-icon-help"/></svg>
+                </button>
+                <div class="task-editor-modes" data-editor-modes role="group" aria-label="编辑器视图" hidden>
+                  <button type="button" class="task-toolbar-icon" data-mode="editOnly" aria-pressed="true" aria-label="编辑" title="编辑">
+                    <svg aria-hidden="true"><use href="#task-icon-edit"/></svg>
+                  </button>
+                  <button type="button" class="task-toolbar-icon" data-mode="previewOnly" aria-pressed="false" aria-label="预览" title="预览">
+                    <svg aria-hidden="true"><use href="#task-icon-preview"/></svg>
+                  </button>
+                  <button type="button" class="task-toolbar-icon" data-mode="edit&amp;preview" aria-pressed="false" aria-label="双栏" title="双栏">
+                    <svg aria-hidden="true"><use href="#task-icon-split"/></svg>
+                  </button>
+                </div>
+              </div>
+              <input type="file" accept=".md,.markdown,.txt,text/plain,text/markdown" hidden>
+              <textarea id="task-instruction" name="instruction" rows="12" aria-describedby="task-content-limit" required></textarea>
+              <div id="task-instruction-rich" class="task-rich-editor" hidden></div>
+            </div>
+            <div class="task-editor" data-editor="acceptance">
+              <div class="task-editor-heading">
+                <label for="task-acceptance">验收条件 <span class="muted">选填</span></label>
+                <button type="button" class="btn ghost task-editor-expand" data-expand-editor aria-pressed="false"
+                        aria-label="放大验收条件编辑区" title="放大编辑"><span aria-hidden="true">⛶</span></button>
+              </div>
+              <div class="task-editor-tools" role="group" aria-label="验收条件编辑工具">
+                <span class="task-toolbar-icon task-mermaid-picker">
+                  <svg aria-hidden="true"><use href="#task-icon-diagram"/></svg>
+                  <select class="task-mermaid-templates" data-mermaid-template aria-label="插入 Mermaid 模板" title="Mermaid 模板">
+                    <option value="">Mermaid 模板</option>
+                    <option value="flowchart">流程图</option>
+                    <option value="sequence">时序图</option>
+                    <option value="state">状态图</option>
+                    <option value="class">类图</option>
+                    <option value="er">实体关系图</option>
+                    <option value="architecture">架构图</option>
+                    <option value="gantt">甘特图</option>
+                    <option value="mindmap">思维导图</option>
+                  </select>
+                </span>
+                <button type="button" class="task-toolbar-icon" data-format="import" aria-label="导入 .md" title="导入 .md">
+                  <svg aria-hidden="true"><use href="#task-icon-import"/></svg>
+                </button>
+                <button type="button" class="task-toolbar-icon" data-format="export" aria-label="下载 .md" title="下载 .md">
+                  <svg aria-hidden="true"><use href="#task-icon-download"/></svg>
+                </button>
+                <button type="button" class="task-toolbar-icon" data-format="archyne" aria-label="图形画布" title="图形画布">
+                  <svg aria-hidden="true"><use href="#task-icon-canvas"/></svg>
+                </button>
+                <button type="button" class="task-toolbar-icon" data-task-editor-help aria-label="编辑说明" title="编辑说明">
+                  <svg aria-hidden="true"><use href="#task-icon-help"/></svg>
+                </button>
+                <div class="task-editor-modes" data-editor-modes role="group" aria-label="编辑器视图" hidden>
+                  <button type="button" class="task-toolbar-icon" data-mode="editOnly" aria-pressed="true" aria-label="编辑" title="编辑">
+                    <svg aria-hidden="true"><use href="#task-icon-edit"/></svg>
+                  </button>
+                  <button type="button" class="task-toolbar-icon" data-mode="previewOnly" aria-pressed="false" aria-label="预览" title="预览">
+                    <svg aria-hidden="true"><use href="#task-icon-preview"/></svg>
+                  </button>
+                  <button type="button" class="task-toolbar-icon" data-mode="edit&amp;preview" aria-pressed="false" aria-label="双栏" title="双栏">
+                    <svg aria-hidden="true"><use href="#task-icon-split"/></svg>
+                  </button>
+                </div>
+              </div>
+              <input type="file" accept=".md,.markdown,.txt,text/plain,text/markdown" hidden>
+              <textarea id="task-acceptance" name="acceptance" rows="5" aria-describedby="task-content-limit"></textarea>
+              <div id="task-acceptance-rich" class="task-rich-editor" hidden></div>
+            </div>
+            <p id="task-content-limit" class="help">任务说明和验收条件合计最多 64 KB（UTF-8）。</p>
+          </div>
+          <details class="task-form-section task-advanced" id="task-advanced" th:open="${taskRoleUnavailable}">
+            <summary>高级设置</summary>
+            <section class="task-options" aria-label="员工角色">
+              <div class="task-role-row"><label for="task-role">员工角色</label><select class="input" name="memberId" id="task-role">
+                <option value="" th:selected="${taskRoleUnavailable}" th:if="${taskRoleUnavailable}" disabled>请选择</option>
+                <option value="">不指定角色</option>
+                <option th:each="role : ${taskRoles}" th:value="${role.id}" th:text="${role.name}"
+                        th:selected="${role.id == selectedTaskRole}"></option>
+              </select></div>
+              <p class="help" th:if="${taskRoleUnavailable}" id="task-role-unavailable">此角色目前不可用，请选择另一个角色或「不指定角色」。</p>
+            </section>
+            <section class="task-options">
+              <h3>前置任务 <span class="muted">选填</span></h3>
+              <p class="help">需要等待其他任务成功，或接收它的交付成果时才添加。</p>
+              <div class="task-inline">
+                <label class="field">选择可添加的任务<select id="task-dependency-picker"></select></label>
+                <button type="button" class="btn ghost" id="task-add-dependency" disabled>添加</button>
+                <button type="button" class="btn ghost" id="task-clear-dependencies" hidden>清空</button>
+              </div>
+              <ul id="task-dependencies" class="task-dependencies"></ul>
+            </section>
+            <section class="task-options" th:if="${taskWorkspaceEnabled}">
+              <div id="task-workspace-options" hidden>
+                <fieldset class="task-options">
+                  <legend>必需命令检查</legend>
+                  <p class="help">只有必须通过的检查才需要添加。每个参数单独输入一行。</p>
+                  <label class="task-choice"><input type="radio" name="approvalProfile" value="always" checked>全部命令运行前明确授权</label>
+                  <label class="task-choice"><input type="radio" name="approvalProfile" value="risk">仅危险命令需授权</label>
+                  <label class="task-choice"><input type="radio" name="approvalProfile" value="never">无需逐次授权</label>
+                  <p class="help" id="task-command-approval-help"></p>
+                  <div id="task-checks"></div>
+                  <button class="btn ghost" type="button" id="task-add-check">添加命令检查</button>
+                </fieldset>
+                <fieldset class="task-options" id="task-budget-config" th:data-required="${taskBudgetRequired}">
+                  <legend th:text="${taskBudgetRequired} ? '执行预算（必填）' : '执行预算'"></legend>
+                  <p class="help" th:if="${taskBudgetRequired}">任务和接续共用总预算。每次领取会先预留单次额度，结算后才释放未用余额。</p>
+                  <p class="help" th:unless="${taskBudgetRequired}">当前部署仅记录用量。</p>
+                  <label class="task-choice" th:unless="${taskBudgetRequired}"><input type="checkbox" name="configureBudget">为此次任务设置参考预算</label>
+                  <div id="task-budget-fields" th:hidden="${!taskBudgetRequired}">
+                    <div class="task-number-grid">
+                      <label class="field">单次时间（分钟）<input type="number" name="attemptMinutes" min="1" max="1440" step="1" value="15"></label>
+                      <label class="field">总时间（分钟）<input type="number" name="totalMinutes" min="1" max="10080" step="1" value="45"></label>
+                      <label class="field">单次费用上限<input type="number" name="attemptCost" min="0.000001" max="1000000" step="0.000001" inputmode="decimal"></label>
+                      <label class="field">总费用上限<input type="number" name="totalCost" min="0.000001" max="1000000" step="0.000001" inputmode="decimal"></label>
+                    </div>
+                    <p class="help" id="task-budget-continuations"></p>
+                    <details class="task-options" id="task-price-fields">
+                      <summary>计价快照</summary>
+                      <p class="help">填写部署实际使用的模型单价。金额栏均用同一种计价单位。</p>
+                      <div class="task-number-grid">
+                        <label class="field">额外接续次数（选填）<input type="number" name="extraContinuations" min="0" max="99" step="1" value="0"></label>
+                        <label class="field">计价单位<input name="priceUnit" maxlength="32" value="USD"></label>
+                        <label class="field">费率来源或版本<input name="priceRevision" maxlength="100"></label>
+                        <label class="field">每百万输入 Token<input type="number" name="inputRate" min="0" max="1000000" step="0.000001"></label>
+                        <label class="field">每百万缓存输入 Token<input type="number" name="cacheRate" min="0" max="1000000" step="0.000001"></label>
+                        <label class="field">每百万输出 Token<input type="number" name="outputRate" min="0" max="1000000" step="0.000001"></label>
+                      </div>
+                    </details>
+                  </div>
+                </fieldset>
+              </div>
+            </section>
+            <section class="task-options" th:unless="${#lists.isEmpty(taskSharedTools)}">
+              <h3>共享工具 <span class="muted">选填</span></h3>
+              <label class="task-choice" th:each="tool : ${taskSharedTools}">
+                <input type="checkbox" name="sharedTools" th:value="${tool.id + '@' + tool.revision}">
+                <span th:text="${tool.title + ' · v' + tool.revision}"></span>
+              </label>
+            </section>
+          </details>
+          <div class="task-submit"><button class="btn primary" type="submit" th:disabled="${taskRoleUnavailable}">创建任务</button></div>
+        </form>
+        <section class="card task-browser" aria-labelledby="task-list-title">
+          <div class="task-bar">
+            <div class="task-list-heading">
+              <h2 id="task-list-title">任务列表</h2>
+              <div class="task-view-options" id="task-view" role="radiogroup" aria-label="列表视图">
+                <label title="紧凑列表">
+                  <input type="radio" name="task-view" value="list" aria-label="紧凑列表" checked>
+                  <svg aria-hidden="true"><use href="#task-icon-list"/></svg>
+                </label>
+                <label title="状态看板">
+                  <input type="radio" name="task-view" value="board" aria-label="状态看板">
+                  <svg aria-hidden="true"><use href="#task-icon-board"/></svg>
+                </label>
+                <label title="任务卡片">
+                  <input type="radio" name="task-view" value="cards" aria-label="任务卡片">
+                  <svg aria-hidden="true"><use href="#task-icon-cards"/></svg>
+                </label>
+              </div>
+            </div>
+            <div class="task-list-actions">
+              <button type="button" class="btn ghost" id="task-refresh">刷新</button>
+              <button type="button" class="btn primary" id="task-open-compose">新建任务</button>
+            </div>
+          </div>
+          <div class="task-filters">
+            <label class="field">搜索任务<input id="task-search" type="search" maxlength="160"></label>
+            <label class="field">状态<select id="task-state">
+              <option value="">所有状态</option><option value="READY">待领取</option>
+              <option value="BLOCKED">等待前置任务</option><option value="CLAIMED">已领取</option>
+              <option value="RUNNING">执行中</option><option value="WAITING_INPUT">等待审批</option>
+              <option value="CONTINUED">已接续</option><option value="COMPLETED">执行完成</option>
+              <option value="FAILED">失败</option><option value="INTERRUPTED">中断，待核对</option>
+              <option value="CANCELLED">已取消</option>
+            </select></label>
+          </div>
+          <div id="task-list" class="task-list"></div>
+          <nav class="list-pagination" id="task-pagination" aria-label="任务分页" hidden>
+            <button type="button" class="btn ghost" id="task-prev">上一页</button>
+            <span class="muted" id="task-page-label" aria-live="polite"></span>
+            <button type="button" class="btn ghost" id="task-next">下一页</button>
+          </nav>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+<dialog class="task-editor-help task-detail-dialog" aria-labelledby="task-heading" id="task-detail">
+  <header class="task-bar">
+    <div class="task-detail-heading">
+      <h2 id="task-heading">任务详情</h2>
+      <button class="task-toolbar-icon" id="task-retry-edit" type="button"
+              aria-label="编辑任务内容" title="编辑任务内容" aria-haspopup="dialog" hidden>
+        <svg aria-hidden="true"><use href="#task-icon-edit"/></svg>
+      </button>
+    </div>
+    <form method="dialog" class="task-list-actions">
+      <button class="task-toolbar-icon" id="task-detail-maximize" type="button"
+              aria-label="最大化任务详情" title="最大化任务详情" aria-pressed="false">
+        <svg aria-hidden="true"><use href="#task-icon-maximize"/></svg>
+      </button>
+      <button class="btn ghost" type="submit" autofocus>关闭</button>
+    </form>
+  </header>
+  <p class="task-feedback" id="task-detail-status" role="status" aria-live="polite"></p>
+  <div class="task-detail-tabs" role="tablist" aria-label="任务详情">
+    <button class="btn ghost" type="button" id="task-overview-tab" role="tab" aria-selected="true" aria-controls="task-detail-preview">任务内容</button>
+    <button class="btn ghost" type="button" id="task-events-tab" role="tab" aria-selected="false" aria-controls="task-events-panel" tabindex="-1">执行日志</button>
+  </div>
+  <section class="task-detail-preview" id="task-detail-preview" role="tabpanel" aria-labelledby="task-overview-tab" tabindex="0">
+    <p id="task-detail-state"></p>
+    <section id="task-progress" class="task-progress" aria-label="当前执行进展" hidden></section>
+    <div id="task-result"></div>
+    <form id="task-control" hidden>
+      <label class="field">操作理由<input name="reason" maxlength="2000" required></label>
+      <button class="btn" id="task-control-submit" type="submit"></button>
+    </form>
+  </section>
+  <section class="task-detail-preview task-events-panel" id="task-events-panel" role="tabpanel" aria-labelledby="task-events-tab" tabindex="0" hidden>
+    <label class="task-events-picker" id="task-events-picker" hidden>执行记录<select id="task-events-attempt"></select></label>
+    <p class="help" id="task-events-status" role="status"></p>
+    <ol class="task-event-list" id="task-events-list"></ol>
+  </section>
+</dialog>
+<dialog class="task-editor-help task-retry-dialog" id="task-retry-editor" aria-labelledby="task-retry-title">
+  <form id="task-retry-form">
+    <div class="task-bar">
+      <h2 id="task-retry-title">编辑任务内容</h2>
+      <button type="button" class="btn ghost" id="task-retry-close">关闭</button>
+    </div>
+    <label class="field" for="task-retry-instruction">任务说明及验收条件</label>
+    <textarea id="task-retry-instruction" name="instruction" rows="12" aria-describedby="task-retry-content-limit"></textarea>
+    <div id="task-retry-rich" class="task-rich-editor" hidden></div>
+    <p id="task-retry-content-limit" class="help">任务内容最多 64 KB（UTF-8）。</p>
+    <div class="task-editor-modes" id="task-retry-modes" role="group" aria-label="编辑器视图" hidden>
+      <button type="button" class="task-toolbar-icon" data-mode="editOnly" aria-pressed="true" aria-label="编辑" title="编辑">
+        <svg aria-hidden="true"><use href="#task-icon-edit"/></svg>
+      </button>
+      <button type="button" class="task-toolbar-icon" data-mode="previewOnly" aria-pressed="false" aria-label="预览" title="预览">
+        <svg aria-hidden="true"><use href="#task-icon-preview"/></svg>
+      </button>
+      <button type="button" class="task-toolbar-icon" data-mode="edit&amp;preview" aria-pressed="false" aria-label="双栏" title="双栏">
+        <svg aria-hidden="true"><use href="#task-icon-split"/></svg>
+      </button>
+    </div>
+    <label class="field">操作理由<input name="reason" maxlength="2000" required></label>
+    <p class="task-feedback" id="task-retry-status" role="status" aria-live="polite"></p>
+    <button class="btn primary" id="task-retry-save" type="submit">保存并重试</button>
+  </form>
+</dialog>
+<dialog class="task-editor-help" id="task-editor-help" aria-labelledby="task-editor-help-heading">
+  <form method="dialog">
+    <div class="task-bar">
+      <h2 id="task-editor-help-heading">编辑说明</h2>
+      <button class="btn ghost" type="submit">关闭</button>
+    </div>
+    <dl>
+      <dt>面板</dt>
+      <dd>从上方的面板图标插入提示、提醒、警告或成功。选中一段文字可直接把它包进面板。</dd>
+      <dt>手风琴</dt>
+      <dd>切换到预览或双栏，点击标题展开内容。用 <code>+++-</code> 开头可让该项默认展开。</dd>
+      <dt>快捷键设置</dt>
+      <dd>打开工具栏右侧的快捷键图标，查看或修改可自定义的组合键。录入后按 <kbd>Enter</kbd> 保存。</dd>
+      <dt>查找与替换</dt>
+      <dd>打开搜索图标查找当前字段中的文字。也可在编辑时按 <kbd>Ctrl</kbd> + <kbd>F</kbd>（Mac 为 <kbd>⌘</kbd> + <kbd>F</kbd>）。</dd>
+      <dt>Mermaid 图形画布</dt>
+      <dd>用模板插入一张图，再打开图形画布调整节点和连线。点击「写回草稿」保存布局。</dd>
+    </dl>
+  </form>
+</dialog>
+<dialog class="task-diagram-dialog" id="task-diagram-dialog" aria-labelledby="task-diagram-heading" th:fragment="taskDiagram">
+  <header class="task-diagram-bar">
+    <h2 id="task-diagram-heading">Mermaid 图形画布</h2>
+    <label class="field">图块<select id="task-diagram-block"></select></label>
+    <button type="button" class="btn ghost" id="task-diagram-open">打开图块</button>
+    <button type="button" class="btn primary" id="task-diagram-apply" disabled>写回草稿</button>
+    <button type="button" class="btn ghost" id="task-diagram-close">关闭</button>
+  </header>
+  <p id="task-diagram-status" role="status" aria-live="polite"></p>
+  <div id="task-diagram-frame"></div>
+</dialog>
+</body></html>

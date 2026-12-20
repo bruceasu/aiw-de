@@ -46,6 +46,7 @@ class WorkflowDelegationTest {
         jdbc.execute("CREATE TABLE plan_run_owner(plan_id TEXT,owner_id TEXT,request_id TEXT,request_digest TEXT,source_digest TEXT,source_version INTEGER,actor TEXT,created_ms INTEGER)");
         jdbc.execute("CREATE TABLE authority_owner(id TEXT,actor TEXT)");
         jdbc.execute("CREATE TABLE flexible_workflow_plan(id TEXT,spec_json TEXT)");
+        jdbc.execute("CREATE TABLE workflow_execution(id TEXT,run_json TEXT)");
         jdbc.execute("CREATE TABLE authority_audit(id TEXT,target TEXT,grant_id TEXT,request_id TEXT,actor TEXT,event TEXT,detail TEXT,created_ms INTEGER)");
         jdbc.update("INSERT INTO authority_owner VALUES('owner','admin')");
         jdbc.update("INSERT INTO flexible_workflow_plan VALUES('plan','{}')");

@@ -85,18 +85,28 @@ public class FactoryTaskProfiles implements WorkerTaskClaimPolicy {
 
     /** The claim transaction serializes new writers before reserving a lease. */
     public boolean workspaceAvailable(WorkTask task,boolean serialize) {
-        if(!"flexible-plan".equals(task.subjectType())||!"workspace-work".equals(task.skillRef()))return true;
+        if(!"workspace-work".equals(task.skillRef()))return true;
+        boolean direct=me.asu.aidev.work.application.WorkTaskService.direct(task);
+        if(!direct&&!"flexible-plan".equals(task.subjectType()))return true;
         if(serialize)boundary.lock();
-        var positions=db.jdbc().queryForList("SELECT location FROM plan_execution_location WHERE scope_id=?",
-                String.class,task.subjectId());
-        if(positions.isEmpty())return false;
-        Path location=physical(positions.getFirst());
+        var positions=db.jdbc().queryForList(direct?"""
+                SELECT l.location FROM plan_execution_location l
+                WHERE l.temporary=0 AND l.scope_id='task:' || COALESCE(
+                    (SELECT plan_id FROM execution_context WHERE task_id=?),?)
+                """:"SELECT location FROM plan_execution_location WHERE scope_id=?",
+                String.class,direct?new Object[]{task.id().value(),task.id().value()}:new Object[]{task.subjectId()});
+        if(positions.isEmpty())return direct;
+        String position=positions.getFirst();
+        Path location=physical(position);
         if(location==null)return false;
+        if(direct&&(!location.equals(Path.of(position))||!Files.isDirectory(location)))return false;
         var occupied=db.jdbc().query("""
                 SELECT DISTINCT f.canonical_location,l.location
                   FROM work_task t LEFT JOIN workflow_task_runtime f ON f.task_id=t.id
-                  JOIN plan_execution_location l ON l.scope_id=t.subject_id
-                 WHERE t.subject_type='flexible-plan' AND t.skill_ref='workspace-work'
+                  LEFT JOIN execution_context c ON c.task_id=t.id
+                  JOIN plan_execution_location l ON l.scope_id=CASE WHEN t.subject_type='flexible-plan'
+                       THEN t.subject_id ELSE 'task:' || COALESCE(c.plan_id,t.id) END
+                 WHERE t.skill_ref='workspace-work'
                    AND (t.lease_token IS NOT NULL OR EXISTS (
                         SELECT 1 FROM execution_attempt a WHERE a.task_id=t.id AND a.state='EXPIRED'
                          AND NOT EXISTS (SELECT 1 FROM execution_stop_evidence e WHERE e.attempt_id=a.id)
@@ -108,7 +118,7 @@ public class FactoryTaskProfiles implements WorkerTaskClaimPolicy {
         for(Path other:occupied){
             if(other==null||location.startsWith(other)||other.startsWith(location))return false;
         }
-        if(serialize)db.jdbc().update("""
+        if(serialize&&!direct)db.jdbc().update("""
                 INSERT INTO workflow_task_runtime(task_id,profile_json,canonical_location) VALUES(?,'null',?)
                  ON CONFLICT(task_id) DO UPDATE SET canonical_location=excluded.canonical_location
                 """,task.id().value(),location.toString());

@@ -116,6 +116,10 @@ public class ManagerProfileSelection {
                 GoalImages.checked(draft.images()));
     }
 
+    public Assessment acceptTask(String actor, String taskId, Map<String,String> evidence) {
+        return assess(actor, "TASK:" + taskId, "task_acceptance", "zh", evidence);
+    }
+
     /** Keep each version in a fresh model-only session. Neither call receives labels or the other result. */
     public Comparison compareSkill(String actor,String proposalId,String baseline,String candidate,
                                    List<CheckCase> cases,String language) {
@@ -187,13 +191,16 @@ public class ManagerProfileSelection {
     }
 
     private Assessment assess(String actor,String target,String mode,String language,Map<String,String> draft,List<GoalImages.Image> images) {
-        var manager=managerProfile(factory.runtimeProfiles());
+        var profiles=factory.runtimeProfiles();
+        var manager=managerProfile(profiles);
         var settings=manager.settings();
         String id=UUID.randomUUID().toString();
         var payload=new LinkedHashMap<String,Object>(Map.of("requestId",id,"mode",mode,"draft",draft,
                 "language","zh".equals(language)?"Chinese":"English","settings",modelSettings(settings)));
         byte[] request=repo.encode(payload).getBytes(StandardCharsets.UTF_8);
-        if(request.length>32768)throw new IllegalArgumentException("Manager input is too large. Shorten the draft and try again.");
+        // Acceptance includes the task, worker report, check receipts and JSON framing.
+        if(request.length>(mode.equals("task_acceptance")?737_280:32_768))
+            throw new IllegalArgumentException("Manager input is too large. Shorten the draft and try again.");
         if(!images.isEmpty()) {
             payload.put("images",GoalImages.checked(images));
             request=repo.encode(payload).getBytes(StandardCharsets.UTF_8);
@@ -202,14 +209,20 @@ public class ManagerProfileSelection {
         try {
             repo.audit(target,null,id,actor,"MANAGER_ADVICE_REQUESTED",mode+" "+manager.id());
             var output=invoke(request,Assessment.class);
-            boolean validDraft=mode.equals("skill")
-                    ? "SKILL".equals(output.kind())&&output.content()!=null&&!output.content().isBlank()
-                    : (output.content()==null||mode.equals("wish_chat")&&!output.content().isBlank()
+            boolean validDraft=switch (mode) {
+                case "skill" -> "SKILL".equals(output.kind())&&output.content()!=null&&!output.content().isBlank();
+                case "task_acceptance" -> output.content()==null && output.kind()!=null
+                        && Set.of("ACCEPTED","CHANGES_REQUIRED","INSUFFICIENT_EVIDENCE").contains(output.kind())
+                        && output.advice()!=null && output.advice().length()<=2000 && output.advice().indexOf(0)<0;
+                default -> (output.content()==null||mode.equals("wish_chat")&&!output.content().isBlank()
                         &&output.content().length()<=16000&&output.content().indexOf(0)<0)&&output.kind()!=null
                         &&Set.of("WORKFLOW","SKILL","TASK","MIXED","NEEDS_CLARIFICATION").contains(output.kind());
+            };
             if(!id.equals(output.requestId())||output.advice()==null||output.advice().isBlank()||output.advice().length()>4000
                     ||!validDraft)
                 throw new IllegalStateException("Invalid manager response.");
+            if(mode.equals("task_acceptance") && !profiles.revision().equals(factory.runtimeProfiles().revision()))
+                throw new IllegalStateException("Manager profile changed during acceptance.");
             repo.audit(target,null,id,actor,"MANAGER_ADVICE_RECORDED",mode+" "+output.kind());
             return output;
         } catch(RuntimeException failure) {
@@ -273,7 +286,9 @@ public class ManagerProfileSelection {
                     case "MANAGER_MODEL_CONNECTION_UNSUPPORTED" -> "The manager profile uses an unsupported model protocol.";
                     case "MANAGER_DEEPSEEK_KEY_REQUIRED" -> "The manager requires a DeepSeek API key in the Plane environment.";
                     case "MANAGER_OPENAI_KEY_REQUIRED" -> "The manager requires an OpenAI API key in the Plane environment.";
-                    default -> "The manager did not return a usable recommendation.";
+                    default -> response.matches("CODEX_[A-Z0-9_]{1,90}")
+                            ? "Manager Codex failed (" + response + ")."
+                            : "The manager did not return a usable recommendation.";
                 }:"The manager did not return a usable recommendation.";
                 throw new InferenceFailure(reason);
             }

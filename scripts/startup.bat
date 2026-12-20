@@ -21,8 +21,13 @@ set "startup_jvm_arguments=%STARTUP_JVM_ARGS%"
 if defined startup_jvm_arguments set "startup_jvm_arguments=%startup_jvm_arguments% "
 set "startup_jvm_arguments=%startup_jvm_arguments%-agentlib:jdwp=transport=dt_socket,server=y,suspend=%DEBUG_SUSPEND%,address=%DEBUG_ADDRESS%"
 
-echo Starting Spring Boot with JDWP at %DEBUG_ADDRESS% ^(suspend=%DEBUG_SUSPEND%^)
-call mvn -DskipTests clean spring-boot:run "-Dspring-boot.run.jvmArguments=%startup_jvm_arguments%" %*
+rem Serve editable files directly. Keep Flyway and generated resources on the normal classpath.
+set "startup_jvm_arguments=%startup_jvm_arguments% -Dspring.thymeleaf.prefix=file:./src/main/resources/templates/ -Dspring.thymeleaf.cache=false"
+set "startup_jvm_arguments=%startup_jvm_arguments% -Dspring.web.resources.static-locations=file:./src/main/resources/static/,classpath:/META-INF/resources/,classpath:/resources/,classpath:/static/,classpath:/public/"
+set "startup_jvm_arguments=%startup_jvm_arguments% -Dspring.web.resources.cache.period=0"
+
+echo Starting Spring Boot with hot reload and JDWP at %DEBUG_ADDRESS% ^(suspend=%DEBUG_SUSPEND%^)
+call mvn -Pdev-hot-reload -Dmaven.test.skip=true clean spring-boot:run "-Dspring-boot.run.jvmArguments=%startup_jvm_arguments%" %*
 set "startup_exit_code=%ERRORLEVEL%"
 popd
 endlocal & exit /b %startup_exit_code%

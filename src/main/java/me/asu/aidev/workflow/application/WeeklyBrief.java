@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.Set;
 import me.asu.aidev.authority.AuthorityRepository;
 import me.asu.aidev.workflow.application.WorkflowRuns.Kind;
-import me.asu.aidev.workflow.application.WorkflowRuns.Material;
+import me.asu.aidev.work.domain.TaskMaterial;
 import me.asu.aidev.workflow.application.WorkflowRuns.Node;
 import me.asu.aidev.workflow.application.WorkflowRuns.Run;
 
@@ -23,7 +23,7 @@ public record WeeklyBrief(String version,String text) {
         return value.codePoints().filter(Character::isLetterOrDigit).limit(4).count()==4;
     }
 
-    static WeeklyBrief source(String input,Material selected) {
+    static WeeklyBrief source(String input,TaskMaterial selected) {
         if(selected==null && (input==null || input.isBlank() || input.indexOf(0)>=0 || input.length()>32000))
             throw new IllegalArgumentException("Paste this period's source or select a knowledge document.");
         String text=selected==null?input:WorkflowKnowledge.documentText(selected);

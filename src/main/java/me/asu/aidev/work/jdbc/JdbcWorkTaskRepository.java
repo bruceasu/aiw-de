@@ -26,6 +26,20 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class JdbcWorkTaskRepository implements WorkTaskRepository {
+    private static final String VISIBLE = """
+            ((t.subject_type='user-task' AND t.subject_id=?)
+                OR (t.subject_type='goal-task' AND EXISTS (
+                    SELECT 1 FROM goal_draft g WHERE g.id=t.subject_id AND g.actor=?))
+                OR (t.subject_type='flexible-plan'
+                    AND NOT EXISTS (
+                        SELECT 1 FROM workflow_execution r JOIN web_console_plan_archive a ON a.plan_id=r.id
+                         WHERE r.id=t.subject_id AND r.definition_id IS NULL AND a.delete_after_epoch_ms<=?)
+                    AND (
+                        EXISTS (SELECT 1 FROM plan_run_owner p JOIN authority_owner o ON o.id=p.owner_id
+                                 WHERE p.plan_id=t.subject_id AND o.actor=?)
+                        OR EXISTS (SELECT 1 FROM workflow_execution r WHERE r.id=t.subject_id AND r.actor=?
+                                   AND NOT EXISTS (SELECT 1 FROM plan_run_owner p WHERE p.plan_id=r.id)))))
+            """;
     // An expired lease or an acknowledged stop cannot prove that an external action did not happen.
     private static final String RUNNING_EVENT = """
             state='RUNNING' AND task_type='EXTERNAL_WORK' AND (subject_type IN ('user-task','goal-task') OR EXISTS (
@@ -84,6 +98,22 @@ public class JdbcWorkTaskRepository implements WorkTaskRepository {
                        repository_ref,base_revision,priority,version,instruction_revision,created_at_epoch_ms,updated_at_epoch_ms
                   FROM work_task WHERE id=?
                 """, rs -> rs.next() ? Optional.of(mapTask(rs)) : Optional.empty(), id.value());
+    }
+
+    @Override
+    public List<WorkTask> findVisible(String actor,String execution) {
+        String order=" ORDER BY t.updated_at_epoch_ms DESC,t.id";
+        if(execution==null)
+            return jdbc.query("SELECT t.* FROM work_task t WHERE "+VISIBLE+order,
+                    (row,index)->mapTask(row),actor,actor,System.currentTimeMillis(),actor,actor);
+        return jdbc.query("SELECT t.* FROM work_task t WHERE t.subject_type='flexible-plan' AND t.subject_id=? AND "+VISIBLE+order,
+                (row,index)->mapTask(row),execution,actor,actor,System.currentTimeMillis(),actor,actor);
+    }
+
+    @Override
+    public boolean visible(TaskId id,String actor) {
+        return !jdbc.queryForList("SELECT t.id FROM work_task t WHERE t.id=? AND "+VISIBLE,
+                String.class,id.value(),actor,actor,System.currentTimeMillis(),actor,actor).isEmpty();
     }
 
     @Override

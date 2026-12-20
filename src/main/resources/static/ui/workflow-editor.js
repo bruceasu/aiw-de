@@ -365,8 +365,6 @@
         const confirm = detail.querySelector('[data-confirm]'); if (confirm) confirm.hidden = plan.state !== 'DRAFT' || hasConfigured;
         const draftToolbar = detail.querySelector('[data-draft-toolbar]');
         if (draftToolbar) draftToolbar.hidden = plan.state !== 'DRAFT' || hasConfigured;
-        const editDraft = detail.querySelector('[data-edit-draft]');
-        if (editDraft) editDraft.href = '/ui/workflows';
         const withdraw = detail.querySelector('[data-withdraw]'); if (withdraw) withdraw.hidden = formalFactory || plan.state !== 'CONFIRMED';
         const jump = detail.querySelector('[data-jump]'); if (jump) jump.hidden = formalFactory || plan.state !== 'CONFIRMED' || !!pendingControl || !target?.options.length;
         const stop = detail.querySelector('[data-stop-plan]'); if (stop) stop.hidden = formalFactory || plan.state !== 'CONFIRMED' || !!pendingControl || finalReview?.verdict === 'PASS';
@@ -501,7 +499,6 @@
         if (refreshStatus) refreshStatus.textContent = 'Status refresh failed. Previous data remains visible.';
       } finally { clearTimeout(timeout); request = null; loading = false; }
     };
-    detail.querySelector('[data-copy]')?.addEventListener('click', () => { location.href = '/ui/workflows'; });
     detail.querySelector('[data-confirm]')?.addEventListener('click', async () => {
       if(!plan)return;
       const selected=structuredClone(plan);

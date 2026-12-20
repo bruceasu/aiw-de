@@ -85,14 +85,6 @@ class FactoryWorkerRegistryTest {
         assertThat(FactoryWorkerRegistry.attemptEvidenceDigest(temp,reference,"another-task","attempt")).isEmpty();
         assertThat(FactoryWorkerRegistry.attemptEvidenceDigest(temp,"../"+reference,"task","attempt")).isEmpty();
     }
-    @Test void compatibilityUsesActualConfigurationAndRole() {
-        var one=new AgentFactorySettings.Settings("codex-app-server","model","medium",true,"python","codex","");
-        var same=new AgentFactorySettings.Settings("codex-app-server","model","medium",false,"python","codex","");
-        assertThat(ManagedWorkerProvisioner.compatibilityKey("planner",null,one))
-                .isEqualTo(ManagedWorkerProvisioner.compatibilityKey("planner",null,same))
-                .isNotEqualTo(ManagedWorkerProvisioner.compatibilityKey("goal-discussion",null,one))
-                .isNotEqualTo(ManagedWorkerProvisioner.compatibilityKey("planner","repo",one));
-    }
     @Test void idleOwnedWorkerDrainsBeforeRetirement() {
         worker("idle","ACTIVE",0,System.currentTimeMillis(),true);
         assertThat(registry.drainIdle("idle","planner","repo")).isTrue();

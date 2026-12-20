@@ -15,7 +15,8 @@ public class WorkerProtocolAccessInterceptor implements HandlerInterceptor {
     @Override public boolean preHandle(HttpServletRequest request,HttpServletResponse response,Object handler)throws Exception{
         String header=request.getHeader("Authorization"),worker;
         try{
-            if(header==null&&security.localRequest(request))worker="*";
+            if(header==null&&security.localRequest(request)&&request.getHeader("Origin")==null
+                    &&request.getHeader("Sec-Fetch-Site")==null)worker="*";
             else{
                 if(!request.isSecure()&&!WebConsoleSecurityService.loopback(request.getRemoteAddr()))throw new SecurityException("Remote Worker access requires HTTPS");
                 if(header==null||!header.startsWith("Bearer "))throw new SecurityException("Worker credential required");

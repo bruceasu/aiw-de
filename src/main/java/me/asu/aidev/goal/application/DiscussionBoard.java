@@ -30,6 +30,7 @@ public class DiscussionBoard {
         String match="%"+query.strip().replace("!","!!").replace("%","!%").replace("_","!_")+"%";
         return repo.jdbc().query("""
             SELECT t.* FROM discussion_thread t WHERE t.actor=? AND (?='' OR t.wish_id=?)
+             AND NOT EXISTS (SELECT 1 FROM issue i WHERE i.thread_id=t.id)
              AND (LOWER(t.title) LIKE LOWER(?) ESCAPE '!' OR EXISTS (
                  SELECT 1 FROM discussion_post p WHERE p.thread_id=t.id AND LOWER(p.body) LIKE LOWER(?) ESCAPE '!'))
              ORDER BY t.updated_ms DESC,t.id LIMIT 26 OFFSET ?
@@ -57,7 +58,9 @@ public class DiscussionBoard {
     }
 
     public List<Image> secretaryPostImages(AuthorityBoundary.Principal principal,String thread,String post) {
-        return postImages(secretaryActor(principal),thread,post);
+        String actor=secretaryActor(principal);
+        requireStandaloneTopic(actor,thread);
+        return postImages(actor,thread,post);
     }
 
     @Transactional public Topic create(String actor,String title,String body) {
@@ -71,6 +74,17 @@ public class DiscussionBoard {
         return find(actor,id);
     }
 
+    @Transactional public void createIssueThread(String actor,String id,String title,String body) {
+        repo.jdbc().update("INSERT INTO discussion_thread(id,actor,title,updated_ms) VALUES(?,?,?,?)",
+                id,actor,text(title,160),System.currentTimeMillis());
+        add(actor,id,id,"USER",body,List.of());
+    }
+
+    @Transactional public void issueAgentReply(String actor,String id,String body) {
+        if(!add(actor,id,UUID.randomUUID().toString(),"SECRETARY",body,List.of()))
+            throw new IllegalStateException("This discussion is closed.");
+    }
+
     @Transactional public void reply(String actor,String id,String body) {
         reply(actor,id,body,List.of());
     }
@@ -81,12 +95,20 @@ public class DiscussionBoard {
         }
     }
 
+    private void requireStandaloneTopic(String actor,String id) {
+        find(actor,id);
+        if(!repo.jdbc().queryForList("SELECT thread_id FROM issue WHERE thread_id=?",String.class,id).isEmpty())
+            throw new IllegalStateException("Manage this discussion from its Issue.");
+    }
+
     @Transactional public void close(String actor,String id) {
+        requireStandaloneTopic(actor,id);
         if(repo.jdbc().update("UPDATE discussion_thread SET closed=TRUE,updated_ms=? WHERE actor=? AND id=? AND closed=FALSE",
                 System.currentTimeMillis(),actor,id)==0)find(actor,id);
     }
 
     @Transactional public void delete(String actor,String id) {
+        requireStandaloneTopic(actor,id);
         if(repo.jdbc().update("UPDATE discussion_thread SET updated_ms=updated_ms WHERE actor=? AND id=?",actor,id)!=1)
             throw new NoSuchElementException();
         repo.jdbc().update("DELETE FROM discussion_clarification WHERE thread_id=?",id);
@@ -141,7 +163,9 @@ public class DiscussionBoard {
     }
 
     public Detail secretaryDetail(AuthorityBoundary.Principal principal,String id) {
-        var detail=detail(secretaryActor(principal),id);
+        String actor=secretaryActor(principal);
+        requireStandaloneTopic(actor,id);
+        var detail=detail(actor,id);
         var item=detail.clarification();
         if(item==null||principal.worker().equals(item.secretaryId()))return detail;
         return new Detail(detail.topic(),detail.posts(),new Clarification(item.questionId(),item.answerId(),null,null));

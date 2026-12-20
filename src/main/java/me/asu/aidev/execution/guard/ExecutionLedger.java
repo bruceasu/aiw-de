@@ -60,6 +60,18 @@ public class ExecutionLedger {
         repo.jdbc().update("INSERT INTO execution_meter(attempt_id,task_id,plan_id,reserved_time,reserved_cost,price_json) VALUES(?,?,?,?,?,?)",
                 attempt,task,p.planId(),b.attemptTimeMs(),b.attemptCostMicros(),repo.encode(b.price()));
     }
+    boolean operationWithinTaskBudget(String attempt, boolean model) {
+        if (!budgetsEnforced()) return true;
+        var meter = repo.jdbc().queryForMap("SELECT * FROM execution_meter WHERE attempt_id=?",attempt);
+        if (AuthorityRepository.flag(meter.get("settled")) || meter.get("started_ms")==null
+                || System.currentTimeMillis()-number(meter,"started_ms")>=number(meter,"reserved_time")) return false;
+        if (!model) return true;
+        var price = repo.decode(String.valueOf(meter.get("price_json")),Price.class);
+        return price != null && !AuthorityRepository.flag(meter.get("usage_unknown"))
+                && cost(price,new Usage(number(meter,"input_tokens"),number(meter,"cached_tokens"),number(meter,"output_tokens")))
+                   < number(meter,"reserved_cost");
+    }
+
     void start(String task,String attempt) {
         if(repo.jdbc().update("UPDATE execution_meter SET started_ms=? WHERE attempt_id=? AND task_id=? AND started_ms IS NULL AND settled=FALSE",
                 System.currentTimeMillis(),attempt,task)!=1) throw new IllegalStateException("Exact unstarted claim reservation required");

@@ -50,7 +50,8 @@ class MemberImprovementsTest {
     TeamMembers.Profile employee;
 
     @BeforeEach void setup() {
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V1__initial_schema.sql")).execute(data);
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V1__initial_schema.sql"),
+                new ClassPathResource("db/migration/V4__task_member_assignment.sql")).execute(data);
         jdbc.execute("PRAGMA foreign_keys=ON");
         jdbc.update("INSERT INTO worker(id,runtime_type,max_concurrency,status,registered_at_epoch_ms,last_heartbeat_at_epoch_ms,updated_at_epoch_ms) VALUES('worker','python',1,'ACTIVE',1,1,1)");
         employee=members.save(OWNER,new TeamMembers.Save(MEMBER,0,"Checker","Review",List.of(SKILL),"Private profile notes",null));

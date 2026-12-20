@@ -37,7 +37,8 @@
       if (revision !== loadVersion) return;
       pages = cursors;
       after = page.next;
-      byId('tools-page').textContent = String(pages.length);
+      byId('tools-page').textContent = '第 ' + pages.length + ' 页';
+      byId('tools-pagination').hidden = pages.length === 1 && !after;
       list.replaceChildren();
       byId('tools-empty').hidden = Boolean(page.items.length);
       for (const tool of page.items) {
@@ -63,8 +64,7 @@
           byId('tool-detail-title').textContent = tool.title;
           byId('tool-detail-description').textContent = tool.description || '';
           byId('tool-detail-schema').textContent = JSON.stringify(tool.inputSchema, null, 2);
-          const view=byId('tool-detail');view.hidden=false;
-          window.aiwDesktopWindow?.open(view,{title:tool.title,recordTitle:true,icon:'tools',onClose:()=>{view.hidden=true;}});
+          byId('tool-detail').showModal();
         };
         cell(row, '').append(details);
         if (form) {
@@ -107,12 +107,10 @@
     fields.enabled.checked = tool?.enabled ?? false;
     fields.kind.onchange();
     byId('tool-editor-title').textContent = tool ? '编辑 ' + tool.title : '登记工具';
-    const editor=byId('tool-editor'),focus=tool?fields.title:fields.id;
-    editor.hidden=false;
+    const editor = byId('tool-editor');
     byId('tool-editor-status').textContent='';
-    const canClose=()=>!form.querySelector('button[type="submit"]').disabled;
-    window.aiwDesktopWindow?.open(editor,{title:byId('tool-editor-title').textContent,icon:'tools',focus,canClose,canMinimize:canClose,onClose:()=>{editor.hidden=true;}});
-    focus.focus();
+    if (!editor.open) editor.showModal();
+    (tool ? fields.title : fields.id).focus();
   }
 
   search.onsubmit = event => {
@@ -124,6 +122,8 @@
   prev.onclick = () => load(pages.slice(0, -1));
   next.onclick = () => { if (after) load([...pages, after]); };
   if (form) {
+    const editor = byId('tool-editor');
+    const submit = form.querySelector('button[type="submit"]');
     form.elements.kind.onchange = () => {
       const http = form.elements.kind.value === 'HTTP';
       byId('tool-http-method').hidden = !http;
@@ -131,12 +131,10 @@
     };
     byId('new-tool').onclick = () => { ++editorVersion; showEditor(null); };
     byId('tool-cancel').onclick = () => {
-      if(form.querySelector('button[type="submit"]').disabled)return;
-      ++editorVersion;
-      const editor=byId('tool-editor');
-      window.aiwDesktopWindow?.close(editor);
-      editor.hidden=true;
+      if (!submit.disabled) editor.close();
     };
+    editor.addEventListener('cancel', event => { if (submit.disabled) event.preventDefault(); });
+    editor.addEventListener('close', () => { ++editorVersion; });
     form.onsubmit = async event => {
       event.preventDefault();
       const fields = form.elements, revision = editorVersion, button = event.submitter;
@@ -152,50 +150,11 @@
           inputSchema, enabled: fields.enabled.checked
         });
         status.textContent = '已保存 ' + entry.tool.id + ' v' + entry.tool.revision;
-        if (revision === editorVersion) {
-          const editor=byId('tool-editor');
-          window.aiwDesktopWindow?.close(editor);
-          editor.hidden=true;
-        }
+        if (revision === editorVersion) editor.close();
         await load(['']);
       } catch (error) { byId('tool-editor-status').textContent = error.message; }
       finally { button.disabled = false; }
     };
   }
-  const osForm = byId('os-form'), osStatus = byId('os-status');
-  async function refreshOs() {
-    try {
-      const data = await api('/os-schedules');
-      osForm.hidden = !data.enabled;
-      byId('os-list').replaceChildren();
-      if (!data.enabled) { osStatus.textContent = '尚未配置服务器脚本目录。'; return; }
-      const select = osForm.elements.script, previous = select.value;
-      select.replaceChildren(...data.scripts.map(name => new Option(name, name)));
-      if (data.scripts.includes(previous)) select.value = previous;
-      osStatus.textContent = data.tasks ? '' : '暂无已登记的系统任务。';
-      for (const line of data.tasks.split(/\r?\n/).filter(Boolean)) {
-        const row = document.createElement('p'), remove = document.createElement('button');
-        const name = line.split(' · ')[0];
-        row.textContent = line + ' ';
-        remove.className = 'btn ghost'; remove.textContent = '取消任务';
-        remove.onclick = async () => {
-          if (!window.confirm('取消服务器计划任务 ' + name + '？')) return;
-          try { await api('/os-schedules/' + encodeURIComponent(name) + '/delete', {}); await refreshOs(); }
-          catch (error) { osStatus.textContent = error.message; }
-        };
-        row.append(remove); byId('os-list').append(row);
-      }
-    } catch (error) { osStatus.textContent = error.message; }
-  }
-  osForm.elements.frequency.onchange = () => {
-    osForm.elements.time.type = osForm.elements.frequency.value === 'once' ? 'datetime-local' : 'time';
-  };
-  osForm.onsubmit = async event => {
-    event.preventDefault();
-    try { await api('/os-schedules', Object.fromEntries(new FormData(osForm))); await refreshOs(); }
-    catch (error) { osStatus.textContent = error.message; }
-  };
-  byId('os-refresh').onclick = refreshOs;
-  byId('os-schedules').ontoggle = event => { if (event.target.open) refreshOs(); };
   load();
 })();

@@ -49,31 +49,43 @@
 
 ### 1. 启动控制平面
 
-准备 JDK 25、Maven 3.9+ 和 Python 3.11+。按快速开始配置项目根目录 `.env` 中的数据库，然后运行现有启动脚本：
+准备 JDK 25、Maven 3.9+ 和 Python 3.11+。首次启动时，将项目根目录的 [.env.example](.env.example) 复制为 `.env`。示例使用 SQLite，先创建 `data` 目录。已有 `.env` 时，只补充所需的配置，沿用现有数据库地址。
+
+| 配置 | 用途 |
+| --- | --- |
+| `AIW_DB_URL` | 数据库地址。示例为 `jdbc:sqlite:./data/aiw-v1.db` |
+| `AIW_BIND_ADDRESS`、`AIW_PORT` | 本机监听地址和端口，示例为 `127.0.0.1:8080` |
+| `AIWDE_OS_SCHEDULE_SCRIPT_DIRECTORY` | 可选，存放允许排程的服务器脚本 |
+
+修改好 `.env` 后，从项目根目录运行启动脚本。
 
 ```sh
 # Windows: .\scripts\startup.bat
 bash scripts/startup.sh
 ```
 
-启动后打开 `http://127.0.0.1:8080/ui`。默认启用 `sqlite` profile，其内置地址为 `jdbc:sqlite:d:/temp/data/aiwde.db`；请按 Quick Start 用 `AIW_DB_URL` 显式指定当前系统的路径。切换 PostgreSQL 时须同时调整 profile 和连接配置，不能只替换 SQLite profile 下的 URL。新库只执行 `V1__initial_schema.sql`。若已有旧版数据库，改用另一份空库，旧库保留给匹配的应用版本。
+Windows 的 `.\scripts\startup.bat` 默认开启开发热加载。保存 `src/main/resources` 下的 HTML、CSS 或 JavaScript 后刷新浏览器即可。修改 Java 后在 IDE 编译到 `target/classes`，或另开终端在项目根目录运行 `mvn -DskipTests compile`，DevTools 会自动重启应用上下文。修改 `.env` 后重新运行启动脚本。
+
+启动后打开 `http://127.0.0.1:8080/ui`。默认启用 `sqlite` profile。切换 PostgreSQL 时须同时调整 profile 和连接配置。新库从 V1 初始化。已有当前 V1 的数据库由 Flyway 继续应用后续迁移。使用更早旧基线的数据库请保留匹配的应用版本。
+
+要使用「全部功能 → 定时任务」，在 `.env` 启用 `AIWDE_OS_SCHEDULE_SCRIPT_DIRECTORY`，并创建对应目录。Windows 可填 `D:/temp/data/sheduler/`，也可沿用示例里的相对路径 `./data/scheduler`。把允许排程的脚本放进去，再重启 Plane。Windows 支持 `.cmd`、`.bat` 和 `.exe`，Linux 支持有执行权限的 `.sh`。实际触发时间按服务器时区计算。 [部署与排程说明](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md)
 
 ### 2. 启动数字员工
 
-在 Agent 工厂中配置模型连接和执行方式。工厂按任务需要启动本机 Worker；外部 Worker 在自身设备上管理模型连接，使用专属 Worker 凭据接入：
+在「Agent 工厂 → 模型与连接」中配置 Plane 使用的模型连接和执行方式。员工进程独立启动，在自身设备上管理模型连接。需要专属 Worker 凭据时，在「员工 → 接入凭据」发放：
 
 - [TypeScript 流程 Worker](workers/demo-workers/demo-worker-typescript/README.md)：角色、Runtime、单进程与多角色启动说明。
 - [Python 流程 Worker](../employ/README.md)。
 - [Go 流程 Worker](workers/demo-workers/demo-worker-go/README.md)。
 - [Worker 总览](workers/README.md)：其他语言示例与协议入口。
 
-Agent 工厂优先复用在线员工，按需启动本机员工。默认模型、运行环境和外部员工接入方式见 [Agent Factory 与外部 Worker](../employ/docs/WORKER-GUIDE.md#agent-factory)。
+Agent 工厂管理员工角色、Skills 和运行要求，调度使用已接入的兼容 Worker。默认模型、运行环境和外部员工接入方式见 [Agent Factory 与外部 Worker](../employ/docs/WORKER-GUIDE.md#agent-factory)。
 
 Python 依赖与 Runtime 须事先准备好。私人秘书可通过 `../personal-secretary/scripts/start.ps1` 或 `../personal-secretary/scripts/start.sh` 独立启动；连接本机 Plane 自动登记，远程连接须配对与确认。
 
 ### 3. 提出需求并监督执行
 
-明确的工作从「独立任务」提交。客户委托从「客户业务」新建，关联实际交付任务后核对员工报告，并手动登记发送、客户验收、收款与售后。秘书交给经理的需求可从原会话回执打开讨论。
+明确的工作从「任务」提交。客户委托从「客户业务」新建，关联实际交付任务后核对员工报告，并手动登记发送、客户验收、收款与售后。秘书交给经理的需求可从原会话回执打开讨论。
 
 如需放弃尚未保存的正文和草稿图片，点「重新拾起已保存的愿望」。愿望详情读取失败时，草稿仍可继续编辑。确认放弃并关闭愿望窗口会清除该窗口中待发送的文字和图片。
 

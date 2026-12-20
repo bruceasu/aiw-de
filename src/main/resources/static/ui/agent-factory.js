@@ -286,16 +286,6 @@
     } catch (error) { browser.close();throw error; }
     finally { loginStarting = false;synchronize({ preserveModel: true, auto: false }); }
   }
-  function renderWorkers(workers) {
-    const target = byId("factory-workers");target.replaceChildren();
-    if (!workers.length) emptyRow(target,3,"尚无平台启动的本机 Worker。有任务需要时才启动。");
-    for (const worker of workers) {
-      const row=target.insertRow();
-      row.insertCell().textContent=worker.workerId;
-      row.insertCell().append(stateBadge(worker.state,{STARTING:'启动中',RUNNING:'运行中',FAILED:'启动失败',STOPPED:'已停止'}[worker.state]||worker.state));
-      row.insertCell().textContent=worker.message||'—';
-    }
-  }
   function stateBadge(state,label) {
     const badge=document.createElement("span");
     badge.className="badge";
@@ -421,7 +411,7 @@
   function settingsInput() {
     return { runtime: runtime.value, model: modelInput.value.trim(), effort: form.elements.effort.value,
       apiProvider: runtime.value === "openai-agents" ? apiProvider.value : "openai", apiProtocol: runtime.value === "openai-agents" ? apiProtocol.value : "responses",
-      automaticWorkers: form.elements.automaticWorkers.checked, python: form.elements.python.value,
+      automaticWorkers: false, python: "python",
       executable: runtime.value === "codex-app-server" ? form.elements.executable.value : "", guardHome: mode.value === "codex-local" ? form.elements.guardHome.value : "",
       credentialRef: plane() ? credential.value || null : null, credentialVersion: plane() ? Number(form.elements.credentialVersion.value) || null : null };
   }
@@ -477,7 +467,7 @@
   mode.addEventListener("change", () => synchronize());credential.addEventListener("change", () => synchronize());
   modelChoice.addEventListener("change", () => { revision++;showModel(modelChoice.value === "__manual__" ? modelInput.value : modelChoice.value, modelChoice.value === "__manual__"); });
   modelInput.addEventListener("input", () => { revision++;efforts(); });
-  for (const name of ["effort", "python", "executable", "guardHome", "automaticWorkers"]) form.elements[name].addEventListener("change", () => { revision++; });
+  for (const name of ["effort", "executable", "guardHome"]) form.elements[name].addEventListener("change", () => { revision++; });
   byId("factory-model-refresh").addEventListener("click", () => loadModels(true));
   byId("factory-model-manual").addEventListener("click", () => { revision++;showModel(modelInput.value, true);modelInput.focus(); });
   byId("model-auth-login").addEventListener("click", () => runAction("new-login", () => beginLogin()));
@@ -500,9 +490,6 @@
     if (!login) return;await call(authRoot, "logins/" + encodeURIComponent(login.id) + "/cancel");endPolling();login = null;cancelLogin.hidden = true;
     synchronize({ preserveModel: true, auto: false });authStatus.textContent = t("当前登录已取消，已有连接保持原状。");
   }));
-  byId("factory-refresh").addEventListener("click", async () => {
-    try { const result = await call(factoryRoot, "state");renderWorkers(result.managedWorkers || []); }catch (error) { status.textContent = error.message; }
-  });
   form.addEventListener("submit", async event => {
     event.preventDefault(); if (save.disabled || !form.reportValidity()) return;
     const change=profileInput(),input=change.settings,snapshot=JSON.stringify(change),chosen=selected();save.disabled=true;fields.disabled=true;
@@ -535,7 +522,7 @@
     const result = results[0].value; saved = result.settings || null;
     loadProfiles(result.runtimeProfiles);
     if (revision !== startedRevision) {
-      save.disabled = false;synchronize({ preserveModel: true });renderWorkers(result.managedWorkers || []);
+      save.disabled = false;synchronize({ preserveModel: true });
       status.textContent = t("已读取工厂设置，并保留你正在编辑的页面选择。保存后才会生效。");return;
     }
     const params=new URLSearchParams(location.search);
@@ -543,7 +530,7 @@
       byId("factory-profile-detail").open=true;
     showSavedSettings(saved,params);
     fields.disabled=false;save.disabled=false;
-    renderWorkers(result.managedWorkers || []);status.textContent = t(saved ? "工厂设置已载入。" : "请按顺序选择执行方式、登录方式和模型，再保存设置。");
+    status.textContent = t(saved ? "工厂设置已载入。" : "请按顺序选择执行方式、登录方式和模型，再保存设置。");
     authStatus.textContent = authError || t(vault ? "已保存连接如下。新增与更新操作分别处理，不会隐式覆盖其他连接。" : errors[storage?.vaultState] || errors.MODEL_CREDENTIAL_VAULT_NOT_CONFIGURED);
   })().catch(error => { status.textContent = error.message; });
   function showSavedSettings(settings,params) {
@@ -555,7 +542,6 @@
     }
     apiProvider.value=settings?.apiProvider||(settings?.runtime==="openai-agents"?"openai":"");
     apiProtocol.value=settings?.apiProtocol||"responses";
-    form.elements.automaticWorkers.checked=settings?.automaticWorkers??true;
     modes(settings?.runtime?settings.credentialRef?(settings.runtime==="codex-app-server"?"codex-plane":"chatgpt"):(settings.runtime==="codex-app-server"?"codex-local":"api-key"):"");
     showModel(modelInput.value);synchronize({requestedRef:settings?.credentialRef||"",preserveModel:true});
   }

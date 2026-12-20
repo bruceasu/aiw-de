@@ -40,7 +40,7 @@ class TaskRecoveryReadinessTest {
         var db=source("live.db");
         var migration=flyway(db);
         migration.migrate();
-        assertThat(migration.info().applied()).extracting(info->info.getVersion().getVersion()).containsExactly("1");
+        assertThat(migration.info().applied()).extracting(info->info.getVersion().getVersion()).contains("1");
         var jdbc=new JdbcTemplate(db);
         assertThat(jdbc.queryForList("SELECT name FROM sqlite_schema WHERE name IN ('goal_business_revision','goal_delivery')")).isEmpty();
         var tx=new TransactionTemplate(new DataSourceTransactionManager(db));

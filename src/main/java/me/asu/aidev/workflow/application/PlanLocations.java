@@ -12,7 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Allocates a location, without interpreting user locations or preparing repositories. */
+/** Stores execution locations and allocates temporary directories when needed. */
 @Service
 public class PlanLocations {
     private final JdbcTemplate jdbc;
@@ -32,15 +32,52 @@ public class PlanLocations {
     public String executionStoreCapability() {
         return "handoff-store:"+me.asu.aidev.authority.AuthorityRepository.hash(executionStoreId());
     }
+    public Path localWorkerEvidenceRoot() {
+        return temporaryRoot.resolveSibling(".aiw-attempt-evidence");
+    }
+    public String directScope(WorkTask task) {
+        if (!task.requiredCapabilities().contains(me.asu.aidev.execution.guard.GuardContract.CAPABILITY))
+            return task.id().value();
+        var scope = jdbc.queryForList("SELECT plan_id FROM execution_context WHERE task_id=?",String.class,task.id().value());
+        return scope.isEmpty() ? task.id().value() : scope.getFirst();
+    }
+    public View taskLocation(WorkTask task) {
+        return stored("task:" + directScope(task));
+    }
+
+    public String localDirectory(String value) {
+        try {
+            Path path = Path.of(value.strip());
+            if (path.isAbsolute() && path.getParent() != null && !path.toString().startsWith("\\\\")) {
+                Path real = path.toRealPath();
+                if (real.getParent() != null && !real.toString().startsWith("\\\\") && Files.isDirectory(real))
+                    return real.toString();
+            }
+        } catch (IOException | InvalidPathException error) {
+            throw new IllegalArgumentException("工作目录不存在或无法访问", error);
+        }
+        throw new IllegalArgumentException("请输入本机已有文件夹的完整路径");
+    }
     @Transactional
     public String forTask(WorkTask task) {
         if (me.asu.aidev.work.application.WorkTaskService.direct(task))
-            return allocate("task:" + task.id().value(), null);
+            return allocate("task:" + directScope(task), null);
         var plan=plans.find(task.subjectId());
         String scope=plan.isPresent()?plan.get().id():task.subjectType()+":"+task.subjectId();
         return allocate(scope,plan.map(p->p.spec().location()).orElse(null));
     }
     public List<String> stoppedAttempts(WorkTask task) {
+        if (me.asu.aidev.work.application.WorkTaskService.direct(task)) {
+            var current = taskLocation(task);
+            if (current == null || current.cleaned()) return List.of();
+            return jdbc.queryForList("""
+                    SELECT a.id FROM execution_stop_evidence e JOIN execution_attempt a ON a.id=e.attempt_id
+                      JOIN execution_context x ON x.task_id=a.task_id
+                      JOIN plan_execution_location l ON l.scope_id='task:' || x.plan_id
+                     WHERE l.location=? AND l.cleaned_at_epoch_ms IS NULL AND a.stop_acknowledged_at_epoch_ms IS NOT NULL
+                     ORDER BY a.finished_at_epoch_ms DESC,a.id LIMIT 100
+                    """,String.class,current.location());
+        }
         if(!"flexible-plan".equals(task.subjectType()))return List.of();
         return jdbc.queryForList("""
                 SELECT a.id FROM execution_stop_evidence e JOIN execution_attempt a ON a.id=e.attempt_id
@@ -53,9 +90,13 @@ public class PlanLocations {
     }
     public record View(String location,boolean temporary,boolean cleaned) {}
     public View view(String planId) {
+        var found = stored(planId);
+        return found == null ? new View(plans.find(planId).orElseThrow().spec().location(),false,false) : found;
+    }
+    private View stored(String scope) {
         var found=jdbc.query("SELECT location,temporary,cleaned_at_epoch_ms FROM plan_execution_location WHERE scope_id=?",
-                (rs,row)->new View(rs.getString(1),rs.getInt(2)==1,rs.getObject(3)!=null),planId);
-        return found.isEmpty()?new View(plans.find(planId).orElseThrow().spec().location(),false,false):found.getFirst();
+                (rs,row)->new View(rs.getString(1),rs.getInt(2)==1,rs.getObject(3)!=null),scope);
+        return found.isEmpty() ? null : found.getFirst();
     }
     @Transactional
     public String allocate(String scope,String declared) {

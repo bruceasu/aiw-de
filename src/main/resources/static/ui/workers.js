@@ -32,6 +32,10 @@
     'No live control channel recorded.':['本次尝试尚未记录实时控制通道。'],
     'Stop accepting new tasks':['停止领取新任务'],'Current tasks continue.':['当前任务会继续。'],
     'Mark offline':['标记离线'],'This does not terminate the remote process.':['这不会终止远端进程。'],
+    'Unregister Worker':['移除 Worker'],
+    'Only offline or disconnected Workers without active work can be removed.':['只能移除已离线或失去连接，且没有活动任务的 Worker。'],
+    'Remove this registration from the list? Task history is kept.':['从列表移除此注册记录？任务历史会保留。'],
+    'Worker removed':['已移除 Worker'],'Could not remove the Worker.':['移除 Worker 失败。'],
     'A connection issue does not confirm the remote process has stopped.':['连接异常不代表远端进程已经停止。'],
     'Refresh failed; the previous snapshot is retained.':['刷新失败，保留上次快照，请核对连接。'],
     'Loading':['正在读取'],'Updated':['读取时间'],'No matching Workers':['没有符合条件的 Worker'],
@@ -53,7 +57,7 @@
   const text=(tag,value,cls)=>{const n=document.createElement(tag);if(value!=null)n.textContent=value;if(cls)n.className=cls;return n;};
   const date=x=>x?new Date(x).toLocaleString(window.aiwI18n?.locale||undefined):t('Not recorded');
   const number=x=>Number.isSafeInteger(x)?x.toLocaleString(window.aiwI18n?.locale||undefined):t('Not recorded');
-  let snapshot=null,busy=false,selected=null,selectedAttempt=null,loadFailed=false;
+  let snapshot=null,busy=false,selected=null,selectedAttempt=null,loadFailed=false,unregistering=false;
   const stale=m=>snapshot.observedAt-Date.parse(m.worker.lastHeartbeatAt)>90000;
   const category=m=>m.pendingCount>0?'PENDING':stale(m)?'DISCONNECTED':m.managementStatus==='OFFLINE'?'OFFLINE':m.worker.activeLeases>0||m.visibleWorkCount>0||m.work.length>0?'RUNNING':'IDLE';
   const label={PENDING:'Needs attention',DISCONNECTED:'Connection issue',RUNNING:'Working',IDLE:'Idle',OFFLINE:'Marked offline',FACTORY:'Factory generated',EXTERNAL:'External connection',UNKNOWN:'Unknown'};
@@ -95,6 +99,47 @@
     const button=text('button',t(label),'btn ghost');button.type='submit';button.dataset.focus=action;button.disabled=action==='drain'?m.managementStatus!=='ACTIVE':m.managementStatus==='OFFLINE'||m.worker.activeLeases>0;
     form.append(csrf,button,text('p',t(help),'help'));form.onsubmit=()=>window.confirm(t(label)+'? '+t(help));host.append(form);
   }
+  function unregisterControl(host, member) {
+    if (document.body.dataset.canAdmin !== 'true') return;
+    const worker = member.worker;
+    const allowed = (member.managementStatus === 'OFFLINE' || stale(member))
+      && worker.activeLeases === 0 && member.visibleWorkCount === 0;
+    const button = text('button', t('Unregister Worker'), 'btn danger');
+    button.type = 'button';
+    button.dataset.focus = 'unregister';
+    button.disabled = !allowed || unregistering;
+    host.append(button);
+    if (!allowed) host.append(text('p', t('Only offline or disconnected Workers without active work can be removed.'), 'help'));
+    button.onclick = async () => {
+      if (unregistering || !window.confirm(worker.workerId + '\n' + t('Remove this registration from the list? Task history is kept.'))) return;
+      unregistering = true;
+      button.disabled = true;
+      const notice = $('[data-workers-detail-notice]');
+      notice.textContent = '';
+      try {
+        const response = await fetch('/api/r1/worker-registrations/' + encodeURIComponent(worker.workerId) + '/unregister', {
+          method:'POST',
+          headers:{'Content-Type':'application/json','X-CSRF-Token':$('meta[name="csrf-token"]').content},
+          body:JSON.stringify({
+            expectedHeartbeatMs:Date.parse(worker.lastHeartbeatAt),
+            reason:'Removed inactive Worker registration from the Workers page'
+          })
+        });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || result?.state !== 'UNREGISTERED') throw Error(result?.error || t('Could not remove the Worker.'));
+        if (selected === worker.workerId) $('[data-workers-close]').click();
+        snapshot.members = snapshot.members.filter(m => m.worker.workerId !== worker.workerId);
+        snapshot.totalWorkers = Math.max(0, snapshot.totalWorkers - 1);
+        render();
+        $('[data-workers-feedback]').textContent = t('Worker removed') + ' · ' + worker.workerId;
+      } catch (error) {
+        notice.textContent = error.message;
+      } finally {
+        unregistering = false;
+        button.disabled = false;
+      }
+    };
+  }
   function closeDetail(){
     const id=selected;selected=null;dialog.hidden=true;
     ([...document.querySelectorAll('[data-worker-id]')].find(n=>n.dataset.workerId===id)||$('[data-workers-search]')).focus();
@@ -125,7 +170,7 @@
       link(links,'Open full workbench','/ui/configurations?'+params);
       if(interrupted)link(links,'Review interrupted execution','/ui/authority?'+new URLSearchParams({stopTask:current.task_id})+'#authority-audit');
       else if(current.phase)link(links,'Execution controls in workbench','/ui/configurations?'+params+'#worker-run');else host.append(text('p',t('No live control channel recorded.'),'help'));
-      link(links,'Open Plan controls',current.unified?'/ui/workflows?execution='+encodeURIComponent(current.plan_id):'/ui/plans/'+encodeURIComponent(current.plan_id));
+      link(links,'Open Plan controls',current.unified?'/ui/tasks?execution='+encodeURIComponent(current.plan_id):'/ui/plans/'+encodeURIComponent(current.plan_id));
       if(current.pending)link(links,'Open questions and approvals','/ui/questions?planId='+encodeURIComponent(current.plan_id));host.append(links);
       host.append(text('h3',t('Process')));for(const e of current.events||[])host.append(text('p',date(e.time)+' · '+t(e.toolName||e.runtimeEvent||e.type)+(e.status?' · '+t(e.status):'')));
       if(!current.events?.length)host.append(text('p',t('Not recorded'),'help'));
@@ -142,10 +187,11 @@
     if(m.source==='UNKNOWN')diagnostics.append(text('p',t('Source is unknown without a formal origin record.'),'help'));
     if(current)facts(diagnostics,[['Task',current.task_id],['Internal references',current.attempt_id]]);host.append(diagnostics);
     workerForm(host,m,'drain','Stop accepting new tasks','Current tasks continue.');workerForm(host,m,'offline','Mark offline','This does not terminate the remote process.');
+    unregisterControl(host,m);
     if(focused)[...host.querySelectorAll('[data-focus]')].find(n=>n.dataset.focus===focused)?.focus();
   }
   async function refresh(){
-    if(busy)return;busy=true;$('[data-workers-refresh]').disabled=true;
+    if(busy||unregistering)return;busy=true;$('[data-workers-refresh]').disabled=true;
     try{const response=await fetch('/api/r1/fleet/workers',{credentials:'same-origin'});if(!response.ok||response.redirected||!response.headers.get('content-type')?.includes('application/json'))throw new Error();snapshot=await response.json();loadFailed=false;render();$('[data-workers-feedback]').textContent=t('Updated')+': '+date(snapshot.observedAt);}
     catch(_){loadFailed=true;$('[data-workers-feedback]').textContent=t('Refresh failed; the previous snapshot is retained.');if(selected)renderDetail();}
     finally{busy=false;$('[data-workers-refresh]').disabled=false;}

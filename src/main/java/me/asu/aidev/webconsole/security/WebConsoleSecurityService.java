@@ -14,6 +14,7 @@ public class WebConsoleSecurityService {
     public static final String SESSION_USERNAME = "aiw.web.username";
     public static final String SESSION_ROLE = "aiw.web.role";
     public static final String SESSION_CSRF = "aiw.web.csrf";
+    private static final String SESSION_EXPLICIT_LOGIN = "aiw.web.explicit-login";
 
     private final String configuredUsername;
     private final String configuredPassword;
@@ -66,6 +67,15 @@ public class WebConsoleSecurityService {
         session.setAttribute(SESSION_USERNAME, configuredUsername);
         session.setAttribute(SESSION_ROLE, WebConsoleRole.ADMIN.name());
         ensureCsrf(session);
+    }
+
+    public void confirmedLogin(HttpSession session) {
+        login(session);
+        session.setAttribute(SESSION_EXPLICIT_LOGIN, Boolean.TRUE);
+    }
+
+    public boolean explicitlySignedIn(HttpSession session) {
+        return signedIn(session) && loginConfigured() && Boolean.TRUE.equals(session.getAttribute(SESSION_EXPLICIT_LOGIN));
     }
 
     public boolean authenticated(HttpSession session) {

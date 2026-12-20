@@ -22,7 +22,7 @@ public class AuthorityPageController {
         if(operate)items.addAll(repo.jdbc().query("SELECT id,updated_ms,run_json FROM workflow_execution WHERE actor=? AND state='WAITING_USER' ORDER BY updated_ms DESC,id LIMIT 100",(rs,i)->{
             var run=repo.decode(rs.getString("run_json"),me.asu.aidev.workflow.application.WorkflowRuns.Run.class);
             var node=run.spec.nodes().stream().filter(n->n.key().equals(run.current)).findFirst().orElseThrow();
-            return new PendingItem(run.id,"WORKFLOW","WAITING_USER",preview(node.instruction()),"/ui/workflows?execution="+url(run.id),rs.getLong("updated_ms"),true,true);
+            return new PendingItem(run.id,"WORKFLOW","WAITING_USER",preview(node.instruction()),"/ui/tasks?execution="+url(run.id),rs.getLong("updated_ms"),true,true);
         },actor));
         items.addAll(repo.jdbc().query("""
             SELECT q.id,q.plan_id,q.state,q.payload_json,q.updated_ms FROM formal_question q
@@ -92,9 +92,9 @@ public class AuthorityPageController {
     @org.springframework.beans.factory.annotation.Value("${aiwde.manager.automatic-diagnosis:true}")
     private boolean managerAutomaticDiagnosis = true;
     public AuthorityPageController(AuthorityRepository repo,AuthorityBoundary boundary,me.asu.aidev.workflow.application.WorkflowPlanService plans,ExecutionAccounting accounting) { this.repo=repo;this.boundary=boundary;this.plans=plans;this.accounting=accounting; }
-    @GetMapping("/ui/agent-factory") public String agentFactory() {
+    @GetMapping("/ui/agent-factory") public String agentFactory(@RequestParam(defaultValue="") String view) {
         Objects.requireNonNull(boundary.human(),"Authenticated human required");
-        return "ui/agent-factory";
+        return "models".equals(view) ? "ui/model-settings" : "ui/agent-factory";
     }
     @GetMapping("/ui/authority") public String authorityPage(Model model) {
         return page(model);
@@ -164,13 +164,14 @@ public class AuthorityPageController {
 
     private List<Map<String,Object>> stopCandidates(String actor,String task) {
         return repo.jdbc().query("""
-                SELECT t.id AS task_id,a.id AS attempt_id,t.subject_id AS plan_id,a.attempt_no,a.worker_id,
-                       COALESCE(json_extract(wf.run_json,'$.spec.title'),json_extract(p.spec_json,'$.title'),t.subject_id) AS plan_title,
+                SELECT t.id AS task_id,a.id AS attempt_id,COALESCE(ep.plan_id,t.subject_id) AS plan_id,a.attempt_no,a.worker_id,
+                       COALESCE(json_extract(wf.run_json,'$.spec.title'),json_extract(p.spec_json,'$.title'),t.instruction,t.id) AS plan_title,
+                       t.subject_type IN ('user-task','goal-task') AS direct_task,
                        t.lease_acquired_at_epoch_ms AS claimed_at,wf.id IS NOT NULL AS workflow,
                        CASE WHEN f.worker_id IS NOT NULL AND w.status='OFFLINE'
                                  AND w.registered_at_epoch_ms<=t.lease_acquired_at_epoch_ms THEN 1 ELSE 0 END AS local_exit
                   FROM work_task t JOIN execution_attempt a ON a.task_id=t.id AND a.lease_token=t.lease_token
-                  JOIN flexible_workflow_plan p ON p.id=t.subject_id
+                  LEFT JOIN flexible_workflow_plan p ON p.id=t.subject_id AND t.subject_type='flexible-plan'
                   LEFT JOIN workflow_execution wf ON wf.id=p.id
                   LEFT JOIN execution_context x ON x.task_id=t.id
                   LEFT JOIN execution_policy ep ON ep.plan_id=x.plan_id
@@ -178,8 +179,9 @@ public class AuthorityPageController {
                   JOIN authority_owner o ON o.id=COALESCE(ep.owner_id,n.owner_id)
                   LEFT JOIN worker w ON w.id=a.worker_id
                   LEFT JOIN factory_worker_registration f ON f.worker_id=w.id
-                 WHERE o.actor=? AND a.state='RUNNING' AND t.subject_type='flexible-plan'
-                   AND t.state IN ('RUNNING','YIELDING') AND (t.lease_expires_at_epoch_ms<=? OR a.stop_requested_at_epoch_ms IS NOT NULL)
+                 WHERE o.actor=? AND (a.state='RUNNING' OR (a.state='CLAIMED' AND x.task_id IS NOT NULL))
+                   AND (p.id IS NOT NULL OR (t.subject_type IN ('user-task','goal-task') AND x.task_id=t.id))
+                   AND t.state IN ('CLAIMED','RUNNING','YIELDING') AND (t.lease_expires_at_epoch_ms<=? OR a.stop_requested_at_epoch_ms IS NOT NULL)
                    AND (x.task_id IS NOT NULL OR EXISTS (SELECT 1 FROM execution_run_session s WHERE s.attempt_id=a.id))
                    AND (? IS NULL OR t.id=?)
                  ORDER BY t.lease_expires_at_epoch_ms DESC,t.id LIMIT 100
@@ -190,6 +192,7 @@ public class AuthorityPageController {
                     item.put("attemptId",rs.getString("attempt_id"));
                     item.put("planId",rs.getString("plan_id"));
                     item.put("workflow",rs.getBoolean("workflow"));
+                    item.put("directTask",rs.getBoolean("direct_task"));
                     item.put("label",preview(rs.getString("plan_title"))+" · #"+rs.getInt("attempt_no")+" · "+worker);
                     var evidence=rs.getBoolean("local_exit")?factoryWorkers.exitEvidence(worker,rs.getLong("claimed_at")):null;
                     item.put("evidenceRef",evidence==null?"":evidence.reference());

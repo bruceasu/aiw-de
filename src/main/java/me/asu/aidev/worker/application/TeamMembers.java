@@ -8,11 +8,12 @@ import me.asu.aidev.execution.domain.CompletionReport;
 import me.asu.aidev.execution.port.TaskClaimPolicy;
 import me.asu.aidev.execution.skills.SkillFileContract;
 import me.asu.aidev.execution.skills.SkillFiles;
+import me.asu.aidev.work.application.WorkTaskService;
 import me.asu.aidev.work.domain.WorkTask;
 import me.asu.aidev.work.domain.TaskType;
 import me.asu.aidev.ai.application.AiProfileCatalog;
 import me.asu.aidev.workflow.application.WorkflowRuns;
-import me.asu.aidev.workflow.application.WorkflowRuns.Material;
+import me.asu.aidev.work.domain.TaskMaterial;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,9 +39,9 @@ public class TeamMembers implements TaskClaimPolicy {
         public Experience(String sourceRun,String text){this(sourceRun,text,null);}
         public Experience {sourceRun=TeamMembers.text(sourceRun,80,false);text=TeamMembers.text(text,2000,false);}
     }
-    public record Settings(String model,String effort,List<AiProfileCatalog.NamedProfile> allowedProfiles,List<Material> knowledge,List<Experience> experience,
+    public record Settings(String model,String effort,List<AiProfileCatalog.NamedProfile> allowedProfiles,List<TaskMaterial> knowledge,List<Experience> experience,
                            String runtimeProfile,List<String> requiredCapabilities,String acceptance) {
-        public Settings(String model,String effort,List<AiProfileCatalog.NamedProfile> allowedProfiles,List<Material> knowledge,List<Experience> experience) {
+        public Settings(String model,String effort,List<AiProfileCatalog.NamedProfile> allowedProfiles,List<TaskMaterial> knowledge,List<Experience> experience) {
             this(model,effort,allowedProfiles,knowledge,experience,null,List.of(),null);
         }
         public Settings {
@@ -88,6 +89,12 @@ public class TeamMembers implements TaskClaimPolicy {
         id(member);return db.jdbc().queryForList("SELECT * FROM worker_team_member WHERE id=? AND actor=?",member,actor)
                 .stream().map(this::profile).findFirst().orElseThrow();
     }
+    public List<Map<String,Object>> activeRoles(String actor) {
+        return db.jdbc().queryForList("""
+            SELECT id,name FROM worker_team_member WHERE actor=? AND state='ACTIVE' ORDER BY name,id LIMIT 100
+            """,actor);
+    }
+
     public Object history(String actor,String member) {
         get(actor,member);
         var rows=db.jdbc().queryForList("""
@@ -96,7 +103,16 @@ public class TeamMembers implements TaskClaimPolicy {
              ORDER BY r.updated_ms DESC,r.id LIMIT 100
             """,member,actor);
         for(var row:rows){var run=db.decode((String)row.remove("run_json"),Map.class);if(run.get("spec") instanceof Map<?,?> spec)row.put("title",spec.get("title"));}
-        return rows;
+        var result = new ArrayList<>(rows);
+        result.addAll(db.jdbc().queryForList("""
+            SELECT w.id,w.state,w.updated_at_epoch_ms AS updated_ms,'TASK' AS kind,
+                   SUBSTR(w.instruction,1,120) AS title
+              FROM task_member_assignment a JOIN work_task w ON w.id=a.task_id
+             WHERE a.member_id=? ORDER BY w.updated_at_epoch_ms DESC,w.id LIMIT 100
+            """,member));
+        result.sort(Comparator.<Map<String,Object>>comparingLong(row -> ((Number)row.get("updated_ms")).longValue())
+                .reversed().thenComparing(row -> (String)row.get("id")));
+        return result.stream().limit(100).toList();
     }
     @Transactional public SkillHistory skillHistory(String actor,String member,String ref) {
         var profile=get(actor,member);requireSelectedSkill(profile,ref);ensureSkillBaselines(actor,member,List.of(ref));
@@ -239,6 +255,13 @@ public class TeamMembers implements TaskClaimPolicy {
             """,actor);
         if(!archived) {
             work=new ArrayList<>(work);
+            work.addAll(db.jdbc().queryForList("""
+                SELECT a.member_id,w.id AS task_id,w.state,w.instruction,w.current_worker_id,wr.last_heartbeat_at_epoch_ms
+                  FROM task_member_assignment a JOIN worker_team_member m ON m.id=a.member_id
+                  JOIN work_task w ON w.id=a.task_id LEFT JOIN worker wr ON wr.id=w.current_worker_id
+                 WHERE m.actor=? AND w.state IN ('READY','BLOCKED','CLAIMED','RUNNING','YIELDING','WAITING_INPUT')
+                 ORDER BY w.created_at_epoch_ms DESC,w.id LIMIT 200
+                """,actor));
             for(var item:discussionAssignments(actor))if(pending((String)item.get("state")))work.add(item);
         }
         for(var item:work){String instruction=(String)item.remove("instruction");item.put("title",instruction==null?item.get("task_id"):instruction.substring(0,Math.min(120,instruction.length())));}
@@ -298,12 +321,16 @@ public class TeamMembers implements TaskClaimPolicy {
             var latest = db.jdbc().queryForList("""
                     SELECT r.revision,r.lesson FROM worker_team_review r
                     JOIN execution_attempt e ON e.id=r.attempt_id
-                    JOIN worker_team_task t ON t.task_id=e.task_id
-                    JOIN worker_team_assignment a ON a.run_id=t.run_id AND a.node_key=t.node_key AND a.member_id=r.member_id
-                    JOIN workflow_execution w ON w.id=t.run_id AND w.actor=r.actor
-                    WHERE r.actor=? AND r.member_id=? AND r.attempt_id=? AND t.run_id=?
+                    WHERE r.actor=? AND r.member_id=? AND r.attempt_id=? AND (
+                        EXISTS (SELECT 1 FROM task_member_assignment d
+                                 WHERE d.task_id=e.task_id AND d.member_id=r.member_id AND d.task_id=?)
+                        OR EXISTS (SELECT 1 FROM worker_team_task t
+                              JOIN worker_team_assignment a ON a.run_id=t.run_id AND a.node_key=t.node_key
+                              JOIN workflow_execution w ON w.id=t.run_id AND w.actor=r.actor
+                             WHERE t.task_id=e.task_id AND a.member_id=r.member_id AND t.run_id=?)
+                    )
                     ORDER BY r.revision DESC LIMIT 1
-                    """,actor,input.id(),source.attemptId(),experience.sourceRun());
+                    """,actor,input.id(),source.attemptId(),experience.sourceRun(),experience.sourceRun());
             if (!latest.isEmpty() && ((Number)latest.getFirst().get("revision")).intValue()==source.revision()
                     && experience.text().equals(latest.getFirst().get("lesson"))) continue;
             // A later review must never silently rewrite a previously adopted, pinned lesson.
@@ -319,6 +346,10 @@ public class TeamMembers implements TaskClaimPolicy {
         if(current.state().equals("ARCHIVED"))throw new IllegalStateException("Archived members are read-only");
         if(next.equals("ARCHIVED")&&discussionAssignments(actor).stream().anyMatch(row -> member.equals(row.get("member_id"))&&pending((String)row.get("state"))))
             throw new IllegalStateException("Finish or stop this member's wish discussions before dissolving it");
+        if(next.equals("ARCHIVED")&&db.jdbc().queryForObject("""
+            SELECT COUNT(*) FROM task_member_assignment a JOIN work_task w ON w.id=a.task_id
+             WHERE a.member_id=? AND w.state IN ('READY','BLOCKED','CLAIMED','RUNNING','YIELDING','WAITING_INPUT')
+            """,Long.class,member)>0)throw new IllegalStateException("Finish or cancel assigned tasks before dissolving this member");
         if(next.equals("ARCHIVED")&&(db.jdbc().queryForObject("""
             SELECT COUNT(*) FROM worker_team_assignment a JOIN workflow_execution r ON r.id=a.run_id
              WHERE a.member_id=? AND r.state NOT IN ('COMPLETED','STOPPED')
@@ -410,6 +441,20 @@ public class TeamMembers implements TaskClaimPolicy {
         ensureSkillBaselines(actor,member.id(),member.skills());
         skills.member(task,required,actor,member.id(),latestSkillRevisions(member.id()));
     }
+    public void assignDirect(String task, String actor, Profile member) {
+        db.jdbc().update("INSERT INTO task_member_assignment(task_id,member_id,profile_json) VALUES(?,?,?)",
+                task, member.id(), db.encode(member));
+        if (!member.skills().isEmpty()) {
+            ensureSkillBaselines(actor, member.id(), member.skills());
+            skills.member(task, member.skills(), actor, member.id(), latestSkillRevisions(member.id()));
+        }
+    }
+
+    public Profile directAssignment(String task) {
+        return db.jdbc().queryForList("SELECT profile_json FROM task_member_assignment WHERE task_id=?", String.class, task)
+                .stream().findFirst().map(json -> db.decode(json, Profile.class)).orElse(null);
+    }
+
     public void freeze(String run,String node,Profile member) {
         db.jdbc().update("INSERT INTO worker_team_assignment VALUES(?,?,?,?)",run,node,member.id(),db.encode(member));
     }
@@ -441,7 +486,10 @@ public class TeamMembers implements TaskClaimPolicy {
                 .stream().findFirst().map(json->db.decode(json,Profile.class)).orElse(null);
         if(assigned!=null)return assigned;
         var subjects=db.jdbc().queryForList("SELECT subject_type FROM work_task WHERE id=?",String.class,task);
-        if(subjects.isEmpty()||!"goal-discussion".equals(subjects.getFirst()))return null;
+        if (subjects.isEmpty()) return null;
+        var subject = subjects.getFirst();
+        if (WorkTaskService.USER_TASK.equals(subject) || WorkTaskService.GOAL_TASK.equals(subject)) return directAssignment(task);
+        if (!"goal-discussion".equals(subject)) return null;
         var frozen=db.jdbc().queryForList("SELECT frozen_json FROM goal_request WHERE id=?",String.class,task);
         if(frozen.isEmpty())return null;
         var member=db.decode(frozen.getFirst(),com.fasterxml.jackson.databind.JsonNode.class).get("member");
@@ -484,11 +532,11 @@ public class TeamMembers implements TaskClaimPolicy {
         }).filter(match->match.score()>0).sorted(Comparator.comparingInt(Match::score).reversed())
                 .limit(8).map(Match::id).toList();
     }
-    public List<Material> materials(Profile member,List<String> lessonIds) {
+    public List<TaskMaterial> materials(Profile member,List<String> lessonIds) {
         if(member==null)return List.of();var result=new ArrayList<>(member.settings().knowledge());
-        if(!member.notes().isBlank())result.add(new Material("knowledge","Member notes",member.notes(),null));
+        if(!member.notes().isBlank())result.add(new TaskMaterial("knowledge","Member notes",member.notes(),null));
         var experience=new ArrayList<String>();
-        member.settings().experience().forEach(e->experience.add("Source workflow: "+e.sourceRun()
+        member.settings().experience().forEach(e->experience.add("Source: "+e.sourceRun()
                 +(e.review()==null?"":"; Attempt: "+e.review().attemptId()+"; Review revision: "+e.review().revision())
                 +"\nHuman-confirmed lesson:\n"+e.text()));
         if(!lessonIds.isEmpty()){
@@ -507,8 +555,8 @@ public class TeamMembers implements TaskClaimPolicy {
                         +" (profile revision "+prior.revision()+")\nShared lesson:\n"+row.get("experience"));
             }
         }
-        if(!experience.isEmpty())result.add(new Material("knowledge","Member and team experience",String.join("\n\n",experience),null));
-        return WorkflowRuns.checkedSources(result);
+        if(!experience.isEmpty())result.add(new TaskMaterial("knowledge","Member and team experience",String.join("\n\n",experience),null));
+        return TaskMaterial.validateList(result);
     }
     private boolean matches(AiProfileCatalog.NamedProfile profile,Settings settings) {
         return (settings.model()==null||settings.model().equals(profile.profile().model()))&&(settings.effort()==null||settings.effort().equals(profile.profile().effort()));
@@ -566,6 +614,16 @@ public class TeamMembers implements TaskClaimPolicy {
         return Map.copyOf(revisions);
     }
     public void inherit(String source,String successor) {
+        var direct = directAssignment(source);
+        if (direct != null) {
+            db.jdbc().update("""
+                INSERT INTO task_member_assignment(task_id,member_id,profile_json)
+                SELECT ?,member_id,profile_json FROM task_member_assignment WHERE task_id=?
+                ON CONFLICT(task_id) DO NOTHING
+                """,successor,source);
+            if (!direct.equals(directAssignment(successor))) throw new IllegalStateException("Successor has a different member assignment");
+            return;
+        }
         var rows=db.jdbc().queryForList("SELECT run_id,node_key FROM worker_team_task WHERE task_id=?",source);
         if(rows.isEmpty())return;var original=rows.getFirst();
         db.jdbc().update("INSERT INTO worker_team_task VALUES(?,?,?) ON CONFLICT(task_id) DO NOTHING",successor,original.get("run_id"),original.get("node_key"));
@@ -573,6 +631,13 @@ public class TeamMembers implements TaskClaimPolicy {
         if(!original.equals(actual))throw new IllegalStateException("Successor has a different member assignment");
     }
     @Override public boolean canClaim(WorkTask task) {
+        if (WorkTaskService.direct(task)) {
+            var member = directAssignment(task.id().value());
+            if (member == null) return true;
+            boundary.lock();
+            return db.jdbc().queryForObject("SELECT COUNT(*) FROM worker_team_member WHERE id=? AND state='ACTIVE'",
+                    Long.class, member.id()) == 1;
+        }
         var members=db.jdbc().queryForList("""
             SELECT a.member_id FROM worker_team_task t JOIN worker_team_assignment a ON a.run_id=t.run_id AND a.node_key=t.node_key WHERE t.task_id=?
             """,String.class,task.id().value());

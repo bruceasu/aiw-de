@@ -283,3 +283,4 @@
 .preference-check input{width:17px;height:17px;accent-color:var(--accent)}
 @media(max-width:760px){.sidebar-preferences{width:auto}.preferences-panel>.workspace-confirm__body{padding:20px}.preferences-panel .workspace-confirm__footer{padding:16px 20px}}
 @media(forced-colors:active){.preferences-panel{background:Canvas;border-color:ButtonText;-webkit-backdrop-filter:none;backdrop-filter:none}}
+.list-pagination:not([hidden]){display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px;font-size:12px}

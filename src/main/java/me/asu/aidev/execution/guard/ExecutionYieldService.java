@@ -20,6 +20,10 @@ public class ExecutionYieldService {
     private org.springframework.beans.factory.ObjectProvider<me.asu.aidev.workflow.application.WorkflowRuns> unifiedWorkflows;
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.beans.factory.ObjectProvider<me.asu.aidev.execution.config.ExecutionConfigurations> configurations;
+    @org.springframework.beans.factory.annotation.Autowired
+    private me.asu.aidev.worker.application.TeamMembers members;
+    @org.springframework.beans.factory.annotation.Autowired
+    private me.asu.aidev.execution.tools.SharedToolAccess sharedTools;
     private final AuthorityRepository repo;private final AuthorityBoundary boundary;private final ExecutionGuard guard;
     private final ExecutionLedger ledger;private final WorkTaskRepository tasks;private final WorkerRepository workers;
     private final List<TaskConcurrencyBudget> concurrency;
@@ -50,6 +54,8 @@ public class ExecutionYieldService {
         guard.verifyLease(task,input.lease(),false,false);
         if(guard.unknownTask(task)) throw new IllegalStateException("Confirm every tool/process outcome before releasing resources");
         var now=Instant.now();var t=tasks.find(new TaskId(task)).orElseThrow();
+        if (t.requiredCapabilities().contains(me.asu.aidev.execution.tools.SharedToolAccess.CAPABILITY))
+            sharedTools.requireSettled(task);
         if(t.state()!=TaskState.YIELDING) throw new IllegalStateException("Not yielding");
         if(repo.jdbc().queryForMap("SELECT stop_requested_at_epoch_ms FROM execution_attempt WHERE id=?",input.lease().attemptId()).get("stop_requested_at_epoch_ms")!=null) {
             stopped(task,input.lease());repo.jdbc().update("UPDATE execution_yield SET state='STOPPED',acknowledged_ms=? WHERE task_id=?",now.toEpochMilli(),task);return Map.of("state","CANCELLED");
@@ -78,6 +84,8 @@ public class ExecutionYieldService {
         long expiry=repo.jdbc().queryForObject("SELECT lease_expires_at_epoch_ms FROM work_task WHERE id=?",Long.class,task);
         if(row.get("stop_requested_at_epoch_ms")==null && expiry>System.currentTimeMillis()) throw new IllegalStateException("Explicit stop request or expired Lease required");
         if(guard.unknownTask(task)) throw new IllegalStateException("Reconcile outstanding operations before confirming stopped");
+        if (t.requiredCapabilities().contains(me.asu.aidev.execution.tools.SharedToolAccess.CAPABILITY))
+            sharedTools.requireSettled(task);
         var now=Instant.now();ledger.settle(lease.attemptId(),now.toEpochMilli());
         repo.jdbc().update("""
                 UPDATE work_task SET state='CANCELLED',current_worker_id=NULL,lease_token=NULL,lease_acquired_at_epoch_ms=NULL,
@@ -117,6 +125,10 @@ public class ExecutionYieldService {
         tasks.lock(old.id());tasks.insert(successor);
         configurations.getObject().continueBinding(source,successor.id().value());
         factoryProfiles.inherit(source,successor.id().value());
+        if (old.requiredCapabilities().contains(me.asu.aidev.execution.tools.SharedToolAccess.CAPABILITY))
+            sharedTools.inherit(source,successor.id().value());
+        if (me.asu.aidev.work.application.WorkTaskService.direct(old))
+            members.inherit(source,successor.id().value());
         var refs=new ArrayList<>(c.snapshot().references());refs.addAll(additionalRefs);
         var inputs=new ArrayList<>(c.snapshot().inputs());
         var approvals=repo.jdbc().queryForList("SELECT task_id,attempt_id,binding_json FROM execution_tool_approval WHERE id=? AND state='APPROVED'",decisionId);

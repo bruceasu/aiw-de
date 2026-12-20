@@ -51,6 +51,31 @@ LOCAL 自动登记只接受直接 loopback HTTP，不配置客户端证书，也
 
 Agent 状态变更消息仅包含固定事件类型、资源 ID、版本和投递元数据；Agent 使用当前授权的 API 拉取最新资源后确认消息。消息不携带可执行任务、私人对话、完整提示词、密钥或资源快照，也不会自行授权或执行动作。稳定契约见 [Control Plane API OpenSpec](../../openspec/specs/control-plane-api/spec.md) 与 [Secretary Agent OpenSpec](../../openspec/specs/secretary/spec.md)。
 
+## Agent 普通文字任务
+
+`GET /api/r1/authority/connection-state` 返回 `capabilities.ordinaryTasksV1: true` 表示 Plane 支持此接口。三个任务接口使用专用 `Authorization: Bearer <凭据>`、`X-AIW-Agent` 和 `X-AIW-Agent-Boot`，沿用现有 LOCAL／mTLS 及配对启用校验。
+
+在「Agent 权限 → 动作授权」为目标 Agent 选择「创建普通文字任务」（`TASK_CREATE`），设置期限与累计次数。动作范围为 `ALL`，仅能在当前 Owner 下创建独立文字任务。首次创建检查授权有效性并计次；已启用的原 Agent 可继续读取已有回执和任务状态。此接口的业务范围限于创建与查看文字任务。
+
+| 接口 | 用途 |
+| --- | --- |
+| `POST /api/r1/authority/tasks` | 接收 JSON。必填 `requestId` 为规范 UUID，`instruction` 最多 8,000 字符，`acceptance` 可选且最多 2,000 字符。首尾空白归一化，空验收项按省略处理。 |
+| `GET /api/r1/authority/tasks/{taskId}` | 从该 Agent 和 Owner 的原创建记录查询任务状态。 |
+| `GET /api/r1/authority/tasks/by-request/{requestId}` | 通过原提交 UUID 查回任务 ID 和当前状态。 |
+
+三个接口成功均返回 `200`，字段为 `requestId`、`taskId`、`platformInstanceId`、`ownerId`、`agentId`、`state`、`version`、`summary` 和 `taskPath`。`summary` 取已完成任务的报告摘要，其余状态为 `null`。`taskPath` 是用户在 Plane 中打开任务的页面路径。
+
+相同 Plane、Owner、Agent 和请求 ID 下，等效内容重送返回原任务及当前状态。首次受理将任务、回执和计次一并提交。连接中断、超时或服务返回 `5xx` 时，先查询原 `requestId`，必要时用原 ID 和内容重送。
+
+| 状态 | 含义 |
+| --- | --- |
+| `401` | Agent 凭据、传输身份或进程 boot 校验失败。 |
+| `403` | 身份未启用或缺少当前有效的创建授权。业务错误码为 `AGENT_TASK_DENIED`。 |
+| `404` | 当前身份没有对应任务记录，或记录引用的任务已不可读取。错误码为 `AGENT_TASK_NOT_FOUND`。 |
+| `409` | 原请求 ID 已用于不同内容。错误码为 `AGENT_TASK_CONFLICT`。 |
+| `422` | 请求字段或内容无效。错误码为 `AGENT_TASK_INVALID`。 |
+| `503` | 存储结果待核对。错误码为 `AGENT_TASK_UNCONFIRMED`。 |
+
 ## 员工复盘
 
 路径前缀为 `/api/r1/team-members/{id}/reviews`。沿用控制台操作员会话，写入须附 `X-CSRF-Token`。服务端按当前账号、员工、工作流归属和节点任务绑定核对执行尝试。调用方不能指定账号或替换员工的原始结论。

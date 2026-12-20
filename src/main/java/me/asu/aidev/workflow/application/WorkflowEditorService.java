@@ -1,5 +1,6 @@
 package me.asu.aidev.workflow.application;
 
+import me.asu.aidev.work.domain.TaskMaterial;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -182,7 +183,7 @@ public class WorkflowEditorService {
                 taskReads.retries(taskId));
     }
 
-    public List<JdbcWorkflowTaskReadRepository.CheckResult> requiredChecks(TaskDetail detail,List<String> ids) {
+    public List<me.asu.aidev.execution.guard.TaskChecks.CheckResult> requiredChecks(TaskDetail detail,List<String> ids) {
         return taskReads.requiredChecks(detail.task().id().value(),detail.attempts().isEmpty()?null:detail.attempts().getFirst().id(),ids);
     }
 
@@ -204,7 +205,7 @@ public class WorkflowEditorService {
                 WorkflowRuns.Assignment.GENERAL,List.of(),List.of(source)).id;
     }
 
-    WorkflowRuns.Material diagnosisEvidence(TaskDetail detail,String actor) {
+    TaskMaterial diagnosisEvidence(TaskDetail detail,String actor) {
         var evidence=detail.attempts().stream().limit(3).map(attempt->{
             var item=new java.util.LinkedHashMap<String,Object>();
             item.put("attempt",attempt.attemptNo());
@@ -216,7 +217,7 @@ public class WorkflowEditorService {
         }).toList();
         var basis=authority.encode(java.util.Map.of("attempts",evidence,"retryAllowed",detail.retry().allowed(),
                 "taskState",detail.displayState()));
-        return new WorkflowRuns.Material("knowledge","Task failure evidence",basis,null);
+        return new TaskMaterial("knowledge","Task failure evidence",basis,null);
     }
 
     public Detail detail(String id) {

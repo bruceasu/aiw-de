@@ -16,11 +16,9 @@ class DeepSeekFactorySettingsTest {
         assertThatThrownBy(()->deepseek("responses","none","MC-00000000-0000-0000-0000-000000000000"))
             .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("ChatGPT OAuth");
     }
-    @Test void protocolChangesCreateDifferentWorkerIdentitiesAndCompatibilityKeys() {
+    @Test void protocolChangesCreateDifferentWorkerIdentities() {
         var responses=deepseek("responses","none",null);var chat=deepseek("chat-completions","none",null);
         assertThat(responses.workerRuntime()).isNotEqualTo(chat.workerRuntime());
-        assertThat(ManagedWorkerProvisioner.compatibilityKey("goal-discussion",null,responses))
-            .isNotEqualTo(ManagedWorkerProvisioner.compatibilityKey("goal-discussion",null,chat));
     }
     @Test void unsupportedThinkingSettingsAreRejectedInsteadOfSilentlyChanged() {
         assertThatCode(()->deepseek("responses","max",null)).doesNotThrowAnyException();

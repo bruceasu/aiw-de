@@ -125,8 +125,7 @@ class StdioSession:
         self.sequence = 0
         self.wire_bytes = 0
         self.request_handler = request_handler
-        command = argv or [preflight(), "app-server", "--listen", "stdio://", "--config", "sandbox_workspace_write.network_access=false",
-                          "--config", "sandbox_read_only.network_access=false"]
+        command = argv or [preflight(), "app-server", "--listen", "stdio://", "--config", "sandbox_workspace_write.network_access=false"]
         self.job = None
         if sys.platform == "win32":
             from .windows_process import WindowsJob
@@ -367,8 +366,7 @@ def run_turn(request, on_session, *, observe_context=None, skill_tool=None):
     argv = None
     if model_only:
         environment = {key: value for key, value in os.environ.items() if not key.startswith("AIW_PERSONAL_")}
-        argv = [preflight(request.executable), "app-server", "--listen", "stdio://",
-                "--config", "sandbox_read_only.network_access=false"]
+        argv = [preflight(request.executable), "app-server", "--listen", "stdio://"]
     external = {"credential_provider": request.credential_provider} if request.credential_provider is not None else {}
     session = StdioSession(attempt, request.workspace, argv=argv, environment=environment, request_handler=resource_request, **external)
     cancel_callback = session.interrupt
@@ -387,7 +385,7 @@ def run_turn(request, on_session, *, observe_context=None, skill_tool=None):
         if not isinstance(account, dict) or account.get("type") not in {"apiKey", "chatgpt"}:
             raise RuntimeError("CODEX_ACCOUNT_UNAVAILABLE")
         params = {"cwd": request.workspace, "ephemeral": True, "approvalPolicy": "never", "sandbox": sandbox,
-                  "config": {"sandbox_workspace_write.network_access": False, "sandbox_read_only.network_access": False,
+                  "config": {"sandbox_workspace_write.network_access": False,
                              "allow_login_shell": False, "features.shell_snapshot": False}}
         if model_only:
             params.update(baseInstructions=HOST_ACTION_INSTRUCTIONS, dynamicTools=[])

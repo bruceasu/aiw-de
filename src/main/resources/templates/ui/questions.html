@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN" xmlns:th="http://www.thymeleaf.org"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="csrf-token" th:content="${csrfToken}"><meta name="question-can-operate" th:content="${questionCanOperate}"><meta name="question-can-approve" th:content="${questionCanApprove}"><meta name="question-accounting-enforced" th:content="${questionAccountingEnforced}">
-<title>Pending work · AIW:DE</title><link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css"><script src="/ui/appearance.js"></script><link rel="stylesheet" href="/ui/questions.css?v=module-windows-1"><script src="/ui/pending-inbox.js?v=list-1" defer></script><script src="/ui/questions.js?v=module-windows-1" defer></script><script src="/ui/question-controls.js?v=inbox-1" defer></script></head>
+<title>Pending work · AIW:DE</title><link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css"><script src="/ui/appearance.js"></script><link rel="stylesheet" href="/ui/questions.css?v=module-windows-1"><script src="/ui/pending-inbox.js?v=list-1" defer></script><script src="/ui/questions.js?v=module-windows-1" defer></script><script src="/ui/question-controls.js?v=account-1" defer></script></head>
 <body><div class="app question-page"><nav th:replace="~{ui/fragments :: nav('questions')}"></nav><main class="main">
 <header th:replace="~{ui/fragments :: topbar('Pending work','Review requests and open the exact execution record.')}"></header>
 <div class="content question-content">
@@ -34,7 +34,10 @@
 </section>
 <section id="question-panel-notifications" role="tabpanel" aria-labelledby="question-tab-notifications" data-question-panel="notifications" hidden>
 <div class="question-section-heading"><h2>把需要处理的问题送到私聊</h2><p>此绑定由当前账号的所有计划共用。绑定只保存接收对象，Bot 是否启用由部署配置决定；此处不会自动发送任何问题。</p></div>
-<div class="question-notification-grid"><section class="card"><h2>当前私聊绑定</h2><div id="question-binding-state"><p class="empty">选择计划后读取当前账号绑定。</p></div><form id="question-binding"><fieldset id="question-binding-fields" disabled><div class="form-grid"><label class="field">Telegram 用户 ID<input name="userId" required pattern="[1-9][0-9]{0,18}" maxlength="19" inputmode="numeric" autocomplete="off"></label><label class="field">私聊 ID<input name="privateChatId" required pattern="[1-9][0-9]{0,18}" maxlength="19" inputmode="numeric" autocomplete="off"></label></div><p class="help">请输入明确核对的个人用户和私聊数字标识。改绑会使此账号所有计划的旧消息关联失效。</p><button class="btn primary">保存此账号的私聊绑定…</button></fieldset></form><button id="question-unbind" type="button" class="btn ghost" disabled>解除此账号绑定…</button></section><section class="card"><h2>如何使用</h2><ol class="question-guide"><li>核对个人用户和私聊标识，保存绑定。</li><li>回到问题收件箱，选中具体问题，明确点击“发送到绑定私聊”。</li><li>在实际送达的问题消息上回复，与控制台共用同一份原答。</li></ol><p class="help">发送结果未知时先核对，不重复发送。旧版本、过期关联和已生效回答不能被晚到消息改写。</p></section></div>
+<div class="question-notification-grid">
+<section class="card"><h2>当前账号的 Telegram</h2><div id="question-binding-state"></div><a class="btn ghost" href="/ui/telegram">绑定或解除私聊</a></section>
+<section class="card"><h2>发送工作问题</h2><p>绑定后，回到问题收件箱，选中具体问题，点「发送到绑定私聊」。在 Bot 送达的问题上直接回复。</p></section>
+</div>
 <section class="card section"><h2>当前账号最近的送达记录</h2><p class="help">最多显示最近 100 条，包含其它计划；记录不完整时暂停新发送，避免重复消息。</p><div id="question-deliveries"><p class="empty">尚未读取通知状态。</p></div></section>
 </section>
 <p class="footer-note">刷新保留本页未提交的回答草稿。浏览器关闭后的草稿恢复不在本页提供；问题与已提交回答以平台正式记录为准。</p>

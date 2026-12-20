@@ -18,7 +18,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.ui.ExtendedModelMap;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -103,11 +102,9 @@ class WorkflowTaskHistoryTest {
         var session=new MockHttpSession();
         when(security.actor(session)).thenReturn("owner");
         var console=new WorkflowConsole(workflows,security);
-        assertThatThrownBy(()->console.taskDetail("expired",new ExtendedModelMap(),session))
+        assertThatThrownBy(()->workflows.requireVisibleExecution("expired","owner"))
                 .isInstanceOf(java.util.NoSuchElementException.class);
-        assertThatThrownBy(()->console.tasks("expired",new ExtendedModelMap(),session))
-                .isInstanceOf(java.util.NoSuchElementException.class);
-        assertThat(console.taskDetail("future",new ExtendedModelMap(),session)).isEqualTo("ui/workflows");
+        workflows.requireVisibleExecution("future","owner");
         assertThat(console.missing().getStatusCode().value()).isEqualTo(404);
 
         var archives=new JdbcWorkflowPlanArchiveRepository(jdbc);

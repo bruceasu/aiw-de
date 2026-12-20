@@ -61,6 +61,14 @@ final class TelegramBotApiClient {
         }
     }
 
+    String username() throws IOException, InterruptedException {
+        return postForm("getMe",Map.of()).path("result").path("username").asText("");
+    }
+
+    void sendText(String chatId,String text) throws IOException, InterruptedException {
+        postForm("sendMessage",Map.of("chat_id",chatId,"text",text));
+    }
+
     void sendApprovalMessage(String chatId, String text, String approvalId) throws IOException, InterruptedException {
         String keyboard = json.createObjectNode()
                 .set("inline_keyboard", json.createArrayNode()

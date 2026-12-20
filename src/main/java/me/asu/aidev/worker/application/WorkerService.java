@@ -5,6 +5,7 @@ import me.asu.aidev.worker.domain.WorkerId;
 import me.asu.aidev.worker.domain.WorkerStatus;
 import me.asu.aidev.worker.port.WorkerRepository;
 import java.time.Clock;
+import java.util.NoSuchElementException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,7 +54,7 @@ public class WorkerService {
     public void heartbeat(WorkerId workerId) {
         if(delegation!=null)delegation.requireWorker(workerId.value(),false);
         if (!workers.heartbeat(workerId, clock.instant())) {
-            throw new IllegalStateException("worker not found: " + workerId.value());
+            throw new NoSuchElementException("worker not found: " + workerId.value());
         }
         if(factoryRegistrations!=null) factoryRegistrations.heartbeat(workerId.value());
     }

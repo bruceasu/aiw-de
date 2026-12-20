@@ -150,6 +150,44 @@ public class BusinessActionPermissions {
         try{return work.get();}finally{if(prior==null)request.remove();else request.set(prior);}
     }
     public String requestId() {return request.get();}
+
+    /** The caller records the ordinary Task and its request receipt in this transaction. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public String consumeTaskCreation(AuthorityBoundary.Principal principal, String requestId, String taskId) {
+        return consumeDedicated(principal,requestId,"TASK:"+taskId,ActionScope.Action.TASK_CREATE);
+    }
+
+    public void requireIssueAccess(AuthorityBoundary.Principal principal) {
+        dedicated(principal,ActionScope.Action.ISSUE_WRITE,false);
+    }
+
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void consumeIssueWrite(AuthorityBoundary.Principal principal,String requestId,String issueRef) {
+        consumeDedicated(principal,requestId,"ISSUE:"+issueRef,ActionScope.Action.ISSUE_WRITE);
+    }
+
+    private Permission dedicated(AuthorityBoundary.Principal principal,ActionScope.Action action,boolean needQuota) {
+        return list(principal.owner()).stream().filter(p -> p.workerId().equals(principal.worker()) && p.action()==action
+                && p.scopeKind()==Scope.ALL && active(p) && (!needQuota || p.usedUses()<p.maximumUses()))
+                .findFirst().orElseThrow(() -> new SecurityException("Current "+action+" permission required"));
+    }
+
+    private String consumeDedicated(AuthorityBoundary.Principal principal,String requestId,String target,ActionScope.Action action) {
+        boundary.lock();
+        var permission = dedicated(principal,action,true);
+        long now = System.currentTimeMillis();
+        int updated = repo.jdbc().update("""
+                UPDATE authority_action_permission SET used_uses=used_uses+1, revision=revision+1
+                 WHERE id=? AND revision=? AND state='ENABLED' AND used_uses<maximum_uses
+                   AND effective_ms<=? AND expires_ms>?
+                """, permission.id(), permission.revision(), now, now);
+        if(updated != 1) throw new SecurityException("Current "+action+" permission required");
+        agentMessages.stateChanged(principal.worker(), "PERMISSION_CHANGED", permission.id(), permission.revision()+1);
+        repo.audit(target, permission.id(), requestId, "agent:"+principal.worker(),
+                "ACTION_PERMISSION_CONSUMED", action.name());
+        return permission.id();
+    }
+
     /** Consume the existing plan-confirmation permission for one frozen factory plan, not model/file access. */
     @Transactional public void confirmFactoryPlan(AuthorityBoundary.Principal principal, String plan, String requestId) {
         boundary.lock();

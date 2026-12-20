@@ -36,6 +36,7 @@ public class TaskClaimService {
     private me.asu.aidev.execution.config.ExecutionConfigurations configurations;
     @Autowired public void setExecutionConfigurations(me.asu.aidev.execution.config.ExecutionConfigurations configurations) { this.configurations=configurations; }
     private me.asu.aidev.execution.guard.ExecutionGuard guard;
+    @Autowired private me.asu.aidev.execution.guard.TaskLineage lineage;
     @Autowired
     public void setExecutionGuard(me.asu.aidev.execution.guard.ExecutionGuard guard) { this.guard=guard; }
     private static final Duration SPECIALIST_WINDOW = Duration.ofSeconds(30);
@@ -194,6 +195,8 @@ public class TaskClaimService {
 
             var inputs = guard!=null && guard.managed(claimedTask.id().value()) ? guard.context(claimedTask.id().value()).snapshot().inputs()
                     : dependencies.findDependencies(claimedTask.id()).stream()
+                    .map(dep -> lineage == null ? dep : lineage.current(dep))
+                    .distinct()
                     .map(dep -> attempts.findCompletedInput(dep)
                             .orElseThrow(() -> new IllegalStateException("completed dependency has no execution result: " + dep.value())))
                     .toList();

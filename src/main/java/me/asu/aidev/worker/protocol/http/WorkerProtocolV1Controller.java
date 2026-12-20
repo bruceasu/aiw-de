@@ -44,6 +44,8 @@ public class WorkerProtocolV1Controller {
     @Autowired private me.asu.aidev.workflow.application.PlanLocations locations;
     @Autowired private me.asu.aidev.execution.application.TaskHandoffs handoffs;
     @Autowired private me.asu.aidev.execution.pricing.ModelPriceRepairResults priceRepairResults;
+    @Autowired private me.asu.aidev.worker.application.TeamMembers teamMembers;
+    @Autowired private me.asu.aidev.execution.guard.ExecutionGuard guard;
     private me.asu.aidev.execution.skills.SkillFiles skillFiles;
     @Autowired public void setSkillFiles(me.asu.aidev.execution.skills.SkillFiles value) { skillFiles=value; }
     private me.asu.aidev.execution.config.ExecutionConfigurations configurations;
@@ -114,7 +116,11 @@ public class WorkerProtocolV1Controller {
 
     @PostMapping("/workers/{workerId}/heartbeat")
     public void workerHeartbeat(@PathVariable String workerId) {
-        workers.heartbeat(new WorkerId(workerId));
+        try {
+            workers.heartbeat(new WorkerId(workerId));
+        } catch (java.util.NoSuchElementException missing) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Worker must register");
+        }
     }
 
     public record ToolSearch(String query,SharedToolCatalog.Kind kind,String after,Integer limit) {}
@@ -242,9 +248,10 @@ public class WorkerProtocolV1Controller {
     private ClaimedTaskResponse toResponse(ClaimedTask claimed,String runtimeType) {
         var task=claimed.task();var lease=claimed.lease();
         boolean direct = me.asu.aidev.work.application.WorkTaskService.direct(task);
-        String scope = direct ? task.id().value() : task.subjectId();
+        String scope = direct ? locations.directScope(task) : task.subjectId();
         String subject = me.asu.aidev.work.application.WorkTaskService.USER_TASK.equals(task.subjectType()) ? scope : task.subjectId();
         var fixed=factoryProfiles==null?null:factoryProfiles.read(task);
+        var assignedDirectory=direct&&"workspace-work".equals(task.skillRef())?locations.taskLocation(task):null;
         return new ClaimedTaskResponse(task.id().value(),task.type().name(),task.subjectType(),subject,
                 task.requiredCapabilities(),task.skillRef(),task.instruction(),task.instructionRevision(),task.priority().value(),
                 claimed.attemptId().value(),claimed.attemptNo(),lease.token().value(),lease.acquiredAt(),lease.expiresAt(),
@@ -263,11 +270,14 @@ public class WorkerProtocolV1Controller {
                 me.asu.aidev.goal.application.GoalImages.merge(
                     direct?List.of():goalPolicy!=null&&goalPolicy.managed(task)?goalPolicy.frozen(task).images():workflowRuns.getObject().images(task),
                     direct||questionImages==null?List.of():questionImages.getObject().forTask(task)),
-                direct?List.of():workflowRuns.getObject().sources(task),direct?List.of():locations.stoppedAttempts(task),
-                direct?List.of():workflowRuns.getObject().requiredChecks(task),
+                direct ? teamMembers.materials(teamMembers.directAssignment(task.id().value()), List.of())
+                        : workflowRuns.getObject().sources(task),
+                locations.stoppedAttempts(task),
+                direct?guard.requiredTaskChecks(task):workflowRuns.getObject().requiredChecks(task),
                 runtimeType.startsWith("openai-agents:")&&task.requiredCapabilities().contains(me.asu.aidev.execution.guard.GuardContract.CAPABILITY)
                         ?executionRuns.previousChecklist(task.id().value(),claimed.attemptId().value(),task.instructionRevision()):List.of(),
-                factoryProfiles==null||!"workspace-work".equals(task.skillRef())?null:factoryProfiles.canonicalLocation(task));
+                direct ? assignedDirectory==null||assignedDirectory.temporary()?null:assignedDirectory.location()
+                        : factoryProfiles==null||!"workspace-work".equals(task.skillRef())?null:factoryProfiles.canonicalLocation(task));
     }
 
     private AiProfileCatalog.Guidance delegatedGuidance(me.asu.aidev.work.domain.WorkTask task,String runtime,int attempt) {
@@ -329,7 +339,7 @@ public class WorkerProtocolV1Controller {
             me.asu.aidev.execution.skills.SkillFileContract.Payload skillFiles,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
             List<me.asu.aidev.goal.application.GoalImages.Image> modelImages,
-            List<me.asu.aidev.workflow.application.WorkflowRuns.Material> referenceMaterials,
+            List<me.asu.aidev.work.domain.TaskMaterial> referenceMaterials,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
             List<String> stoppedAttempts,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)

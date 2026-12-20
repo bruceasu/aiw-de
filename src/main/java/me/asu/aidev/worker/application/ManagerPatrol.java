@@ -28,13 +28,13 @@ public class ManagerPatrol {
     // The same employee can work on several unrelated workflows. Never group across definitions or nodes.
     List<Observation> recent(String actor, String member) {
         return db.jdbc().query("""
-                SELECT w.definition_id,CASE WHEN w.definition_id IS NULL THEN
+                SELECT t.definition_id,CASE WHEN t.definition_id IS NULL THEN
                        (SELECT instruction FROM work_task WHERE id=t.task_id) END AS standalone,
                        t.node_key,t.task_id,t.run_id,e.id,e.state,e.completion_verdict,
                        e.failure_category,e.termination_reason,r.revision,r.evidence_digest,r.human_verdict,
                        CASE WHEN e.state='FAILED' THEN e.finished_at_epoch_ms ELSE r.created_ms END AS observed_ms
                 """ + MemberReviews.SCOPE + """
-                  AND (r.revision IS NOT NULL OR e.state='FAILED')
+                  AND t.run_id IS NOT NULL AND (r.revision IS NOT NULL OR e.state='FAILED')
                 ORDER BY observed_ms DESC,e.id DESC LIMIT 100
                 """, (rs, n) -> {
             boolean failed = "FAILED".equals(rs.getString("state"));

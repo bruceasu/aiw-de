@@ -84,7 +84,7 @@
     <p class="help" th:unless="${taskDetail.retry.allowed}" th:text="${taskDetail.retry.blockedReason}"></p>
     <p data-retry-status role="status"></p><p data-retry-error role="alert"></p>
     <p class="help">Use the workflow editor for new work. Existing execution records stay here.</p>
-    <div class="form-actions"><a class="btn ghost" th:if="${canOperate}" href="/ui/workflows">Open workflows</a><a class="btn ghost" href="/ui/workers">View Workers →</a></div>
+    <div class="form-actions"><a class="btn ghost" th:if="${canOperate}" href="/ui/tasks">All tasks</a><a class="btn ghost" href="/ui/workers">View Workers →</a></div>
   </section>
   <section class="card section" th:if="${canOperate and (taskDetail.displayState() == 'FAILED' or taskDetail.displayState() == 'INTERRUPTED')}"
            th:attr="data-task-caretaker=@{/api/r1/plan-editor/plans/{id}/tasks/{taskId}/diagnose(id=${planId},taskId=${taskDetail.task.id.value})},data-executions=@{/api/r1/workflows/executions/},data-run-page=@{/ui/tasks},data-version=${taskDetail.task.version},data-csrf=${csrfToken}">

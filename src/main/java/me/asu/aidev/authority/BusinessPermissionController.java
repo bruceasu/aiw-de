@@ -127,11 +127,13 @@ public class BusinessPermissionController {
             case A11_APPROVE->"批准审批";case A11_REJECT->"拒绝审批";case A12_CREATE->"创建发布计划";case A12_EXECUTE->"执行一次发布";
             case A13->"调整运行并发";case A14->"排空普通 Worker";case A15->"离线普通 Worker";case A16->"归档计划";
             case A17_SCHEDULE->"排期删除";case A17_UNDO->"撤销排期删除";case A18_BUDGET->"批准具体额度追加";case A19_ANSWER->"回答工作问题";
+            case TASK_CREATE->"创建普通文字任务";
+            case ISSUE_WRITE->"读写 Issues（不含人工决定）";
         };
     }
     private static String group(ActionScope.Action action) {
         return switch(action) {
-            case A01,A02,A03,A04->"任务执行与恢复";case A05,A06,A07,A08,A09,A10->"计划管理";
+            case A01,A02,A03,A04,TASK_CREATE->"任务执行与恢复";case A05,A06,A07,A08,A09,A10->"计划管理";
             case A11_APPROVE,A11_REJECT,A18_BUDGET,A19_ANSWER->"审批与工作问题";case A12_CREATE,A12_EXECUTE->"交付与发布";
             case A13,A14,A15->"Worker 与运行管理";default->"记录管理";
         };

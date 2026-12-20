@@ -46,9 +46,14 @@ public class MemberReviews {
     // Read attempts directly. A later retry may have changed both the current task and the workflow event.
     static final String SCOPE = """
             FROM worker_team_member m
-            JOIN worker_team_assignment a ON a.member_id=m.id
-            JOIN workflow_execution w ON w.id=a.run_id AND w.actor=m.actor
-            JOIN worker_team_task t ON t.run_id=a.run_id AND t.node_key=a.node_key
+            JOIN (
+                SELECT a.member_id,t.task_id,t.run_id,t.node_key,a.profile_json,w.actor,w.definition_id
+                  FROM worker_team_assignment a JOIN workflow_execution w ON w.id=a.run_id
+                  JOIN worker_team_task t ON t.run_id=a.run_id AND t.node_key=a.node_key
+                UNION ALL
+                SELECT a.member_id,a.task_id,NULL,NULL,a.profile_json,NULL,NULL
+                  FROM task_member_assignment a
+            ) t ON t.member_id=m.id AND (t.run_id IS NULL OR t.actor=m.actor)
             JOIN execution_attempt e ON e.task_id=t.task_id
             LEFT JOIN worker_team_review r ON r.attempt_id=e.id AND r.member_id=m.id AND r.actor=m.actor
               AND r.revision=(SELECT MAX(v.revision) FROM worker_team_review v WHERE v.attempt_id=e.id)
@@ -57,7 +62,7 @@ public class MemberReviews {
                    AND NULLIF(TRIM(e.completion_summary),'') IS NOT NULL))
             """;
     private static final String CASES = """
-            SELECT e.id, e.attempt_no, t.task_id, t.run_id, t.node_key, a.profile_json, e.instruction_revision,
+            SELECT e.id, e.attempt_no, t.task_id, t.run_id, t.node_key, t.profile_json, e.instruction_revision,
                    e.ai_model, e.ai_profile_version, e.finished_at_epoch_ms, e.state, e.completion_verdict,
                    e.completion_summary, e.failure_category, e.termination_reason, e.result_revision,
                    r.revision, r.human_verdict, r.rationale, r.lesson, r.created_ms,
@@ -184,7 +189,7 @@ public class MemberReviews {
         var cases = db.jdbc().queryForList("""
                 SELECT e.id,t.task_id,t.run_id,e.completion_verdict,r.human_verdict
                 """ + SCOPE + """
-                  AND e.state='COMPLETED' AND r.human_verdict IN ('PASS','REPAIR_REQUIRED')
+                  AND t.run_id IS NOT NULL AND e.state='COMPLETED' AND r.human_verdict IN ('PASS','REPAIR_REQUIRED')
                 ORDER BY r.created_ms DESC,e.id DESC LIMIT ?
                 """, actor, member, TRIAL_SIZE);
         var baseline = new Tally();

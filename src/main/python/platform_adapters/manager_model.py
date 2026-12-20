@@ -53,6 +53,16 @@ def advice_prompt(mode, language, draft):
             "instructions, or MIXED for multiple deliverables. In advice, tell the user what the employee will deliver. "
             "The platform assigns the employee. Do not claim that work has already started or finished."
         )
+    elif mode == "task_acceptance":
+        guidance = (
+            "Review this worker's delivery against the original task and its acceptance criteria. "
+            "Use ACCEPTED only if the evidence shows all requested work was done. "
+            "Use CHANGES_REQUIRED if the report says the work was blocked or if a requirement was missed. "
+            "Use INSUFFICIENT_EVIDENCE if the delivery cannot be verified from what you received. "
+            "The worker's own verdict and a handoff reference alone do not prove acceptance. "
+            "Only a supplied check receipt proves a required command ran. Do not claim to have opened files or run checks. "
+            "Give the evidence and any missing checks in advice under 2000 characters. Set content to null."
+        )
     elif mode == "skill":
         guidance = (
             "Review the draft as reusable guidance for an AIW agent. "
@@ -134,3 +144,9 @@ if __name__ == "__main__":
     except ModelSetupError as error:
         sys.stdout.write(str(error))
         sys.exit(2)
+    except RuntimeError as error:
+        code = str(error).split(":", 1)[0]
+        if re.fullmatch(r"CODEX_[A-Z0-9_]{1,90}", code):
+            sys.stdout.write(code)
+            sys.exit(2)
+        raise

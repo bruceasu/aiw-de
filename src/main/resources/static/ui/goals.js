@@ -244,7 +244,7 @@
     detail.hidden = false;
     updateGoalLocation(current.id,current.title);
     $('goal-title').value = current.title; $('goal-body').value = current.content.body;
-    $('goal-direct-tasks').href='/ui/direct-tasks?goalId='+encodeURIComponent(current.id);
+    $('goal-direct-tasks').href='/ui/tasks?goalId='+encodeURIComponent(current.id);
     $('goal-discussion-subtitle').textContent = current.title;
     $('goal-board-link').href='/ui/discussions?wish='+encodeURIComponent(current.id);
     selectedSources = new Set(current.content.knowledgeIds);
@@ -560,8 +560,7 @@
       if(v.planId){const link=node('a',text('View execution plan'),'btn primary');link.href='/ui/plans/'+encodeURIComponent(v.planId);box.append(link);}
       else if(v.editor.workflowId||v.editor.workflowGenerationId){
         const link=node('a',text('View workflow draft'),'btn ghost');
-        link.href=v.editor.workflowId?'/ui/workflows?definition='+encodeURIComponent(v.editor.workflowId)
-          :'/ui/workflows?execution='+encodeURIComponent(v.editor.workflowGenerationId)+'&goalVersion='+encodeURIComponent(v.id);
+        link.href=v.editor.workflowGenerationId?'/ui/tasks?execution='+encodeURIComponent(v.editor.workflowGenerationId):'/ui/tasks';
         box.append(link);
       }
       $('goal-versions').append(box);

@@ -32,7 +32,8 @@ public class TaskLineage {
         }
         throw new IllegalStateException("Continuation cycle detected");
     }
-    public List<TaskId> ancestors(TaskId id) {
+    public List<TaskId> ancestors(TaskId id) { return ancestors(jdbc,id); }
+    public static List<TaskId> ancestors(JdbcTemplate jdbc,TaskId id) {
         var result=new ArrayList<TaskId>();Set<String> visited=new HashSet<>();String task=id.value();
         while(visited.add(task)) {
             result.add(new TaskId(task));

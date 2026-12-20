@@ -46,28 +46,19 @@
     let section = path;
     let key = path;
     const search = new URLSearchParams();
-    if (path === '/ui/tasks' || path.startsWith('/ui/tasks/')) {
+    if (path === '/ui/tasks' || path === '/ui/direct-tasks' || path.startsWith('/ui/tasks/')) {
       section = '/ui/tasks';
-      if (path !== section && !identifier.test(path.slice(section.length + 1))) return null;
+      const id=path.startsWith('/ui/tasks/')?path.slice('/ui/tasks/'.length):null;
+      if (id && !identifier.test(id)) return null;
       key = path = section;
-      for (const name of ['q', 'state', 'view', 'page']) {
-        const value = url.searchParams.get(name);
-        if (value) search.set(name, value.slice(0, 160));
-      }
-    } else if (path === '/ui/direct-tasks') {
-      for (const name of ['goalId','task']) {
+      for (const name of ['goalId', 'execution', 'task']) {
         const value = url.searchParams.get(name);
         if (identifier.test(value || '')) search.set(name, value);
       }
-      if (search.size) key += '?' + search;
-    } else if (path === '/ui/workflows') {
-      for (const name of ['definition', 'execution']) {
+      if (id && id !== 'new') search.set('task',id);
+      for (const name of ['q', 'state']) {
         const value = url.searchParams.get(name);
-        if (identifier.test(value || '')) {
-          search.set(name, value);
-          key += '?' + search;
-          break;
-        }
+        if (value) search.set(name, value.slice(0, 160));
       }
     } else if (path === '/ui/skills' || path === '/ui/discussions/goal' || path === '/ui/discussions') {
       if (path === '/ui/discussions/goal') section = '/ui/discussions';
@@ -174,7 +165,7 @@
   window.addEventListener('pagehide', () => {
     if (closing) return;
     const entry = pages.find(item => item.key === active);
-    if (entry && (entry.section !== '/ui/tasks' || document.body.dataset.wfTaskPage === 'list')) {
+    if (entry) {
       entry.scroll = window.scrollY;
       save();
     }

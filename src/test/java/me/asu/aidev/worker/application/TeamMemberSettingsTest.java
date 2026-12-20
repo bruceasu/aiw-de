@@ -8,7 +8,7 @@ import me.asu.aidev.work.domain.TaskType;
 import me.asu.aidev.workflow.application.WorkflowRuns;
 import me.asu.aidev.work.domain.WorkTask;
 import me.asu.aidev.work.domain.TaskId;
-import me.asu.aidev.workflow.application.WorkflowRuns.Material;
+import me.asu.aidev.work.domain.TaskMaterial;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -38,7 +38,7 @@ class TeamMemberSettingsTest {
         return new AiProfileCatalog.NamedProfile(id,new AiProfileCatalog.Profile("openai","openai-agents",name,"low",false,1));
     }
     @Test void frozenSourcesKeepTheirContentAndProvenanceOutsideInstructions() {
-        var material=new Material("knowledge","System guide","Confirmed system facts",null);
+        var material=new TaskMaterial("knowledge","System guide","Confirmed system facts",null);
         var original=new ArrayList<>(List.of(material));
         var settings=new TeamMembers.Settings(null,null,null,original,List.of(new TeamMembers.Experience("source-run","Review assumptions")));
         var member=new TeamMembers.Profile("member-test",1,"Reviewer","Review changes",List.of(),"A human note","ACTIVE",settings);

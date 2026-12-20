@@ -248,7 +248,7 @@
     }, $('[data-jenkins-detail-error]'));
   };
 
-  if (task) $('[data-jenkins-back]').href = '/ui/tasks/'+encodeURIComponent(task);
+  if (task) $('[data-jenkins-back]').href = '/ui/tasks?execution='+encodeURIComponent(task);
   $('[data-jenkins-refresh]').onclick = refresh;
   $$('[data-jenkins-open]').forEach(button => { button.onclick = () => openForm(button.dataset.jenkinsOpen); });
   $$('[data-jenkins-close]').forEach(button => { button.onclick = () => button.closest('dialog').close(); });

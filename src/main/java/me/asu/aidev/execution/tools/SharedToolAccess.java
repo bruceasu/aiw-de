@@ -13,6 +13,8 @@ import me.asu.aidev.authority.AuthorityBoundary;
 import me.asu.aidev.authority.AuthorityRepository;
 import me.asu.aidev.execution.guard.ExecutionGuard;
 import me.asu.aidev.execution.guard.GuardContract.Lease;
+import me.asu.aidev.execution.guard.TaskLineage;
+import me.asu.aidev.work.domain.TaskId;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -102,8 +104,8 @@ public class SharedToolAccess {
         requireOwner(actor,task);
         int changed=db.jdbc().update("""
                 UPDATE shared_tool_task_grant SET revoked=TRUE
-                 WHERE task_id=? AND tool_id=? AND tool_revision=? AND revoked=FALSE
-                """,task,ref.id(),ref.revision());
+                 WHERE task_id IN (?,?) AND tool_id=? AND tool_revision=? AND revoked=FALSE
+                """,task,TaskLineage.current(db.jdbc(),new TaskId(task)).value(),ref.id(),ref.revision());
         if(changed==0)throw new IllegalStateException("The task tool grant is missing or already revoked.");
         db.audit("SHARED_TOOL:"+ref.id(),null,null,actor,"SHARED_TOOL_GRANT_REVOKED",task+" v"+ref.revision());
     }
@@ -126,7 +128,9 @@ public class SharedToolAccess {
         if(input==null||input.operationId()==null||input.reason()==null||input.reason().isBlank()||input.reason().length()>1000)
             throw new IllegalArgumentException("Provide an operation ID and the evidence reviewed.");
         long now=System.currentTimeMillis();
-        if(db.jdbc().queryForObject("SELECT COUNT(*) FROM work_task WHERE id=? AND lease_token IS NOT NULL",Long.class,task)>0)
+        if(db.jdbc().queryForObject("""
+                SELECT COUNT(*) FROM work_task WHERE id=? AND lease_token IS NOT NULL AND lease_expires_at_epoch_ms>?
+                """,Long.class,task,now)>0)
             throw new IllegalStateException("Wait for the task lease to end before reconciliation.");
         int changed=db.jdbc().update("""
                 UPDATE shared_tool_operation SET state='RECONCILED',finished_ms=?
@@ -137,22 +141,36 @@ public class SharedToolAccess {
     }
 
     private void requireOwner(String actor,String task) {
-        if(db.jdbc().queryForObject("""
-                SELECT COUNT(*) FROM work_task t JOIN plan_run_owner o ON o.plan_id=t.subject_id
-                 WHERE t.id=? AND t.subject_type='flexible-plan' AND o.actor=?
-                """,Long.class,task,actor)!=1)throw new SecurityException("Task owner required.");
+        if (actor==null || actor.isBlank()) throw new SecurityException("Task owner required.");
+        var taskRows = db.jdbc().queryForList("SELECT subject_type,subject_id FROM work_task WHERE id=?",task);
+        if (taskRows.isEmpty()) throw new SecurityException("Task owner required.");
+        var entry = taskRows.getFirst();
+        String subject = (String)entry.get("subject_id");
+        boolean owned = switch ((String)entry.get("subject_type")) {
+            case "user-task" -> actor.equals(subject);
+            case "goal-task" -> db.jdbc().queryForObject("SELECT COUNT(*) FROM goal_draft WHERE id=? AND actor=?",
+                    Long.class,subject,actor)==1;
+            case "flexible-plan" -> db.jdbc().queryForObject("SELECT COUNT(*) FROM plan_run_owner WHERE plan_id=? AND actor=?",
+                    Long.class,subject,actor)==1;
+            default -> false;
+        };
+        if (!owned) throw new SecurityException("Task owner required.");
     }
 
-    public List<Ref> bindings(String task) {
+    public List<Ref> bindings(String task) { return bindings(task,false); }
+
+    public List<Ref> originalBindings(String task) { return bindings(task,true); }
+
+    private List<Ref> bindings(String task,boolean includeRevoked) {
         return db.jdbc().query("""
                 SELECT tool_id,tool_revision FROM shared_tool_task_grant
-                 WHERE task_id=? AND revoked=FALSE ORDER BY tool_id
-                """,(rs,row)->new Ref(rs.getString(1),rs.getLong(2)),task);
+                 WHERE task_id=? AND (? OR revoked=FALSE) ORDER BY tool_id
+                """,(rs,row)->new Ref(rs.getString(1),rs.getLong(2)),task,includeRevoked);
     }
 
     @Transactional
     public List<SharedToolCatalog.Item> discover(String task,Lease lease) {
-        boundary.lock();guard.verifyLease(task,lease,true,true);
+        boundary.lock();guard.verifySharedToolLease(task,lease);
         var result=new ArrayList<SharedToolCatalog.Item>();
         for(var ref:bindings(task)) {
             try {var entry=current(ref);eligible(entry);result.add(entry.tool());}
@@ -180,7 +198,7 @@ public class SharedToolAccess {
     private record Admission(URI uri,String mcpName,byte[] mcpRequest,Result previous) {}
 
     private Admission reserve(String task,Call call) {
-        boundary.lock();guard.verifyLease(task,call.lease(),true,true);
+        boundary.lock();guard.verifySharedToolLease(task,call.lease());
         var ref=call.tool();
         if(!bindings(task).contains(ref))throw new SecurityException("The task has no live grant for this tool revision.");
         var entry=current(ref);eligible(entry);
@@ -197,9 +215,13 @@ public class SharedToolAccess {
                 throw new IllegalStateException("Shared tool operation ID has a different request.");
             return new Admission(null,null,null,new Result(call.operationId(),(String)row.get("state"),null,null));
         }
-        requireSettled(task);
-        if(db.jdbc().queryForObject("SELECT COUNT(*) FROM shared_tool_operation WHERE task_id=?",Long.class,task)>=8)
-            throw new IllegalStateException("This task has reached its shared tool call limit.");
+        var lineage = TaskLineage.ancestors(db.jdbc(),new TaskId(task));
+        long calls = 0;
+        for (var source : lineage) {
+            requireSettled(source.value());
+            calls += db.jdbc().queryForObject("SELECT COUNT(*) FROM shared_tool_operation WHERE task_id=?",Long.class,source.value());
+        }
+        if (calls>=8) throw new IllegalStateException("This task has reached its shared tool call limit.");
         db.jdbc().update("""
                 INSERT INTO shared_tool_operation(id,task_id,attempt_id,worker_id,tool_id,tool_revision,request_digest,state,created_ms)
                 VALUES(?,?,?,?,?,?,?,'STARTED',?)
@@ -220,7 +242,7 @@ public class SharedToolAccess {
                 """,outcome.state(),digest,System.currentTimeMillis(),call.operationId())!=1)
             throw new IllegalStateException("The shared tool receipt already changed.");
         try {
-            guard.verifyLease(task,call.lease(),true,true);
+            guard.verifySharedToolLease(task,call.lease());
             if(!bindings(task).contains(call.tool()))return false;
             eligible(current(call.tool()));
             return true;

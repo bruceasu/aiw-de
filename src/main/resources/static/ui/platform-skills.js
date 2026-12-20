@@ -10,7 +10,7 @@
   let skills=[],versions=[],current=null,request=0;
   let proposedContent=null;
   async function api(path='',data) {
-    const response=await fetch('/api/r1/workflows/skills'+path,{
+    const response=await fetch('/api/skills'+path,{
       method:data===undefined?'GET':'POST',credentials:'same-origin',
       headers:{'Content-Type':'application/json','X-CSRF-Token':document.querySelector('meta[name="csrf-token"]').content},
       body:data===undefined?undefined:JSON.stringify(data)

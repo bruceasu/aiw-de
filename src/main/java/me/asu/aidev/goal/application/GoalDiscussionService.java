@@ -21,8 +21,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class GoalDiscussionService {
     @org.springframework.beans.factory.annotation.Autowired private DiscussionBoard board;
     @org.springframework.beans.factory.annotation.Autowired
-    private me.asu.aidev.execution.config.ManagedWorkerProvisioner provisioner;
-    @org.springframework.beans.factory.annotation.Autowired
     private me.asu.aidev.worker.application.TeamMembers team;
     private final GoalRepository repo;
     private final GoalAttachments files;
@@ -173,10 +171,7 @@ public class GoalDiscussionService {
             boolean online = fleet.online(Instant.now().minus(WorkerLiveness.HEARTBEAT_WINDOW)).stream()
                 .anyMatch(w -> w.supports(task.requiredCapabilities()) && policy.matches(frozen,w.runtimeType()));
             if (!online) {
-                if (DISCUSSION_BY_CAPABILITY.equals(frozen.backend()) || GoalTaskPolicy.piBackend(frozen.backend()))
-                    return new Reply(requestId,"QUEUED","Waiting for an eligible discussion Worker");
-                var started=provisioner.requestDiscussion(frozen.backend());
-                return new Reply(requestId,started.starting()?"QUEUED":"UNAVAILABLE",started.message());
+                return new Reply(requestId,"QUEUED","Waiting for an eligible discussion Worker");
             }
         }
         if (task.state() != TaskState.COMPLETED) return new Reply(requestId, task.state().name(), "Waiting for the discussion Worker");

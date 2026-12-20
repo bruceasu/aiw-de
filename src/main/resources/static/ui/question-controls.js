@@ -27,9 +27,7 @@
     const active=binding(),bindingHost=$('question-binding-state');bindingHost.replaceChildren();
     if(!telegram)bindingHost.append(node('p','通知状态尚未成功读取，绑定与发送操作已暂停。','help'));
     else if(active)bindingHost.append(readout([['绑定状态','已绑定 · 当前账号所有计划共用'],['个人用户',active.user_id],['私聊',active.chat_id]]));
-    else bindingHost.append(node('p','当前没有有效私聊绑定。可以在下方明确登记，不影响控制台直接回答。','help'));
-    $('question-binding-fields').disabled=!allowed||!telegram||!(ui.canOperate||ui.canApprove);
-    $('question-unbind').disabled=!allowed||!active||!(ui.canOperate||ui.canApprove);
+    else bindingHost.append(node('p','当前没有有效私聊绑定。可在账号的 Telegram 设置中绑定，不影响控制台直接回答。','help'));
     const deliveries=telegram?.deliveries||[];
     table($('question-deliveries'),['对应问题','送达状态','消息关联'],deliveries.map(d=>{
       const q=data?.questions.find(q=>q.questionId===d.question_id),label=q?node('button',q.question.length>70?q.question.slice(0,70)+'…':q.question,'btn ghost'):node('span','其它计划或未列出的问题：'+d.question_id);
@@ -46,16 +44,7 @@
     if(action==='cancel')ui.confirm('control','control',body,'取消此计划的执行','停止新的领取和推进，并向在途工作提交停止请求。必须等待实际停止确认；不会自动回滚或重放。',body.planId);
     else ui.write('control','control',body,action==='pause'?'暂停新工作':'恢复推进');
   }));
-  $('question-binding').addEventListener('submit',event=>{
-    event.preventDefault();if(!ui.writable()||!ui.telegram||!event.target.reportValidity())return;
-    const form=new FormData(event.target),body={planId:$('question-plan').value,operation:'bind',binding:{userId:form.get('userId'),privateChatId:form.get('privateChatId')},questionId:null};
-    ui.confirm('bind','telegram',body,'保存此账号的私聊绑定','这个绑定影响当前账号的所有计划，旧消息关联和排队送达会失效。保存不会发送问题，也不表示 Bot 已启用。','用户 '+body.binding.userId+' · 私聊 '+body.binding.privateChatId);
-  });
-  $('question-unbind').addEventListener('click',()=>{
-    if(!ui.writable()||!binding())return;
-    const body={planId:$('question-plan').value,operation:'unbind',binding:null,questionId:null};
-    ui.confirm('unbind','telegram',body,'解除此账号的私聊绑定','当前账号所有计划的旧私聊关联和排队送达都会失效。控制台仍可处理工作问题。','当前账号 · 私聊 '+binding().chat_id);
-  });
+
   $('question-budget')?.addEventListener('submit',event=>{
     event.preventDefault();if(!ui.writable()||!ui.canApprove||!ui.enforced||!event.target.reportValidity())return;
     const form=new FormData(event.target),amount=Number(form.get('amount')),ceiling=Number(form.get('cumulativeCeiling')),dimension=form.get('dimension'),loop=dimension==='LOOP_BACKJUMPS'?form.get('loopId').trim():null;

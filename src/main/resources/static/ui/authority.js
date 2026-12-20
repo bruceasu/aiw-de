@@ -285,7 +285,8 @@ if (stopForm) {
     updateEvidence();
     stoppedTask = option.dataset.task;
     retry.dataset.plan = option.dataset.plan;
-    back.href = "/ui/workflows?" + new URLSearchParams({execution: option.dataset.plan});
+    back.href = "/ui/tasks?" + new URLSearchParams(option.dataset.directTask === "true"
+      ? {task: stoppedTask} : {execution: option.dataset.plan});
     next.hidden = option.dataset.workflow !== "true";
   });
   retry.addEventListener("click", async () => {
@@ -303,7 +304,7 @@ if (stopForm) {
       if (current.run?.state !== "FAILED" || current.task?.id?.value !== task || current.task?.state !== "CANCELLED")
         throw new Error("原步骤状态已变化，请打开工作流核对。");
       await post(path + "/control", { version: current.run.version, action: "retry" }, "/api/r1/workflows");
-      location.href = "/ui/workflows?" + new URLSearchParams({execution: plan});
+      location.href = "/ui/tasks?" + new URLSearchParams({execution: plan});
     } catch (error) {
       feedback(error.message, "error", error.needsLogin);
     } finally {

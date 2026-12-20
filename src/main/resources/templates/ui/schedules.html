@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="csrf-token" th:content="${csrfToken}">
+  <title>定时任务 · AIW:DE</title>
+  <link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css">
+  <link rel="stylesheet" href="/ui/tasks.css?v=19">
+  <script src="/ui/appearance.js"></script><script src="/ui/schedules.js?v=1" defer></script>
+</head>
+<body>
+<div class="app">
+  <nav th:replace="~{ui/fragments :: nav('schedules')}"></nav>
+  <main class="main">
+    <header th:replace="~{ui/fragments :: topbar('定时任务','登记由服务器操作系统触发的脚本。')}"></header>
+    <div class="content task-page">
+      <p class="task-feedback" id="schedule-status" role="status"></p>
+      <section class="card console-list" aria-labelledby="schedule-heading">
+        <div class="task-bar">
+          <h2 id="schedule-heading">服务器计划任务</h2>
+          <div class="task-list-actions">
+            <button type="button" class="btn ghost" id="schedule-refresh">刷新</button>
+            <button type="button" class="btn primary" id="schedule-new" disabled>新建定时任务</button>
+          </div>
+        </div>
+        <div class="table-wrap" id="schedule-table" hidden>
+          <table aria-labelledby="schedule-heading">
+            <thead><tr><th>名称</th><th>系统调度信息</th><th>操作</th></tr></thead>
+            <tbody id="schedule-list"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="schedule-empty" hidden></p>
+      </section>
+    </div>
+  </main>
+</div>
+<dialog class="task-editor-help task-retry-dialog" id="schedule-dialog" aria-labelledby="schedule-dialog-title">
+  <form id="schedule-form">
+    <div class="task-bar">
+      <h2 id="schedule-dialog-title">新建定时任务</h2>
+      <button type="button" class="btn ghost" id="schedule-close">关闭</button>
+    </div>
+    <label class="field">名称<input name="name" pattern="[a-z][a-z0-9\-]{0,39}" maxlength="40" required placeholder="daily-backup"></label>
+    <label class="field">服务器脚本<select name="script" required></select></label>
+    <div class="task-number-grid">
+      <label class="field">重复<select name="frequency">
+        <option value="day">每天</option><option value="workday">周一至周五</option>
+        <option value="weekend">周六和周日</option><option value="once">仅一次</option>
+      </select></label>
+      <label class="field">运行时间（服务器时区）<input type="time" name="time" required></label>
+    </div>
+    <p class="task-feedback" id="schedule-form-status" role="status"></p>
+    <button class="btn primary" id="schedule-submit" type="submit">登记系统任务</button>
+  </form>
+</dialog>
+</body>
+</html>

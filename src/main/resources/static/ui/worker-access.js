@@ -3,8 +3,8 @@
   const host=document.querySelector('[data-worker-access]');if(!host)return;
   const $=s=>host.querySelector(s),form=$('[data-access-form]'),status=$('[data-access-status]');
   const words={
-    'External Worker access':['接入外部 Worker'],
-    'Keep the same Worker ID when reconnecting. Each credential belongs to that ID. Remote Workers manage their own model credentials.':['重连时使用相同 Worker ID。每份凭据绑定该 ID。远程 Worker 自行管理模型凭据。'],
+    'Worker access credentials':['Worker 接入凭据'],
+    'Direct connections to a local-only Plane need no token. For remote Workers, issue a token for their Worker ID.':['直连本机模式的 Plane 无需令牌。远程 Worker 按 Worker ID 签发令牌。'],
     'Worker ID':['Worker ID'],'Label':['用途说明'],'Create access credential':['创建接入凭据'],
     'Shown once. Store this as AIW_WORKER_TOKEN on the Worker device. Use AIW_WORKER_ID above and an HTTPS AIW_CONTROL_PLANE_URL. Loopback HTTP is allowed.':['令牌仅显示这一次。请在 Worker 设备保存为 AIW_WORKER_TOKEN，AIW_WORKER_ID 使用上方 ID，AIW_CONTROL_PLANE_URL 使用 HTTPS 地址。本机回环地址可用 HTTP。'],
     'Show or hide token':['显示或隐藏令牌'],'Refresh credentials':['刷新凭据列表'],

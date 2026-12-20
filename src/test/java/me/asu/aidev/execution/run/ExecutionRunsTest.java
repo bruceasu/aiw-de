@@ -80,6 +80,22 @@ class ExecutionRunsTest {
         assertThatThrownBy(()->runs.command(new Command("pause","task","attempt",1,1,"PAUSE"))).isInstanceOf(SecurityException.class);
         verifyNoInteractions(tasks);
     }
+    @Test void taskTimelineReturnsOnlyOwnedAndDisplayableAttemptEvents() {
+        var started=Map.<String,Object>of("status","running","model","configured-model");
+        var failed=Map.<String,Object>of("status","failed","code","HOST_ACTION_ARGUMENTS_INVALID");
+        runs.events("task",new Events(lease,List.of(
+                new Event(1,"model-request",1000,started,AuthorityRepository.hash(repo.encode(started))),
+                event(2,20),
+                new Event(3,"validation-failed",1002,failed,AuthorityRepository.hash(repo.encode(failed))))));
+
+        var timeline=runs.taskTimeline("task","attempt","human");
+        assertThat(timeline).extracting(item->item.get("event_type")).containsExactly("validation-failed","model-request");
+        assertThat(timeline.getFirst()).containsEntry("occurred_ms",1002L).containsEntry("code","HOST_ACTION_ARGUMENTS_INVALID");
+        assertThat(timeline.getLast()).doesNotContainKeys("payload_json","model");
+        assertThat(runs.taskDiagnosticEvents("task","attempt","human")).hasSize(1);
+        assertThat(runs.taskTimeline("different-task","attempt","human")).isEmpty();
+        assertThatThrownBy(()->runs.taskTimeline("task","attempt","stranger")).isInstanceOf(SecurityException.class);
+    }
     @Test void taskProgressUsesOnlyTheExactOwnedAttemptAndKeepsStopState() {
         var lock=Map.<String,Object>of("status","pending","code","WORKSPACE_LOCK_BUSY");
         runs.events("task",new Events(lease,List.of(new Event(1,"workspace-lock",1000,lock,AuthorityRepository.hash(repo.encode(lock))))));
@@ -179,6 +195,8 @@ class ExecutionRunsTest {
         jdbc.execute("ALTER TABLE work_task ADD COLUMN subject_type TEXT");jdbc.execute("ALTER TABLE work_task ADD COLUMN subject_id TEXT");
         jdbc.update("UPDATE work_task SET subject_type='flexible-plan',subject_id='plan'");
         jdbc.execute("CREATE TABLE formal_question_slot(question_id TEXT,successor_task_id TEXT)");
+        jdbc.execute("CREATE TABLE worker(id TEXT PRIMARY KEY,runtime_type TEXT,capabilities TEXT)");
+        jdbc.update("INSERT INTO worker VALUES(?,?,?)",lease.workerId(),"codex-app-server:task","[]");
         var owners=(NativePlanOwners)org.springframework.test.util.ReflectionTestUtils.getField(runs,"nativeOwners");
         when(owners.bound("plan")).thenReturn(true);
         @SuppressWarnings("unchecked") var fresh=(Map<String,Object>)runs.availability("task",lease);

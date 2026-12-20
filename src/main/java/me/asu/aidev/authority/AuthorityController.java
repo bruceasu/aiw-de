@@ -49,6 +49,7 @@ public class AuthorityController {
         return Map.of("ownerId",actor.owner(),"agentId",actor.worker(),"generation",actor.generation(),
                 "enabled",actor.enabled(),
                 "approvalState",approvalState,
+                "capabilities",Map.of("ordinaryTasksV1",true,"issuesV1",true),
                 "platformInstanceId",repo.jdbc().queryForObject("SELECT instance_id FROM authority_metadata WHERE id=1",String.class));
     }
     @PostMapping("/effects/{id}/reconcile") public Object reconcile(@PathVariable String id,@RequestBody String raw) {

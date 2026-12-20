@@ -72,7 +72,7 @@ class SharedToolCatalogTest {
                 .isInstanceOf(SecurityException.class);
         access.bind("task",java.util.List.of(ref));
         assertThat(access.discover("task",lease)).extracting(SharedToolCatalog.Item::id).containsExactly("lookup");
-        verify(guard,atLeastOnce()).verifyLease("task",lease,true,true);
+        verify(guard,atLeastOnce()).verifySharedToolLease("task",lease);
         assertThatThrownBy(()->access.invoke("task",new SharedToolAccess.Call(lease,id,ref,Map.of("unexpected","value"))))
                 .isInstanceOf(IllegalArgumentException.class);
         jdbc.update("""
@@ -88,6 +88,72 @@ class SharedToolCatalogTest {
         assertThat(access.discover("task",lease)).isEmpty();
         assertThatThrownBy(()->access.invoke("task",new SharedToolAccess.Call(lease,id,ref,Map.of())))
                 .isInstanceOf(SecurityException.class);
+    }
+
+    @Test void directTaskUsesOnlyItsVersionedGrantAndCannotCallAfterExpiryOrRevocation() throws Exception {
+        var jdbc = repository.jdbc();
+        jdbc.update("""
+                INSERT INTO worker(id,runtime_type,max_concurrency,status,registered_at_epoch_ms,last_heartbeat_at_epoch_ms,updated_at_epoch_ms)
+                VALUES('worker','test',1,'ACTIVE',0,0,0)
+                """);
+        long expires=System.currentTimeMillis()+60_000;
+        jdbc.update("""
+                INSERT INTO work_task(id,task_type,state,subject_id,subject_type,priority,created_at_epoch_ms,updated_at_epoch_ms,
+                                      current_worker_id,lease_token,lease_expires_at_epoch_ms,
+                                      lease_acquired_at_epoch_ms,lease_heartbeat_at_epoch_ms)
+                VALUES('task','EXTERNAL_WORK','RUNNING','web:admin','user-task',0,0,0,'worker','token',?,1,1)
+                """,expires);
+        jdbc.update("""
+                INSERT INTO execution_attempt(id,task_id,attempt_no,worker_id,lease_token,state,created_at_epoch_ms)
+                VALUES('attempt','task',1,'worker','token','RUNNING',0)
+                """);
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        server.createContext("/lookup", exchange -> {
+            requests.incrementAndGet();
+            try (exchange) {
+                var incoming=repository.decode(new String(exchange.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8),Map.class);
+                byte[] response=repository.encode(Map.of("jsonrpc","2.0","id",incoming.get("id"),
+                        "result",Map.of("resultType","complete","content",java.util.List.of(Map.of("type","text","text","fixture only")))))
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type","application/json");
+                exchange.sendResponseHeaders(200,response.length);
+                exchange.getResponseBody().write(response);
+            }
+        });
+        server.start();
+        boundary.workerIdentity("worker");
+        try {
+            String endpoint="http://127.0.0.1:"+server.getAddress().getPort()+"/lookup";
+            var schema=Map.<String,Object>of("type","object","properties",Map.of());
+            catalog.save("web:admin",new SharedToolCatalog.Edit("lookup",0,SharedToolCatalog.Kind.MCP,"Lookup",
+                    "Reads fixture data",endpoint,"lookup",null,schema,true));
+            var guard=new ExecutionGuard(repository,boundary,null,null,null,null);
+            var access=new SharedToolAccess(repository,boundary,guard,catalog,new DataSourceTransactionManager(dataSource),"");
+            ReflectionTestUtils.setField(access,"mcpEndpoints",endpoint);
+            var ref=new SharedToolAccess.Ref("lookup",1);
+            var lease=new GuardContract.Lease("worker","attempt","token");
+            var call=new SharedToolAccess.Call(lease,java.util.UUID.randomUUID().toString(),ref,Map.of());
+            assertThatThrownBy(()->access.invoke("task",call)).isInstanceOf(SecurityException.class);
+            access.bind("task",java.util.List.of(ref));
+            assertThat(access.invoke("task",call).output()).contains("fixture only");
+            assertThat(access.invoke("task",call).output()).isNull();
+            assertThat(requests.get()).isEqualTo(1);
+            assertThatThrownBy(()->access.receipts("web:someone", "task")).isInstanceOf(SecurityException.class);
+            assertThat(access.receipts("web:admin", "task")).extracting(SharedToolAccess.Receipt::state).containsExactly("COMPLETED");
+
+            jdbc.update("UPDATE work_task SET lease_expires_at_epoch_ms=1 WHERE id='task'");
+            assertThatThrownBy(()->access.invoke("task",call)).isInstanceOf(SecurityException.class);
+            jdbc.update("UPDATE work_task SET lease_expires_at_epoch_ms=? WHERE id='task'",expires);
+            access.revoke("web:admin","task",ref);
+            assertThat(access.originalBindings("task")).containsExactly(ref);
+            assertThat(access.discover("task",lease)).isEmpty();
+            assertThatThrownBy(()->access.invoke("task",call)).isInstanceOf(SecurityException.class);
+            assertThat(requests.get()).isEqualTo(1);
+        } finally {
+            boundary.workerIdentity(null);
+            server.stop(0);
+        }
     }
 
     @Test void registersBothKindsSearchesLiteralTermsAndDetectsStaleEdits() {

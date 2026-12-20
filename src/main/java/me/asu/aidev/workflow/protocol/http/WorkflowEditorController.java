@@ -103,7 +103,7 @@ public class WorkflowEditorController {
     @GetMapping("/ui/plans/new")
     public String newPage(HttpSession session, Model model) {
         security.requireOperator(session);
-        return "redirect:/ui/workflows";
+        return "redirect:/ui/tasks/new";
     }
 
     @GetMapping("/ui/plans/{id}")

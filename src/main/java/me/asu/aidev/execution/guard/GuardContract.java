@@ -42,18 +42,27 @@ public final class GuardContract {
         public boolean configured() { return timeMs!=null && tasks!=null && costMicros!=null && price!=null && attemptTimeMs>0 && attemptCostMicros>0; }
     }
     public record Policy(String protocol, String ownerId, String planId, long revision, long expiresAt,
-                         List<Rule> rules, List<Command> commands, Budget budget, int riskStrategyVersion) {
+                         List<Rule> rules, List<Command> commands, Budget budget, int riskStrategyVersion,
+                         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+                         List<String> automaticCommands) {
         public Policy(String protocol,String ownerId,String planId,long revision,long expiresAt,List<Rule> rules,List<Command> commands,Budget budget) {
             this(protocol,ownerId,planId,revision,expiresAt,rules,commands,budget,0);
+        }
+        public Policy(String protocol,String ownerId,String planId,long revision,long expiresAt,List<Rule> rules,List<Command> commands,Budget budget,int riskStrategyVersion) {
+            this(protocol,ownerId,planId,revision,expiresAt,rules,commands,budget,riskStrategyVersion,List.of());
         }
         public Policy {
             GuardContract.protocol(protocol);text(ownerId,128);text(planId,128);
             if(revision<1 || expiresAt<1) throw new IllegalArgumentException("Policy revision/expiry required");
             if(riskStrategyVersion<0 || riskStrategyVersion>1) throw new IllegalArgumentException("Supported riskStrategyVersion is 0 or 1");
             rules=List.copyOf(rules);commands=List.copyOf(commands);
+            automaticCommands=automaticCommands==null?List.of():List.copyOf(automaticCommands);
             if(budget==null) budget=new Budget(null,null,null,0,0,null);
             if(rules.size()>32 || commands.size()>16 || commands.stream().map(Command::id).distinct().count()!=commands.size())
                 throw new IllegalArgumentException("Bounded unique policy rules required");
+            if(!commands.stream().map(Command::id).toList().containsAll(automaticCommands)
+                    || Set.copyOf(automaticCommands).size()!=automaticCommands.size())
+                throw new IllegalArgumentException("Automatic commands must be distinct fixed command IDs");
         }
     }
     public record FrozenRef(String kind, String id, String revision, String sha256) {

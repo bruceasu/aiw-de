@@ -12,6 +12,19 @@ from platform_adapters.model_runtime import _api_text, complete_text
 
 
 class ManagerModelTest(unittest.TestCase):
+    def test_task_acceptance_requires_delivery_evidence(self):
+        from platform_adapters.manager_model import advice_prompt
+
+        prompt = advice_prompt("task_acceptance", "Chinese", {
+            "instruction": "Build and verify the Worker.",
+            "workerReport": "Result: Unable to implement",
+            "verifiedChecks": "[]",
+        })
+        self.assertIn("Result: Unable to implement", prompt)
+        self.assertIn("CHANGES_REQUIRED", prompt)
+        self.assertIn("INSUFFICIENT_EVIDENCE", prompt)
+        self.assertIn("handoff reference alone do not prove acceptance", prompt)
+
     def test_api_protocols_return_text_and_do_not_offer_tools(self):
         client = Mock()
         settings = {"apiProvider": "openai", "apiProtocol": "responses", "model": "test", "effort": "low"}

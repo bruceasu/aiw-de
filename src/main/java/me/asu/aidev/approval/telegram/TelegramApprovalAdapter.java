@@ -13,13 +13,12 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Component;
 
 /**
@@ -27,12 +26,11 @@ import org.springframework.stereotype.Component;
  * Telegram expresses a human decision; ApprovalService remains the authority.
  */
 @Component
-@ConditionalOnProperty(name = "aiwde.approval.telegram.enabled", havingValue = "true")
-public class TelegramApprovalAdapter implements ApprovalNotificationPort, SmartLifecycle {
-    @org.springframework.beans.factory.annotation.Autowired
-    private ObjectProvider<QuestionTelegramTransport> questionTransport;
-    public void handleRecordedCallback(String raw) {
-        try {handleCallback(new com.fasterxml.jackson.databind.ObjectMapper().readTree(raw));}
+@ConditionalOnProperty(name = "aiwde.approval.telegram.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnExpression("'${aiwde.approval.telegram.allowed-user-ids:}'.trim().length() > 0")
+public class TelegramApprovalAdapter implements ApprovalNotificationPort {
+    public void handleRecordedCallback(TelegramBotApiClient client,String raw) {
+        try {handleCallback(client,new com.fasterxml.jackson.databind.ObjectMapper().readTree(raw));}
         catch(java.io.IOException error) {throw new IllegalArgumentException("Invalid recorded approval callback");}
     }
     private static final Logger LOG = Logger.getLogger(TelegramApprovalAdapter.class.getName());
@@ -40,40 +38,22 @@ public class TelegramApprovalAdapter implements ApprovalNotificationPort, SmartL
     private static final String REJECT_PREFIX = "aiw:r:";
 
     private final ObjectProvider<ApprovalService> approvalService;
-    private final TelegramBotApiClient telegram;
+    private final TelegramSettings settings;
     private final String defaultChatId;
     private final Set<Long> allowedUserIds;
-    private final int pollTimeoutSeconds;
-    private final long backoffMillis;
-    private final AtomicBoolean running = new AtomicBoolean(false);
-    private volatile Thread pollingThread;
-    private volatile long offset;
-
     public TelegramApprovalAdapter(
-            ObjectProvider<ApprovalService> approvalService,
-            @Value("${aiwde.approval.telegram.token:}") String token,
-            @Value("${aiwde.approval.telegram.api-base:https://api.telegram.org}") String apiBase,
+            ObjectProvider<ApprovalService> approvalService,TelegramSettings settings,
             @Value("${aiwde.approval.telegram.default-chat-id:}") String defaultChatId,
-            @Value("${aiwde.approval.telegram.allowed-user-ids:}") String allowedUserIds,
-            @Value("${aiwde.approval.telegram.poll-timeout-seconds:30}") int pollTimeoutSeconds,
-            @Value("${aiwde.approval.telegram.backoff-ms:1000}") long backoffMillis) {
-        if (token == null || token.isBlank()) {
-            throw new IllegalArgumentException("Telegram approval is enabled but AIW_TELEGRAM_BOT_TOKEN is empty");
-        }
-        this.allowedUserIds = parseUserIds(allowedUserIds);
-        if (this.allowedUserIds.isEmpty()) {
-            throw new IllegalArgumentException("Telegram approval requires AIW_TELEGRAM_ALLOWED_USER_IDS");
-        }
-        this.approvalService = approvalService;
-        this.telegram = new TelegramBotApiClient(apiBase, token.strip());
-        this.defaultChatId = normalize(defaultChatId);
-        this.pollTimeoutSeconds = Math.max(0, pollTimeoutSeconds);
-        this.backoffMillis = Math.max(50, backoffMillis);
+            @Value("${aiwde.approval.telegram.allowed-user-ids:}") String allowedUserIds) {
+        this.allowedUserIds=parseUserIds(allowedUserIds);
+        this.approvalService=approvalService;
+        this.settings=settings;
+        this.defaultChatId=normalize(defaultChatId);
     }
 
     @Override
     public boolean supports(ApprovalRequest request) {
-        return request.channel() == ApprovalChannel.TELEGRAM;
+        return request.channel()==ApprovalChannel.TELEGRAM && settings.state().active()!=null;
     }
 
     @Override
@@ -87,8 +67,10 @@ public class TelegramApprovalAdapter implements ApprovalNotificationPort, SmartL
                 + "Source task: " + request.sourceTaskId().value() + "\n"
                 + "Result revision: " + request.resultRevision() + "\n"
                 + "Requested by: " + request.requestedBy();
+        var bot=settings.state().active();
+        if(bot==null)return;
         try {
-            telegram.sendApprovalMessage(chatId, text, request.id().value());
+            bot.client().sendApprovalMessage(chatId, text, request.id().value());
         } catch (IOException e) {
             throw new IllegalStateException("failed to send Telegram approval message", e);
         } catch (InterruptedException e) {
@@ -97,60 +79,7 @@ public class TelegramApprovalAdapter implements ApprovalNotificationPort, SmartL
         }
     }
 
-    @Override
-    public void start() {
-        if (!running.compareAndSet(false, true)) return;
-        pollingThread = Thread.ofVirtual().name("aiw-telegram-approval-poller").start(this::pollLoop);
-    }
-
-    @Override
-    public void stop() {
-        running.set(false);
-        Thread t = pollingThread;
-        if (t != null) t.interrupt();
-    }
-
-    @Override
-    public boolean isRunning() {
-        return running.get();
-    }
-
-    @Override
-    public boolean isAutoStartup() {
-        return true;
-    }
-
-    @Override
-    public int getPhase() {
-        return Integer.MAX_VALUE - 100;
-    }
-
-    private void pollLoop() {
-        while (running.get()) {
-            try {
-                var questions=questionTransport.getIfAvailable();
-                JsonNode response = telegram.getUpdates(questions==null?offset:questions.offset(), pollTimeoutSeconds);
-                for (JsonNode update : response.path("result")) {
-                    if(questions!=null) {questions.accept(update);continue;}
-                    long updateId = update.path("update_id").asLong(-1);
-                    if (updateId >= 0) offset = Math.max(offset, updateId + 1);
-                    JsonNode callback = update.path("callback_query");
-                    if (!callback.isMissingNode() && !callback.isNull()) {
-                        handleCallback(callback);
-                    }
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
-            } catch (RuntimeException | IOException e) {
-                if (running.get()) LOG.log(Level.WARNING, "Telegram approval polling failed", e);
-                sleepBackoff();
-            }
-        }
-        running.set(false);
-    }
-
-    private void handleCallback(JsonNode callback) {
+    private void handleCallback(TelegramBotApiClient telegram,JsonNode callback) {
         String callbackId = callback.path("id").asText("");
         long userId = callback.path("from").path("id").asLong(Long.MIN_VALUE);
         String data = callback.path("data").asText("");
@@ -161,24 +90,24 @@ public class TelegramApprovalAdapter implements ApprovalNotificationPort, SmartL
         long messageId = message.path("message_id").asLong(-1);
 
         if (!allowedUserIds.contains(userId)) {
-            answerQuietly(callbackId, "You are not authorized to approve AIW tasks.", true);
+            answerQuietly(telegram,callbackId, "You are not authorized to approve AIW tasks.", true);
             return;
         }
 
         ParsedDecision parsed = parseDecision(data).orElse(null);
         if (parsed == null) {
-            answerQuietly(callbackId, "Invalid or expired AIW approval action.", true);
+            answerQuietly(telegram,callbackId, "Invalid or expired AIW approval action.", true);
             return;
         }
 
         ApprovalService service = approvalService.getObject();
         ApprovalRequest request = service.find(parsed.approvalRequestId()).orElse(null);
         if (request == null || request.channel() != ApprovalChannel.TELEGRAM) {
-            answerQuietly(callbackId, "Approval request not found.", true);
+            answerQuietly(telegram,callbackId, "Approval request not found.", true);
             return;
         }
         if (!chatMatches(request, chatId)) {
-            answerQuietly(callbackId, "This approval belongs to another Telegram chat.", true);
+            answerQuietly(telegram,callbackId, "This approval belongs to another Telegram chat.", true);
             return;
         }
 
@@ -190,11 +119,11 @@ public class TelegramApprovalAdapter implements ApprovalNotificationPort, SmartL
             ApprovalRequest decided = service.decide(new DecideApprovalCommand(
                     parsed.approvalRequestId(), parsed.decision(), actor, note));
             String confirmation = decided.status().name().equals("APPROVED") ? "Approved." : "Rejected.";
-            answerQuietly(callbackId, confirmation, false);
-            if (chatId != null && messageId >= 0) clearKeyboardQuietly(chatId, messageId);
+            answerQuietly(telegram,callbackId, confirmation, false);
+            if (chatId != null && messageId >= 0) clearKeyboardQuietly(telegram,chatId, messageId);
         } catch (RuntimeException e) {
             LOG.log(Level.WARNING, "Telegram approval decision failed", e);
-            answerQuietly(callbackId, "Decision was not accepted: " + safeMessage(e), true);
+            answerQuietly(telegram,callbackId, "Decision was not accepted: " + safeMessage(e), true);
         }
     }
 
@@ -206,7 +135,7 @@ public class TelegramApprovalAdapter implements ApprovalNotificationPort, SmartL
         return value.equals(actualChatId);
     }
 
-    private void answerQuietly(String callbackId, String text, boolean alert) {
+    private void answerQuietly(TelegramBotApiClient telegram,String callbackId, String text, boolean alert) {
         if (callbackId == null || callbackId.isBlank()) return;
         try {
             telegram.answerCallbackQuery(callbackId, text, alert);
@@ -215,7 +144,7 @@ public class TelegramApprovalAdapter implements ApprovalNotificationPort, SmartL
         }
     }
 
-    private void clearKeyboardQuietly(String chatId, long messageId) {
+    private void clearKeyboardQuietly(TelegramBotApiClient telegram,String chatId, long messageId) {
         try {
             telegram.clearInlineKeyboard(chatId, messageId);
         } catch (Exception e) {
@@ -252,13 +181,7 @@ public class TelegramApprovalAdapter implements ApprovalNotificationPort, SmartL
         }
     }
 
-    private void sleepBackoff() {
-        try {
-            Thread.sleep(backoffMillis);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-    }
+
 
     private static Set<Long> parseUserIds(String raw) {
         Set<Long> out = new HashSet<>();

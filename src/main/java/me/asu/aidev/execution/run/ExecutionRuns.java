@@ -226,19 +226,37 @@ public class ExecutionRuns {
 
     @Transactional(readOnly=true)
     public List<Map<String,Object>> taskDiagnosticEvents(String task,String attempt,String actor) {
+        return taskEvents(task,attempt,actor,false);
+    }
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> taskTimeline(String task,String attempt,String actor) {
+        return taskEvents(task,attempt,actor,true);
+    }
+
+    private List<Map<String,Object>> taskEvents(String task,String attempt,String actor,boolean timeline) {
         var sessions=repo.jdbc().queryForList("SELECT * FROM execution_run_session WHERE task_id=? AND attempt_id=?",task,attempt);
         if(sessions.isEmpty())return List.of();
         owned(owner(actor),sessions.getFirst());
-        return repo.jdbc().queryForList("""
-                SELECT sequence_no,event_type,
-                       json_extract(payload_json,'$.status') AS status,
-                       json_extract(payload_json,'$.code') AS code,
-                       COALESCE(json_extract(payload_json,'$.toolName'),json_extract(payload_json,'$.tool')) AS tool,
-                       json_extract(payload_json,'$.runtimeEvent') AS stage
-                  FROM execution_run_event WHERE attempt_id=? AND event_type IN
+        return repo.jdbc().query("""
+                SELECT sequence_no,event_type,occurred_ms,payload_json
+                  FROM execution_run_event WHERE attempt_id=? AND (event_type IN
                     ('runtime-event','model-terminal','tool-proposed','guard-finished','execution-quiescent','validation-failed')
-                 ORDER BY sequence_no DESC LIMIT 16
-                """,attempt);
+                    OR (? AND event_type IN ('workspace-lock','model-request','native-turn-started','guard-start',
+                        'validation-passed','delivery-pending','progress-stalled','progress-review')))
+                 ORDER BY sequence_no DESC LIMIT ?
+                """,(row,index)->{
+            Map<?,?> payload=repo.decode(row.getString("payload_json"),Map.class);
+            Map<String,Object> event=new LinkedHashMap<>();
+            event.put("sequence_no",row.getLong("sequence_no"));
+            event.put("event_type",row.getString("event_type"));
+            event.put("occurred_ms",row.getLong("occurred_ms"));
+            event.put("status",payload.get("status"));
+            event.put("code",payload.get("code"));
+            event.put("tool",payload.containsKey("toolName")?payload.get("toolName"):payload.get("tool"));
+            event.put("stage",payload.get("runtimeEvent"));
+            return event;
+        },attempt,timeline,timeline?200:16);
     }
 
     @Transactional(readOnly=true) public TaskProgress taskProgress(String task,String attempt,String actor) {

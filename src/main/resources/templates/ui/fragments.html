@@ -7,9 +7,8 @@
   <div class="desktop-dock" role="group" aria-label="Main navigation">
     <a data-console-icon="desktop" href="/ui" th:attr="aria-current=${active == 'desktop' ? 'page' : null}" th:text="${canOperate ? 'Operations' : 'System overview'}">System overview</a>
     <a th:if="${canOperate or canApprove}" data-console-icon="questions" href="/ui/questions" th:attr="aria-current=${active == 'questions' ? 'page' : null}">Pending work</a>
-    <a th:if="${canOperate}" data-console-icon="goals" href="/ui/client-work" th:attr="aria-current=${active == 'client-work' ? 'page' : null}">Client work</a>
+    <a th:if="${canOperate}" data-console-icon="goals" href="/ui/issues" th:attr="aria-current=${active == 'issues' ? 'page' : null}">Issues</a>
     <a th:if="${canOperate}" data-console-icon="tasks" href="/ui/tasks" th:attr="aria-current=${active == 'tasks' ? 'page' : null}">Tasks</a>
-    <a data-console-icon="workflows" href="/ui/workflows" th:attr="aria-current=${active == 'workflows' ? 'page' : null}">Workflows</a>
     <a data-console-icon="workers" href="/ui/workers" th:attr="aria-current=${active == 'workers' ? 'page' : null}">Employees</a>
   </div>
   <details class="desktop-menu" data-desktop-menu><summary>All pages</summary>
@@ -17,10 +16,10 @@
   <div class="desktop-menu-group" role="group" aria-label="Day-to-day work"><span>Day-to-day work</span>
   <a th:classappend="${active == 'desktop' ? 'active' : ''}" data-console-icon="desktop" href="/ui" th:text="${canOperate ? 'Operations' : 'System overview'}">System overview</a>
   <a th:if="${canOperate or canApprove}" th:classappend="${active == 'questions' ? 'active' : ''}" data-console-icon="questions" href="/ui/questions">Pending work</a>
+  <a th:if="${canOperate}" th:classappend="${active == 'issues' ? 'active' : ''}" data-console-icon="goals" href="/ui/issues">Issues</a>
   <a th:if="${canOperate}" th:classappend="${active == 'client-work' ? 'active' : ''}" data-console-icon="goals" href="/ui/client-work">Client work</a>
   <a th:if="${canOperate}" th:classappend="${active == 'tasks' ? 'active' : ''}" data-console-icon="tasks" href="/ui/tasks">Tasks</a>
-  <a th:if="${canOperate}" th:classappend="${active == 'direct-tasks' ? 'active' : ''}" data-console-icon="tasks" href="/ui/direct-tasks">Direct tasks</a>
-  <a th:classappend="${active == 'workflows' ? 'active' : ''}" data-console-icon="workflows" href="/ui/workflows">Workflows</a>
+  <a th:if="${canOperate}" th:classappend="${active == 'schedules' ? 'active' : ''}" data-console-icon="tasks" href="/ui/schedules">定时任务</a>
   <a th:if="${canOperate}" th:classappend="${active == 'discussions' ? 'active' : ''}" data-console-icon="questions" href="/ui/discussions">Discussions</a>
   </div>
   <div class="desktop-menu-group" role="group" aria-label="Team and capabilities"><span>Team and capabilities</span>
@@ -36,6 +35,7 @@
   </div>
   <div class="desktop-window-tray" data-desktop-windows role="group" aria-label="Minimized windows" hidden></div>
   <div class="desktop-account">
+    <a th:if="${consoleAuthEnabled and canOperate}" class="btn ghost small-btn" href="/ui/telegram">Telegram</a>
     <span th:text="${consoleAuthEnabled ? consoleRole : 'Local access'}">Local access</span>
     <a th:unless="${consoleAuthEnabled}" class="btn ghost small-btn" href="/ui/login">Sign in</a>
     <form th:if="${consoleAuthEnabled and !consoleLocalMode}" action="/ui/logout" method="post">

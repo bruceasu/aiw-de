@@ -53,7 +53,7 @@ public final class ActionPermissionContract {
     }
     public static Set<Scope> scopes(ActionScope.Action action) {
         return switch(action) {
-            case A13 -> Set.of(Scope.ALL);
+            case A13,TASK_CREATE,ISSUE_WRITE -> Set.of(Scope.ALL);
             case A14,A15 -> Set.of(Scope.ALL,Scope.WORKER);
             case A03,A11_APPROVE,A11_REJECT,A12_CREATE,A12_EXECUTE,A19_ANSWER -> Set.of(Scope.ALL,Scope.PLAN,Scope.TASK);
             default -> Set.of(Scope.ALL,Scope.PLAN);

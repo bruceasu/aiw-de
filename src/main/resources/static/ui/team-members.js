@@ -208,19 +208,25 @@
       if(!work.length&&!runs.length)card.append(node('p',t('No assigned work in this snapshot'),'help'));
       for(const item of work.slice(0,3)){
         const state=['CLAIMED','RUNNING','YIELDING'].includes(item.state)?'Running':item.state==='WAITING_INPUT'?'Waiting':'Ready';
-        const link=node('a',t(state)+' · '+item.title);link.href=item.goal_id?'/ui/discussions/goal?goal='+encodeURIComponent(item.goal_id):'/ui/workflows?execution='+encodeURIComponent(item.run_id);link.dataset.i18nSkip='';card.append(link);if(item.run_id)seen.add(item.run_id);
+        const link=node('a',t(state)+' · '+item.title);link.href=item.goal_id?'/ui/discussions/goal?goal='+encodeURIComponent(item.goal_id)
+          :item.run_id?'/ui/tasks?execution='+encodeURIComponent(item.run_id):'/ui/tasks?task='+encodeURIComponent(item.task_id);link.dataset.i18nSkip='';card.append(link);if(item.run_id)seen.add(item.run_id);
         if(item.last_heartbeat_at_epoch_ms&&data.observedAt-item.last_heartbeat_at_epoch_ms>90000)card.append(node('p',t('Connection issue; process state is unconfirmed'),'help'));
       }
-      for(const run of runs.filter(r=>!seen.has(r.run_id)).slice(0,3)){const link=node('a',t('Linked workflow')+' · '+run.run_id);link.href='/ui/workflows?execution='+encodeURIComponent(run.run_id);card.append(link);}
+      for(const run of runs.filter(r=>!seen.has(r.run_id)).slice(0,3)){const link=node('a',t('Linked workflow')+' · '+run.run_id);link.href='/ui/tasks?execution='+encodeURIComponent(run.run_id);card.append(link);}
       if(work.length>3)card.append(node('p',t('Current work shown')+': 3 / '+work.length,'help'));
       const actions=node('div',null,'workers-heading');
       actions.append(button('Review outcomes',()=>openReviews(member)));
+      if(factory && member.state==='ACTIVE'){
+        const trial=raw('a','用此角色建立任务','btn primary');
+        trial.href='/ui/tasks?member='+encodeURIComponent(member.id)+'#task-create';
+        actions.prepend(trial);
+      }
       if(member.state!=='ARCHIVED'){
         actions.append(button('Edit',()=>edit(member.id)),button(member.state==='ACTIVE'?'Stop accepting work':'Resume accepting work',()=>change(member,member.state==='ACTIVE'?'stop':'resume')),
           button('Dissolve member',()=>change(member,'archive')));
       }
       actions.append(button('Execution history (latest 100)',async()=>{histories.set(member.id,{rows:await request('/'+encodeURIComponent(member.id)+'/history'),open:true});render();}),button('Export profile and notes',()=>exportMember(member.id)),button('Close details',()=>{window.aiwDesktopWindow?.close(detail);detailId=null;render();$('[data-team-search]').focus();}));card.append(actions);
-      if(histories.has(member.id)){const history=histories.get(member.id),details=node('details');details.open=history.open;details.ontoggle=()=>history.open=details.open;details.append(node('summary',t('Execution history (latest 100)')));for(const run of history.rows){const link=raw('a',t(run.state)+' · '+(run.title||run.id));link.href='/ui/workflows?execution='+encodeURIComponent(run.id);details.append(link,node('br'));}if(!history.rows.length)details.append(node('p',t('No execution history'),'help'));card.append(details);}detail.append(card);
+      if(histories.has(member.id)){const history=histories.get(member.id),details=node('details');details.open=history.open;details.ontoggle=()=>history.open=details.open;details.append(node('summary',t('Execution history (latest 100)')));for(const run of history.rows){const link=raw('a',t(run.state)+' · '+(run.title||run.id));link.href='/ui/tasks?'+(run.kind==='TASK'?'task=':'execution=')+encodeURIComponent(run.id);details.append(link,node('br'));}if(!history.rows.length)details.append(node('p',t('No execution history'),'help'));card.append(details);}detail.append(card);
     }
     controls();
   }
@@ -236,9 +242,9 @@
     if(evidence.reported===review.humanVerdict)return 'Agreement';
     return evidence.reported==='PASS'?'False pass':'False repair';
   }
-  function reviewLink(runId,label){
+  function reviewLink(runId,label,taskId){
     const link=raw('a',label);
-    link.href='/ui/workflows?execution='+encodeURIComponent(runId);
+    link.href=taskId?'/ui/tasks?task='+encodeURIComponent(taskId):'/ui/tasks?execution='+encodeURIComponent(runId);
     link.target='_blank';link.rel='noopener';
     return link;
   }
@@ -281,7 +287,7 @@
       });
       row.dataset.attempt=e.attemptId;
       const preview=e.failureCode||e.failureCategory||e.summary||'';
-      row.append(raw('span',e.node+' · #'+e.attemptNo+' · '+t(reviewLabel(item))),
+      row.append(raw('span',(e.node||t('Task'))+' · #'+e.attemptNo+' · '+t(reviewLabel(item))),
         raw('span',preview.slice(0,100),'review-preview'),raw('small',reviewDate(e.finishedMs)));
       list.append(row);
     }
@@ -300,7 +306,8 @@
     const {evidence:e,review}=item;
     const failed=e.reported==='FAILED',archived=reviewing.member.state==='ARCHIVED';
     const heading=node('div',null,'workers-heading'),source=node('details',null,'review-source'),ids=node('dl');
-    heading.append(raw('h3',e.node+' · '+t('Attempt')+' #'+e.attemptNo),reviewLink(e.runId,t('Open execution')+' ↗'));
+    heading.append(raw('h3',[e.node,t('Attempt')+' #'+e.attemptNo].filter(Boolean).join(' · ')),
+      reviewLink(e.runId,t('Open execution')+' ↗',e.runId?null:e.taskId));
     for(const [label,value] of [['Workflow ID',e.runId],['Task ID',e.taskId],['Attempt ID',e.attemptId],
         ['Instruction revision',e.instructionRevision],['Model profile version',e.profileVersion],['Result revision',e.resultRevision]]){
       if(value!=null)ids.append(node('dt',t(label)),raw('dd',value));
@@ -365,7 +372,7 @@
     rationale.required=true;rationale.rows=2;rationale.maxLength=1000;rationale.value=values?.rationale||'';
     lesson.rows=2;lesson.maxLength=2000;lesson.value=values?.lesson||'';
     field('Reason and acceptance criterion',rationale);field('Lesson for similar tasks (optional)',lesson);
-    if(!failed)editor.append(node('p',t('A false pass excludes this task from future automatic lesson recall. Existing assignments and Skill versions stay unchanged.'),'help'));
+    if(!failed&&e.runId)editor.append(node('p',t('A false pass excludes this task from future automatic lesson recall. Existing assignments and Skill versions stay unchanged.'),'help'));
     const save=node('button',t('Save review'),'btn primary');save.type='submit';editor.append(save);
     const currentDraft=()=>({humanVerdict:failed?'FAILED':choice.value,rationale:rationale.value,lesson:lesson.value});
     editor.oninput=()=>{reviewing.dirty=true;};
@@ -406,7 +413,7 @@
     if(index<0&&entries.length>=8)throw new Error('Select up to eight experiences');
     if(index>=0&&entries[index].review.revision===review.revision)throw new Error('This lesson is already in the member profile');
     if(index>=0&&!window.confirm(t('Replace the previously adopted revision of this lesson in the draft?')))return;
-    entries[index<0?entries.length:index]={sourceRun:evidence.runId,text:review.lesson,review:{attemptId:evidence.attemptId,revision:review.revision}};
+    entries[index<0?entries.length:index]={sourceRun:evidence.runId||evidence.taskId,text:review.lesson,review:{attemptId:evidence.attemptId,revision:review.revision}};
     reviewDialog.close();window.aiwDesktopWindow?.close(form);show(profile);
     status('Review the lesson and save the member to use it on future assignments.');
   }
@@ -459,7 +466,7 @@
     const reason=state.selected===0?t('Built-in baseline'):(selected?.reason||state.content.reason);
     details.append(selector,node('p',t('Version')+' '+state.selected+' · '+t('Reason')+': '+reason,'help'));
     if(selected?.sourceTaskId)details.append(node('p',t('Source task')+': '+selected.sourceTaskId,'help'));
-    if(selected?.sourceRunId){const link=raw('a',t('Source Plan')+': '+selected.sourceRunId);link.href='/ui/workflows?execution='+encodeURIComponent(selected.sourceRunId);link.target='_blank';link.rel='noopener';details.append(link);}
+    if(selected?.sourceRunId){const link=raw('a',t('Source Plan')+': '+selected.sourceRunId);link.href='/ui/tasks?execution='+encodeURIComponent(selected.sourceRunId);link.target='_blank';link.rel='noopener';details.append(link);}
     details.append(raw('pre',skillDiff(state.previous?.content||null,state.content.content),'team-skill-diff'));
     if(member.state!=='ARCHIVED'&&state.selected!==state.history.currentVersion)details.append(button('Restore this version',async()=>{
       await request('/'+encodeURIComponent(member.id)+'/skills/'+encodeURIComponent(state.ref)+'/restore',{expectedVersion:state.history.currentVersion,targetVersion:state.selected});
@@ -514,7 +521,7 @@
       input.value=item.text;input.maxLength=2000;input.readOnly=!!item.review;input.required=!item.review;
       input.setAttribute('aria-label',t(item.review?'Reviewed lesson':'Review and correct this experience'));
       input.oninput=()=>item.text=input.value;
-      row.append(reviewLink(item.sourceRun,item.sourceRun));
+      row.append(reviewLink(item.sourceRun,item.sourceRun,item.sourceRun.startsWith('task-')?item.sourceRun:null));
       if(item.review)row.append(raw('span',[t('Reviewed lesson'),item.review.attemptId,'v'+item.review.revision].join(' · '),'help'));
       row.append(input,button('Remove experience',()=>{experiences.splice(index,1);renderExperience();}));target.append(row);
     });

@@ -32,6 +32,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class TaskExecutionService {
+    @Autowired
+    private me.asu.aidev.approval.telegram.TelegramAccount telegramAccount;
     @org.springframework.beans.factory.annotation.Autowired
     private me.asu.aidev.execution.tools.SharedToolAccess sharedToolAccess;
     @Autowired private me.asu.aidev.execution.config.FactoryTaskProfiles factoryProfiles;
@@ -309,6 +311,12 @@ public class TaskExecutionService {
             tasks.recordControlEvent(UUID.randomUUID().toString(), taskId, null, "TASK_CANCELLED", actor, reason, false, now);
             return;
         }
+        if (task.state() == TaskState.WAITING_INPUT) {
+            if (!tasks.transitionState(taskId, TaskState.WAITING_INPUT, TaskState.CANCELLED, now))
+                throw new IllegalStateException("Task state changed");
+            tasks.recordControlEvent(UUID.randomUUID().toString(), taskId, null, "TASK_CANCELLED", actor, reason, false, now);
+            return;
+        }
         if (task.state() != TaskState.CLAIMED && task.state() != TaskState.RUNNING)
             throw new IllegalStateException("Task is no longer active");
         var lease = tasks.findLease(taskId).orElseThrow();
@@ -337,6 +345,8 @@ public class TaskExecutionService {
         }
         var now = clock.instant();
         var attemptId = attempts.findAttemptId(leaseToken).orElseThrow(() -> new IllegalStateException("execution attempt not found"));
+        if (sharedToolAccess != null && task.requiredCapabilities().contains(me.asu.aidev.execution.tools.SharedToolAccess.CAPABILITY))
+            sharedToolAccess.requireSettled(taskId.value());
         if (!attempts.acknowledgeStop(leaseToken, workerId, now)) {
             throw new IllegalStateException("stop was not requested for this Worker attempt");
         }
@@ -456,10 +466,14 @@ public class TaskExecutionService {
         assertExecutionAllowed(taskBeforeCompletion);
         if(sharedToolAccess!=null&&taskBeforeCompletion.requiredCapabilities().contains(me.asu.aidev.execution.tools.SharedToolAccess.CAPABILITY))
             sharedToolAccess.requireSettled(taskId.value());
-        if(taskBeforeCompletion.requiredCapabilities().contains(me.asu.aidev.workflow.application.WorkflowRuns.REQUIRED_CHECKS)) {
+        if(taskBeforeCompletion.requiredCapabilities().contains(me.asu.aidev.execution.guard.TaskChecks.CAPABILITY)) {
             if(completionReport==null)throw new IllegalStateException("Completion report required for mandatory checks");
-            if(completionReport.verdict()==me.asu.aidev.execution.domain.CompletionVerdict.PASS)
-                unifiedWorkflows.getObject().requireCheckPasses(taskBeforeCompletion,guardLease(workerId,leaseToken).attemptId());
+            if(completionReport.verdict()==me.asu.aidev.execution.domain.CompletionVerdict.PASS) {
+                String attempt = guardLease(workerId,leaseToken).attemptId();
+                if (me.asu.aidev.work.application.WorkTaskService.direct(taskBeforeCompletion))
+                    guard.requireTaskCheckPasses(taskBeforeCompletion, attempt);
+                else unifiedWorkflows.getObject().requireCheckPasses(taskBeforeCompletion, attempt);
+            }
         }
         var taskType = taskBeforeCompletion.type();
         if ((taskType == me.asu.aidev.work.domain.TaskType.CODE_REVIEW
@@ -505,6 +519,9 @@ public class TaskExecutionService {
         List<TaskId> generated = completionDispatcher.dispatch(
                 new TaskCompletionContext(completedTask, workspaceResult, completionReport));
         List<TaskId> newlyReady = dependencyResolver.refreshDependents(taskId);
+        if(telegramAccount!=null && me.asu.aidev.work.application.WorkTaskService.direct(completedTask))
+            attempts.findAttemptId(leaseToken).ifPresent(attempt->telegramAccount.enqueue(completedTask,attempt.value(),
+                    completionReport==null?null:completionReport.summary()));
         return new TaskCompletionResult(taskId, newlyReady, generated);
     }
 
@@ -567,6 +584,8 @@ public class TaskExecutionService {
         for (TaskFailureListener listener : failureListeners) {
             listener.onFailed(failedTask, failureReason);
         }
+        if(telegramAccount!=null && me.asu.aidev.work.application.WorkTaskService.direct(failedTask))
+            attempts.findAttemptId(leaseToken).ifPresent(attempt->telegramAccount.enqueue(failedTask,attempt.value(),category));
     }
 
     private void assertExecutionAllowed(me.asu.aidev.work.domain.WorkTask task) {
@@ -598,8 +617,10 @@ public class TaskExecutionService {
         guard.serializePlan(plan);
         for(var pending:guard.completions(plan)) {
             var id=new TaskId(String.valueOf(pending.get("task_id")));guard.serialize(id.value());
-            if(!guard.mayAdvance(id.value())) return;
             var task=tasks.find(id).orElseThrow();
+            // A settled standalone Task has no further steps under its own budget. Its result
+            // can unlock a separate Task even when there is no exposure left for a new attempt.
+            if(!me.asu.aidev.work.application.WorkTaskService.direct(task) && !guard.mayAdvance(id.value())) return;
             String attempt=String.valueOf(pending.get("attempt_id"));
             guard.completionApplied(attempt);
             if(!guard.latestAttempt(id.value(),attempt)) continue;

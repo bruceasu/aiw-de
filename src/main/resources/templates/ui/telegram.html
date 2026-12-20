@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="csrf-token" th:content="${csrfToken}">
+  <title>Telegram · AIW:DE</title>
+  <link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css">
+  <script src="/ui/appearance.js"></script>
+  <script th:if="${canManageTelegram}" src="/ui/telegram.js?v=2" defer></script>
+</head>
+<body><div class="app">
+  <nav th:replace="~{ui/fragments :: nav('telegram')}"></nav>
+  <main class="main"><header th:replace="~{ui/fragments :: topbar('Telegram','')}"></header>
+    <div class="content module-stack">
+      <section class="card" th:unless="${canManageTelegram}">
+        <h2>登录后管理 Telegram</h2>
+        <p>只有已登录的 Plane 管理员可以更改 Bot 或绑定私聊。</p>
+        <a class="btn primary" href="/ui/login?next=/ui/telegram">登录 Plane</a>
+      </section>
+      <section class="card" th:if="${canManageTelegram}">
+        <h2>Bot 设置</h2>
+        <form id="telegram-settings">
+          <label><input type="checkbox" id="telegram-enabled"> 使用 Telegram Bot</label>
+          <label class="field">Bot Token
+            <input id="telegram-token" type="password" autocomplete="new-password" maxlength="125">
+          </label>
+          <p class="help" id="telegram-token-note"></p>
+          <button id="telegram-save" type="submit" class="btn primary">保存设置</button>
+        </form>
+        <p id="telegram-status" role="status">正在读取账号状态…</p>
+      </section>
+      <section class="card" th:if="${canManageTelegram}">
+        <h2>账号私聊</h2>
+        <div class="form-actions">
+          <button id="telegram-link" type="button" class="btn primary" hidden>绑定 Telegram</button>
+          <button id="telegram-unlink" type="button" class="btn ghost" hidden>解除绑定</button>
+          <button id="telegram-refresh" type="button" class="btn ghost">刷新状态</button>
+        </div>
+        <div id="telegram-pairing" hidden>
+          <p><a id="telegram-open" class="btn primary" target="_blank" rel="noopener noreferrer" hidden>打开 Bot 私聊并点 Start</a></p>
+          <div id="telegram-fallback" hidden>
+            <label class="field">如果链接无法打开，可向 Bot 私聊发送这条指令
+              <input id="telegram-command" readonly autocomplete="off">
+            </label>
+          </div>
+          <form id="telegram-verification">
+            <label class="field">Bot 发给你的六位验证码
+              <input id="telegram-code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" required>
+            </label>
+            <button id="telegram-verify" type="submit" class="btn primary">确认绑定</button>
+          </form>
+        </div>
+        <p class="help">普通任务完成或失败后会通知已绑定的私聊。发送 <code>/task 任务说明</code> 可起草任务，再按 Bot 提示确认。</p>
+      </section>
+    </div>
+  </main>
+</div><script src="/ui/console.js" defer></script></body>
+</html>

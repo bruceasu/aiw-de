@@ -12,22 +12,19 @@ import static me.asu.aidev.questions.QuestionContract.*;
 @Service
 public class TelegramQuestions {
     private final AuthorityRepository repo;private final AuthorityBoundary boundary;private final FormalQuestions questions;
+    private final me.asu.aidev.approval.telegram.TelegramAccount accounts;
     private final SecureRandom random=new SecureRandom();
-    public TelegramQuestions(AuthorityRepository repo,AuthorityBoundary boundary,FormalQuestions questions) {this.repo=repo;this.boundary=boundary;this.questions=questions;}
+    public TelegramQuestions(AuthorityRepository repo,AuthorityBoundary boundary,FormalQuestions questions,
+                             me.asu.aidev.approval.telegram.TelegramAccount accounts) {
+        this.repo=repo;this.boundary=boundary;this.questions=questions;this.accounts=accounts;
+    }
     public record Send(String id,String chatId,String text,List<String> options,String nonce) {}
     @Transactional public Object manage(String plan,String operation,Binding input,String questionId) {
         boundary.lock();String owner=questions.owner(plan);
         questions.readHuman(owner); // Binding this owner's private channel grants no business action.
-        var previous=repo.jdbc().queryForList("SELECT * FROM question_telegram_binding WHERE owner_id=?",owner);
+        var previous=accounts.verifiedOwner(owner)?repo.jdbc().queryForList("SELECT * FROM question_telegram_binding WHERE owner_id=?",owner):List.of();
         if(operation.equals("read")) return Map.of("bindings",previous,"deliveries",repo.jdbc().queryForList("SELECT id,question_id,state,message_id,expires_ms FROM question_telegram_outbox WHERE owner_id=? ORDER BY expires_ms DESC LIMIT 100",owner));
-        if(Set.of("bind","unbind").contains(operation)) {
-            if(operation.equals("bind")&&input==null) throw new IllegalArgumentException("Explicit private binding required");
-            long generation=previous.isEmpty()?1:((Number)previous.getFirst().get("generation")).longValue()+1;
-            var b=input==null?new Binding(String.valueOf(previous.getFirst().get("user_id")),String.valueOf(previous.getFirst().get("chat_id"))):input;
-            repo.jdbc().update("INSERT INTO question_telegram_binding VALUES(?,?,?,?,?,?) ON CONFLICT(owner_id) DO UPDATE SET actor=excluded.actor,user_id=excluded.user_id,chat_id=excluded.chat_id,generation=excluded.generation,enabled=excluded.enabled",owner,boundary.human(),b.userId(),b.privateChatId(),generation,operation.equals("bind"));
-            repo.jdbc().update("UPDATE question_telegram_outbox SET state='INVALIDATED' WHERE owner_id=? AND state<>'INVALIDATED'",owner);
-            repo.audit("PLAN:"+plan,null,null,boundary.human(),"QUESTION_TELEGRAM_"+operation.toUpperCase(Locale.ROOT),"bindingGeneration="+generation);return Map.of("state",operation,"generation",generation);
-        }
+        if(Set.of("bind","unbind").contains(operation)) throw new IllegalArgumentException("Manage Telegram in the signed-in account settings.");
         if(!operation.equals("send")) throw new IllegalArgumentException("Unknown Telegram operation");
         var q=questions.get(questionId);if(!owner.equals(q.ownerId())||q.state()!=State.OPEN) throw new IllegalStateException("Current open question required");
         questions.human(owner,q.kind()==Kind.AUTHORIZATION?"A18_BUDGET":"A19_ANSWER");
@@ -37,7 +34,10 @@ public class TelegramQuestions {
         repo.jdbc().update("INSERT INTO question_telegram_outbox VALUES(?,?,?,?,?,?,?,'READY',NULL)",id,owner,questionId,q.requestVersion(),b.get("generation"),AuthorityRepository.hash(id),System.currentTimeMillis()+900_000);
         return Map.of("deliveryId",id,"state","READY");
     }
-    private Map<String,Object> binding(String owner) {var b=repo.jdbc().queryForMap("SELECT * FROM question_telegram_binding WHERE owner_id=?",owner);if(!AuthorityRepository.flag(b.get("enabled"))) throw new SecurityException("Current Telegram binding required");return b;}
+    private Map<String,Object> binding(String owner) {
+        if(!accounts.verifiedOwner(owner))throw new SecurityException("Current Telegram binding required");
+        return repo.jdbc().queryForMap("SELECT * FROM question_telegram_binding WHERE owner_id=? AND enabled=TRUE",owner);
+    }
     @Transactional public Send prepare(String id) {
         boundary.lock();var r=repo.jdbc().queryForMap("SELECT * FROM question_telegram_outbox WHERE id=?",id);
         if(!r.get("state").equals("READY")) return null;
@@ -103,7 +103,8 @@ public class TelegramQuestions {
     }
     private Question correlated(Map<String,Object> p){
         var b=repo.jdbc().queryForMap("SELECT * FROM question_telegram_binding WHERE chat_id=? AND user_id=? AND enabled=TRUE",p.get("chat"),p.get("user"));
-        String owner=String.valueOf(b.get("owner_id"));var rows=p.containsKey("tokenDigest")?
+        String owner=String.valueOf(b.get("owner_id"));if(!accounts.verifiedOwner(owner))throw new SecurityException("Current Telegram binding required");
+        var rows=p.containsKey("tokenDigest")?
                 repo.jdbc().queryForList("SELECT * FROM question_telegram_outbox WHERE owner_id=? AND token_digest=? AND message_id=? AND state='DELIVERED'",owner,p.get("tokenDigest"),p.get("message")):
                 repo.jdbc().queryForList("SELECT * FROM question_telegram_outbox WHERE owner_id=? AND message_id=? AND state='DELIVERED'",owner,p.get("replyTo"));
         if(rows.size()!=1) throw new SecurityException("Unknown question correlation");var r=rows.getFirst();var q=questions.get(String.valueOf(r.get("question_id")));

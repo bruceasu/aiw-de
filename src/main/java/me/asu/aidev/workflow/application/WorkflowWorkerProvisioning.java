@@ -3,7 +3,6 @@ package me.asu.aidev.workflow.application;
 import java.time.Instant;
 import java.util.*;
 import me.asu.aidev.execution.config.AgentFactorySettings;
-import me.asu.aidev.execution.config.ManagedWorkerProvisioner;
 import me.asu.aidev.work.domain.TaskId;
 import me.asu.aidev.work.port.WorkTaskRepository;
 import me.asu.aidev.worker.domain.WorkerLiveness;
@@ -39,10 +38,9 @@ public class WorkflowWorkerProvisioning {
     private final WorkTaskRepository tasks;
     private final JdbcRecommendationRepository workers;
     private final AgentFactorySettings settings;
-    private final ManagedWorkerProvisioner provisioner;
     public WorkflowWorkerProvisioning(JdbcTemplate jdbc,WorkTaskRepository tasks,JdbcRecommendationRepository workers,
-            AgentFactorySettings settings,ManagedWorkerProvisioner provisioner) {
-        this.jdbc=jdbc;this.tasks=tasks;this.workers=workers;this.settings=settings;this.provisioner=provisioner;
+            AgentFactorySettings settings) {
+        this.jdbc=jdbc;this.tasks=tasks;this.workers=workers;this.settings=settings;
     }
     private void diagnoseFailedTasks() {
         var failed=jdbc.queryForList("""
@@ -119,7 +117,7 @@ public class WorkflowWorkerProvisioning {
                 task=tasks.find(new TaskId(id)).orElseThrow();
                 var fixed=runtimeProfiles==null?null:runtimeProfiles.read(task);
                 var config=fixed==null?defaults:fixed.settings();
-                if(config==null||!config.automaticWorkers())continue;
+                if(config==null)continue;
                 if(runtimeProfiles!=null&&!runtimeProfiles.workspaceAvailable(task,false)) {
                     pending.put(id,new Preparation(id,task.subjectId(),"BLOCKED","The working location is unavailable or overlaps an execution still holding its resources."));
                     continue;
@@ -162,11 +160,9 @@ public class WorkflowWorkerProvisioning {
                     if(frozen&&incompatible) {
                         pending.put(id,new Preparation(id,task.subjectId(),"BLOCKED","此后继任务固定到原生 Worker 配置和交接存储；当前在线配置不匹配。恢复相同 Worker 配置，或明确创建新计划；不会自动切换模型。"));continue;
                     }
-                    boolean commandRequired=required.contains("guarded-command-v1");
-                    String launchRole=Set.of("general","workspace").contains(role)?"task":role;
-                    var result=provisioner.requestWorkflow(task.repositoryRef(),config.runtime(),launchRole,
-                            task.requiredCapabilities().contains(me.asu.aidev.execution.guard.GuardContract.CAPABILITY),commandRequired,fixed);
-                    pending.put(id,new Preparation(id,task.subjectId(),result.starting()?"STARTING":"BLOCKED",result.message()));
+                    pending.put(id,new Preparation(id,task.subjectId(),"BLOCKED",compatible.isEmpty()
+                            ?"Connect a Worker with the required capabilities."
+                            :"All compatible Workers are busy."));
                 } else pending.remove(id);
             } catch(RuntimeException error) {
                 if(task!=null) pending.put(id,new Preparation(id,task.subjectId(),"BLOCKED","Worker preparation failed; check the Agent factory status."));

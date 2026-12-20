@@ -16,15 +16,15 @@
       <details th:if="${canOperate}" class="operations-side operations-queue" open>
         <summary>Work queue</summary>
         <nav class="operations-side-body operations-actions" aria-label="Task navigation">
-          <a href="/ui/direct-tasks">Tasks</a>
-          <a href="/ui/tasks">Execution history</a>
+          <a href="/ui/tasks">Tasks</a>
+          <a href="/ui/issues">Issues</a>
           <a href="/ui/client-work">Client work</a>
         </nav>
       </details>
       <section th:if="${canOperate}" class="operations-main" aria-labelledby="operations-main-title">
         <h2 id="operations-main-title">Tasks</h2>
         <div class="operations-actions">
-          <a class="btn primary" href="/ui/direct-tasks#direct-create">Create task</a>
+          <a class="btn primary" href="/ui/tasks#task-create">Create task</a>
           <a class="operations-work" href="/ui/workers#fleet-ready">
             <strong>Ready tasks</strong><span th:text="${fleet.backlog.ready}">0</span>
           </a>

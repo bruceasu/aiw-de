@@ -20,6 +20,11 @@ public class AuthorityHttpConfiguration implements WebMvcConfigurer {
         return path.startsWith("/api/r1/worker-protocol/");
     }
     private boolean agentMachine(String method,String path) {
+        if(method.equals("POST") && path.equals("/tasks")) return true;
+        if(method.equals("GET") && (path.equals("/issues") || path.matches("/issues/[0-9a-f-]{36}"))) return true;
+        if(method.equals("POST") && (path.equals("/issues") || path.matches("/issues/[0-9a-f-]{36}/(updates|tasks)"))) return true;
+        if(method.equals("GET") && (path.matches("/tasks/task-[0-9a-f-]{36}")
+                || path.matches("/tasks/by-request/[0-9a-f-]{36}"))) return true;
         if(method.equals("GET")&&path.matches("/goal-proposals/[0-9a-f-]{36}/(progress|assignment)"))return true;
         if(method.equals("POST")&&path.matches("/goal-proposals/[0-9a-f-]{36}/(review|answer|assign|attachment-chunks)"))return true;
         if(method.equals("GET")&&(Set.of("/discussions","/discussions/topics").contains(path)

@@ -43,7 +43,7 @@ public class GoalController {
     }
     @GetMapping("/ui/goals") public String formerPool(@RequestParam(required=false) String goal, HttpSession session) {
         actor(session);
-        return goal==null || goal.isBlank() ? "redirect:/ui/direct-tasks"
+        return goal==null || goal.isBlank() ? "redirect:/ui/tasks"
                 : "redirect:/ui/discussions/goal?goal="+org.springframework.web.util.UriUtils.encodeQueryParam(goal,java.nio.charset.StandardCharsets.UTF_8);
     }
     @GetMapping("/ui/discussions/goal") public String page(HttpSession session,@RequestParam String goal) {

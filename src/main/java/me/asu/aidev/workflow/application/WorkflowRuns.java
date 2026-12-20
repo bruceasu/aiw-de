@@ -33,7 +33,7 @@ import me.asu.aidev.execution.tools.SharedToolAccess;
 public class WorkflowRuns {
     private static final String LIVE_IMAGES="workflow-input-images-v1";
     private static final String AGENT_PROJECT_REQUEST="agent-project:";
-    public static final String REQUIRED_CHECKS = "required-command-checks-v1";
+    public static final String REQUIRED_CHECKS = me.asu.aidev.execution.guard.TaskChecks.CAPABILITY;
     @org.springframework.beans.factory.annotation.Autowired
     private me.asu.aidev.workflow.jdbc.JdbcWorkflowTaskReadRepository taskReadRepository;
     @org.springframework.beans.factory.annotation.Autowired private ObjectProvider<WorkflowPlanArchiveService> archives;
@@ -127,18 +127,7 @@ public class WorkflowRuns {
             if(kind==Kind.ASK && next!=null && !branches.isEmpty()) throw new IllegalArgumentException("Choose a text answer or explicit options");
         }
     }
-    public record Material(String kind,String title,String content,String digest) {
-        public Material {
-            if(!Set.of("skill","knowledge").contains(kind))throw new IllegalArgumentException("Choose a method or reference source");
-            title=text(title,160);
-            if(content==null||content.isBlank()||content.indexOf(0)>=0||content.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>131072)
-                throw new IllegalArgumentException("A text source must contain 1 to 128 KiB");
-            String actual=AuthorityRepository.hash(content);
-            if(digest!=null&&!digest.equals(actual))throw new IllegalArgumentException("Source digest differs from content");
-            digest=actual;
-        }
-    }
-    public record Spec(String title,String goal,String entry,List<Node> nodes,List<Material> sources,List<GuardContract.Command> commands,
+    public record Spec(String title,String goal,String entry,List<Node> nodes,List<TaskMaterial> sources,List<GuardContract.Command> commands,
                        @JsonSetter(nulls=Nulls.AS_EMPTY) boolean autonomousShell,
                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
                        @JsonSetter(nulls=Nulls.AS_EMPTY) boolean simpleTask,
@@ -148,21 +137,21 @@ public class WorkflowRuns {
                        Map<String,List<Image>> nodeImages,
                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
                        @JsonSetter(nulls=Nulls.AS_EMPTY) boolean checkBrief) {
-        public Spec(String title,String goal,String entry,List<Node> nodes,List<Material> sources,List<GuardContract.Command> commands,
+        public Spec(String title,String goal,String entry,List<Node> nodes,List<TaskMaterial> sources,List<GuardContract.Command> commands,
                     boolean autonomousShell,boolean simpleTask,List<Image> images,Map<String,List<Image>> nodeImages) {
             this(title,goal,entry,nodes,sources,commands,autonomousShell,simpleTask,images,nodeImages,false);
         }
-        public Spec(String title,String goal,String entry,List<Node> nodes,List<Material> sources,List<GuardContract.Command> commands,boolean autonomousShell,boolean simpleTask){
+        public Spec(String title,String goal,String entry,List<Node> nodes,List<TaskMaterial> sources,List<GuardContract.Command> commands,boolean autonomousShell,boolean simpleTask){
             this(title,goal,entry,nodes,sources,commands,autonomousShell,simpleTask,List.of(),Map.of());
         }
-        public Spec(String title,String goal,String entry,List<Node> nodes,List<Material> sources,List<GuardContract.Command> commands,boolean autonomousShell){
+        public Spec(String title,String goal,String entry,List<Node> nodes,List<TaskMaterial> sources,List<GuardContract.Command> commands,boolean autonomousShell){
             this(title,goal,entry,nodes,sources,commands,autonomousShell,false);
         }
-        public Spec(String title,String goal,String entry,List<Node> nodes,List<Material> sources,List<GuardContract.Command> commands){this(title,goal,entry,nodes,sources,commands,false);}
-        public Spec(String title,String goal,String entry,List<Node> nodes,List<Material> sources){this(title,goal,entry,nodes,sources,List.of());}
+        public Spec(String title,String goal,String entry,List<Node> nodes,List<TaskMaterial> sources,List<GuardContract.Command> commands){this(title,goal,entry,nodes,sources,commands,false);}
+        public Spec(String title,String goal,String entry,List<Node> nodes,List<TaskMaterial> sources){this(title,goal,entry,nodes,sources,List.of());}
         public Spec {
             title=text(title,160);goal=text(goal,8000);
-            sources=checkedSources(sources);
+            sources=TaskMaterial.validateList(sources);
             if(nodes==null || nodes.isEmpty() || nodes.size()>32) throw new IllegalArgumentException("A workflow needs 1 to 32 nodes");
             nodes=List.copyOf(nodes);var keys=new HashSet<String>();
             images=GoalImages.checked(images);
@@ -201,12 +190,6 @@ public class WorkflowRuns {
         }
     }
     public record Definition(String id,long version,Spec spec) {}
-    public static List<Material> checkedSources(List<Material> sources) {
-        sources=sources==null?List.of():List.copyOf(sources);
-        if(sources.size()>8||sources.stream().mapToInt(s->s.content().getBytes(java.nio.charset.StandardCharsets.UTF_8).length).sum()>524288)
-            throw new IllegalArgumentException("Select up to eight text sources totaling 512 KiB");
-        return sources;
-    }
     public record Event(long time,String node,String type,String content,
                         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
                         List<String> imageHashes) {
@@ -494,29 +477,29 @@ public class WorkflowRuns {
         String citation=knowledge==null?null:knowledge.citation()+"\nSnapshot SHA-256: "+knowledge.reference().digest();
         return start(request,digest,definitionId,expectedVersion,spec,input,location,null,null,null,citation);
     }
-    @Transactional public Run simple(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<Material> sources) {
+    @Transactional public Run simple(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<TaskMaterial> sources) {
         return simple(request,instruction,location,memberId,assignment,requiredSkills,sources,false);
     }
-    @Transactional public Run simple(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<Material> sources,boolean workspaceTools) {
+    @Transactional public Run simple(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<TaskMaterial> sources,boolean workspaceTools) {
         return simple(request,instruction,location,memberId,assignment,requiredSkills,sources,workspaceTools,List.of());
     }
-    @Transactional public Run simple(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<Material> sources,boolean workspaceTools,List<GuardContract.Command> commands) {
+    @Transactional public Run simple(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<TaskMaterial> sources,boolean workspaceTools,List<GuardContract.Command> commands) {
         return simple(request,instruction,location,memberId,assignment,requiredSkills,sources,workspaceTools,commands,false);
     }
-    @Transactional public Run simple(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<Material> sources,boolean workspaceTools,List<GuardContract.Command> commands,boolean autonomousShell) {
+    @Transactional public Run simple(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<TaskMaterial> sources,boolean workspaceTools,List<GuardContract.Command> commands,boolean autonomousShell) {
         return simple(request,instruction,location,memberId,assignment,requiredSkills,sources,workspaceTools,commands,autonomousShell,null,List.of());
     }
-    @Transactional public Run simple(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<Material> sources,boolean workspaceTools,List<GuardContract.Command> commands,boolean autonomousShell,String acceptance,List<String> requiredChecks) {
+    @Transactional public Run simple(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<TaskMaterial> sources,boolean workspaceTools,List<GuardContract.Command> commands,boolean autonomousShell,String acceptance,List<String> requiredChecks) {
         return simple(request,instruction,location,memberId,assignment,requiredSkills,sources,workspaceTools,commands,autonomousShell,acceptance,requiredChecks,null);
     }
-    @Transactional public Run simple(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<Material> sources,boolean workspaceTools,List<GuardContract.Command> commands,boolean autonomousShell,String acceptance,List<String> requiredChecks,String runtimeProfile) {
+    @Transactional public Run simple(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<TaskMaterial> sources,boolean workspaceTools,List<GuardContract.Command> commands,boolean autonomousShell,String acceptance,List<String> requiredChecks,String runtimeProfile) {
         return simple(request,instruction,location,memberId,assignment,requiredSkills,sources,workspaceTools,commands,autonomousShell,
                 acceptance,requiredChecks,runtimeProfile,List.of());
     }
-    @Transactional public Run simple(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<Material> sources,boolean workspaceTools,List<GuardContract.Command> commands,boolean autonomousShell,String acceptance,List<String> requiredChecks,String runtimeProfile,List<SharedToolAccess.Ref> sharedTools) {
+    @Transactional public Run simple(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<TaskMaterial> sources,boolean workspaceTools,List<GuardContract.Command> commands,boolean autonomousShell,String acceptance,List<String> requiredChecks,String runtimeProfile,List<SharedToolAccess.Ref> sharedTools) {
         return simpleWithImages(request,instruction,location,memberId,assignment,requiredSkills,sources,workspaceTools,commands,autonomousShell,acceptance,requiredChecks,runtimeProfile,sharedTools,List.of());
     }
-    @Transactional public Run simpleWithImages(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<Material> sources,boolean workspaceTools,List<GuardContract.Command> commands,boolean autonomousShell,String acceptance,List<String> requiredChecks,String runtimeProfile,List<SharedToolAccess.Ref> sharedTools,List<Image> images) {
+    @Transactional public Run simpleWithImages(String request,String instruction,String location,String memberId,Assignment assignment,List<String> requiredSkills,List<TaskMaterial> sources,boolean workspaceTools,List<GuardContract.Command> commands,boolean autonomousShell,String acceptance,List<String> requiredChecks,String runtimeProfile,List<SharedToolAccess.Ref> sharedTools,List<Image> images) {
         requireOrdinaryRequest(request);
         images=GoalImages.checked(images);
         if(assignment==null)assignment=memberId==null?Assignment.GENERAL:Assignment.MEMBER;
@@ -680,7 +663,7 @@ public class WorkflowRuns {
         if(!agent.owner().equals(project.owner()))throw new SecurityException("Project authorization belongs to another owner.");
         boolean requiresSource=instruction.length()>8000;
         String task=requiresSource?"Read the frozen Confirmed wish reference. Complete its requested changes in this project and report the result.":text(instruction,8000);
-        List<Material> materials=requiresSource?List.of(new Material("knowledge","Confirmed wish",instruction,null)):List.of();
+        List<TaskMaterial> materials=requiresSource?List.of(new TaskMaterial("knowledge","Confirmed wish",instruction,null)):List.of();
         var parts=new ArrayList<Object>(List.of("agent-project",project.project().id(),instruction));
         if(!images.isEmpty())parts.add(images);
         String digest=AuthorityRepository.hash(db.encode(parts));
@@ -740,7 +723,7 @@ public class WorkflowRuns {
     private Run start(String request,String digest,String definition,long definitionVersion,Spec spec,String input,String declaredLocation,AuthorityBoundary.Principal agent) {
         return start(request,digest,definition,definitionVersion,spec,input,declaredLocation,agent,null);
     }
-    @Transactional public Run startCaretaker(String task, String attempt, String actor, Material evidence) {
+    @Transactional public Run startCaretaker(String task, String attempt, String actor, TaskMaterial evidence) {
         String request="caretaker:"+attempt;
         boundary.lock();
         var actual=db.jdbc().queryForList("""
@@ -904,7 +887,7 @@ public class WorkflowRuns {
         return true;
     }
     /** Only called while building the already-authorized claim response for this exact task. */
-    public List<Material> sources(WorkTask task) {
+    public List<TaskMaterial> sources(WorkTask task) {
         if(!task.subjectType().equals("flexible-plan"))return List.of();
         return db.jdbc().queryForList("SELECT run_json FROM workflow_execution WHERE id=?",String.class,task.subjectId())
                 .stream().findFirst().map(json->{
@@ -929,8 +912,8 @@ public class WorkflowRuns {
         if(current!=null&&questionImages!=null)updated=GoalImages.merge(updated,questionImages.getObject().forTask(current));
         for(var scoped:run.spec.nodeImages().values())GoalImages.merge(updated,scoped);
     }
-    private List<Material> sources(Spec spec,me.asu.aidev.worker.application.TeamMembers.Profile member,List<String> lessons) {
-        var result=new ArrayList<>(spec.sources());result.addAll(team.materials(member,lessons));return checkedSources(result);
+    private List<TaskMaterial> sources(Spec spec,me.asu.aidev.worker.application.TeamMembers.Profile member,List<String> lessons) {
+        var result=new ArrayList<>(spec.sources());result.addAll(team.materials(member,lessons));return TaskMaterial.validateList(result);
     }
     private Run load(String id,boolean human) {
         // Member edits and task claims already use this lock. Keep a single lock order.
@@ -1119,7 +1102,7 @@ public class WorkflowRuns {
     }
     private Run amendmentHelper(String instruction,String basis,List<Image> images) {
         return simpleWithImages("amend-"+UUID.randomUUID(),instruction,null,null,Assignment.GENERAL,List.of(),
-                List.of(new Material("knowledge","Workflow change basis",basis,null)),false,List.of(),false,null,List.of(),null,List.of(),images);
+                List.of(new TaskMaterial("knowledge","Workflow change basis",basis,null)),false,List.of(),false,null,List.of(),null,List.of(),images);
     }
     private Spec amended(Run run,List<Node> candidates) {
         var byKey=new HashMap<String,Node>();candidates.forEach(node->byKey.put(node.key(),node));
@@ -1461,7 +1444,7 @@ public class WorkflowRuns {
             var draft=run.events.stream().filter(e->e.type().equals("RESULT")&&e.node().equals("draft")).findFirst().orElseThrow();
             instruction+="\nFull draft Skill (reference text):\n"+draft.content();
         } else instruction+=dispatchHandoff(run,16384-instruction.length());
-        List<Material> references;
+        List<TaskMaterial> references;
         try {
             run.lessonIds=team.relevantLessons(member,run.location,run.spec.goal()+" "+node.instruction()+" "+run.context,node.requiredSkills());
             references=sources(run.spec,member,run.lessonIds);

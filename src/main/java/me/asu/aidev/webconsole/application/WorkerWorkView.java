@@ -90,7 +90,7 @@ public class WorkerWorkView {
         var members=new ArrayList<Member>();
         for(var worker:workers) {
             var origin=origins.getOrDefault(worker.workerId(),Map.of());
-            members.add(new Member(worker,origin.get("factory_id")==null?"UNKNOWN":"FACTORY",
+            members.add(new Member(worker,origin.get("factory_id")==null?"EXTERNAL":"FACTORY",
                     Objects.toString(origin.get("status"),"UNKNOWN"),WorkerIdentity.forId(worker.workerId()).mark(),
                     origin.get("registered_at_epoch_ms") instanceof Number registered?registered.longValue():null,
                     pendingCounts.getOrDefault(worker.workerId(),0),

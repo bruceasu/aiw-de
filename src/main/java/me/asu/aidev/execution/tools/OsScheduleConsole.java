@@ -8,12 +8,13 @@ import java.util.*;
 import me.asu.aidev.webconsole.security.WebConsoleSecurityService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-@RestController
-@RequestMapping("/api/r1/tools/os-schedules")
+@Controller
 public class OsScheduleConsole {
+    private static final String API = "/api/r1/tools/os-schedules";
     private final WebConsoleSecurityService security;
     private final String directory, python;
     private final Path adapter;
@@ -42,14 +43,20 @@ public class OsScheduleConsole {
         }
     }
 
-    @GetMapping
+    @GetMapping("/ui/schedules")
+    public String page(HttpSession session) {
+        security.requireOperator(session);
+        return "ui/schedules";
+    }
+
+    @GetMapping(API) @ResponseBody
     public Map<String,Object> list(HttpSession session) throws IOException, InterruptedException {
         security.requireOperator(session);
         if (directory.isBlank()) return Map.of("enabled", false);
         return Map.of("enabled", true, "scripts", scripts(), "tasks", invoke("list"));
     }
 
-    @PostMapping
+    @PostMapping(API) @ResponseBody
     public Map<String,String> create(HttpSession session, @RequestBody Edit edit) throws IOException, InterruptedException {
         security.requireOperator(session);
         if (edit.script() == null || !scripts().contains(edit.script()) || edit.name() == null ||
@@ -62,7 +69,7 @@ public class OsScheduleConsole {
                 Path.of(directory, edit.script()).toAbsolutePath().toString()));
     }
 
-    @PostMapping("/{name}/delete")
+    @PostMapping(API + "/{name}/delete") @ResponseBody
     public Map<String,String> delete(HttpSession session, @PathVariable String name) throws IOException, InterruptedException {
         security.requireOperator(session);
         if (directory.isBlank() || !name.matches("[a-z][a-z0-9-]{0,39}"))

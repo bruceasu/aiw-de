@@ -202,7 +202,7 @@
     heading.append(node('strong',detail.title));
     if(detail.taskId){
       const link=node('a',local('查看关联任务','Open linked task'));
-      link.href='/ui/direct-tasks?task='+encodeURIComponent(detail.taskId);
+      link.href='/ui/tasks?task='+encodeURIComponent(detail.taskId);
       heading.append(link);
     }
     content.append(heading);
@@ -216,7 +216,7 @@
     const label=node('label',null,'field'),select=node('select');
     select.name='task';
     select.append(new Option(local('无关联任务','No linked task'),''));
-    for(const task of tasks){
+    for(const task of tasks.filter(task=>task.subjectType==='user-task'||task.subjectType==='goal-task')){
       const title=task.instruction?.split('\n',1)[0]||task.id.value;
       select.append(new Option(title.slice(0,120)+' · '+task.state,task.id.value));
     }
@@ -380,7 +380,7 @@
     const panel=node('details',null,'business-history');
     panel.append(node('summary',local('员工报告摘要','Employee report summary')+' · '+item.verdict+' · '+local('第 ','Attempt ')+item.attemptNo+local(' 次尝试','')));
     const link=node('a',local('查看员工任务 ↗','Open employee task ↗'));
-    link.href='/ui/direct-tasks?task='+encodeURIComponent(item.taskId);link.target='_blank';link.rel='noopener';
+    link.href='/ui/tasks?task='+encodeURIComponent(item.taskId);link.target='_blank';link.rel='noopener';
     panel.append(node('p',item.excerpt,'business-text'),link,help([item.taskId,item.attemptId,item.resultRevision].filter(Boolean).join(' · ')));
     return panel;
   }

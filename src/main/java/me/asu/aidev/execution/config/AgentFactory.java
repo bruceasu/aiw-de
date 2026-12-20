@@ -20,7 +20,6 @@ public class AgentFactory {
     private final ExecutionConfigurations configurations;private final WorkTaskService tasks;
     private final WorkerRepository workers;private final AiProfileCatalog ai;private final ExecutionAttemptRepository attempts;
     @org.springframework.beans.factory.annotation.Autowired private AgentFactorySettings factorySettings;
-    @org.springframework.beans.factory.annotation.Autowired private ManagedWorkerProvisioner provisioner;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.workflow.application.FactoryPlanLifecycle planLifecycle;
     public AgentFactory(AuthorityRepository repo,AuthorityBoundary boundary,ExecutionGuard guard,ExecutionConfigurations configurations,
                         WorkTaskService tasks,WorkerRepository workers,AiProfileCatalog ai,ExecutionAttemptRepository attempts) {
@@ -90,9 +89,7 @@ public class AgentFactory {
         if(intent.dependencies().stream().anyMatch(task->attempts.findCompletedInput(new TaskId(task)).isEmpty())) return blocked(intent,Error.SOURCE_CHANGED,"Wait for exact successful upstream results before preparing this task",next);
         planLifecycle.confirm(intent,owner,ref,content.candidate().method());
         if(!available) {
-            var provisioning=provisioner==null?null:provisioner.request(intent.repositoryRef(),intent.runtime(),ref.toolRequirements().contains(GuardContract.Tool.COMMAND));
-            return blocked(intent,provisioning!=null&&provisioning.starting()?Error.WORKER_STARTING:Error.NO_COMPATIBLE_WORKER,
-                    provisioning==null?"Connect a compatible Worker for this repository and runtime":provisioning.message(),next);
+            return blocked(intent,Error.NO_COMPATIBLE_WORKER,"Connect a compatible Worker for this repository and runtime",next);
         }
         String taskId="CF-"+AuthorityRepository.hash(owner+":"+intent.intentId()+":"+intent.intentVersion());
         var task=tasks.create(new CreateWorkTaskCommand(new TaskId(taskId),TaskType.EXTERNAL_WORK,"configured-plan",intent.planId(),capabilities,content.candidate().method().primarySkill(),intent.instruction(),intent.repositoryRef(),intent.baseRevision(),new TaskPriority(0),intent.dependencies().stream().map(TaskId::new).collect(java.util.stream.Collectors.toSet())));

@@ -1,5 +1,6 @@
 package me.asu.aidev.workflow.application;
 
+import me.asu.aidev.work.domain.TaskMaterial;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.HashMap;
@@ -137,7 +138,7 @@ class WorkflowBusinessRoutingTest {
     @Test void knowledgeIsFrozenForOnlyOneExecutionAndCountsAgainstSourceLimits() {
         var spec=new WorkflowRuns.Spec("Research","Summarize the records","input",briefSteps(),List.of());
         var saved=runs.save(null,0,spec);
-        var material=new WorkflowRuns.Material("knowledge","KB doc_A","Confidential fact A",null);
+        var material=new TaskMaterial("knowledge","KB doc_A","Confidential fact A",null);
         var ref=new WorkflowKnowledge.Ref("doc_A","rev_1",material.digest());
         var snapshot=new WorkflowKnowledge.Snapshot(ref,"A","2026-06-02T08:00:00Z","current",
                 "kb.example/doc_A\nRevision: rev_1",material.content(),material);
@@ -159,7 +160,7 @@ class WorkflowBusinessRoutingTest {
         assertThat(runs.sources(finishedTask(b))).isEmpty();
         assertThat(b.events).noneMatch(event->event.type().equals("KNOWLEDGE"));
         var full=runs.save(null,0,new WorkflowRuns.Spec(spec.title(),spec.goal(),spec.entry(),spec.nodes(),
-                java.util.Collections.nCopies(8,new WorkflowRuns.Material("knowledge","Shared","General",null))));
+                java.util.Collections.nCopies(8,new TaskMaterial("knowledge","Shared","General",null))));
         assertThatThrownBy(()->runs.start("kb-full",full.id(),full.version(),"{}",null,List.of(),snapshot))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("eight");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM workflow_execution",Integer.class)).isEqualTo(2);
@@ -233,23 +234,17 @@ class WorkflowBusinessRoutingTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM workflow_execution",Integer.class)).isZero();
     }
 
-    @Test void consoleSavesBothTheOriginalAndCheckedWorkflowShapes() throws Exception {
+    @Test void savedWorkflowShapesStillDecodeUncheckedOptions() {
         var db=new AuthorityRepository(jdbc);
-        var mvc=workflowConsole();
         var normal=new WorkflowRuns.Spec("Report","Write","input",briefSteps(),List.of());
         assertThat(db.encode(normal)).doesNotContain("checkBrief");
         for(var spec:List.of(normal,checkedBrief(briefSteps().subList(1,5)))) {
-            // The editor omits unchecked options on new text steps.
-            String body=db.encode(new WorkflowConsole.Save(null,0,spec))
-                    .replace(",\"workspaceTools\":false","").replace(",\"autonomousShell\":false","");
-            var response=mvc.perform(post("/api/r1/workflows/definitions").secure(true).session(session)
-                    .header("X-CSRF-Token",security.ensureCsrf(session)).contentType("application/json").content(body))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.spec.nodes[0].workspaceTools").value(false))
-                    .andExpect(jsonPath("$.spec.autonomousShell").value(false));
-            if(spec.checkBrief())response.andExpect(jsonPath("$.spec.checkBrief").value(true));
-            else response.andExpect(jsonPath("$.spec.checkBrief").doesNotExist());
+            String json=db.encode(spec).replace(",\"workspaceTools\":false","").replace(",\"autonomousShell\":false","");
+            var decoded=db.decode(json,WorkflowRuns.Spec.class);
+            assertThat(decoded.nodes().getFirst().workspaceTools()).isFalse();
+            assertThat(decoded.autonomousShell()).isFalse();
+            assertThat(decoded.checkBrief()).isEqualTo(spec.checkBrief());
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM workflow_execution",Integer.class)).isZero();
     }
 
     @Test void checkedBriefNeedsFreshInputAndOwnerReviewAndDisallowsTools() {
@@ -351,7 +346,7 @@ class WorkflowBusinessRoutingTest {
 
     @Test void resumingChecksOnlyThePinnedKnowledgeBodyAndExcludesHeadersAndNotes() {
         var saved=runs.save(null,0,checkedBrief(briefSteps().subList(1,5)));
-        var material=new WorkflowRuns.Material("knowledge","KB doc","Use as reference\nRevision: rev_1\n\n"+RECORDS,null);
+        var material=new TaskMaterial("knowledge","KB doc","Use as reference\nRevision: rev_1\n\n"+RECORDS,null);
         var ref=new WorkflowKnowledge.Ref("doc","rev_1",material.digest());
         var snapshot=new WorkflowKnowledge.Snapshot(ref,"A","2026-06-02T08:00:00Z","current","Revision: rev_1",RECORDS,material);
         var run=runs.start("kb-week",saved.id(),saved.version(),"客户已经验收",null,List.of(),snapshot);

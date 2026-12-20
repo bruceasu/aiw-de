@@ -22,7 +22,8 @@ public class WebConsoleAuthController {
     public String loginPage(@RequestParam(required = false) String next, HttpSession session, Model model,HttpServletRequest request) {
         security.localLogin(request,session);
         String target = safeNext(next);
-        if (security.signedIn(session)) return "redirect:" + (target == null ? "/ui" : target);
+        if (security.signedIn(session) && (!"/ui/telegram".equals(target) || security.explicitlySignedIn(session)))
+            return "redirect:" + (target == null ? "/ui" : target);
         model.addAttribute("loginConfigured", security.loginConfigured());
         model.addAttribute("next", target);
         return "ui/login";
@@ -39,7 +40,7 @@ public class WebConsoleAuthController {
             String target = safeNext(next);
             return "redirect:/ui/login" + (target == null ? "" : "?next=" + encode(target));
         }
-        request.changeSessionId();security.login(session);
+        request.changeSessionId();security.confirmedLogin(session);
         return "redirect:" + (safeNext(next) == null ? "/ui" : safeNext(next));
     }
 

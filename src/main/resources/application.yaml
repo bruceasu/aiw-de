@@ -73,10 +73,15 @@ aiwde:
       channel: ${AIW_APPROVAL_CHANNEL:API}
       channel-ref: ${AIW_APPROVAL_CHANNEL_REF:}
     telegram:
-      enabled: ${AIW_TELEGRAM_ENABLED:false}
+      enabled: ${AIW_TELEGRAM_ENABLED:true}
       token: ${AIW_TELEGRAM_BOT_TOKEN:}
       api-base: ${AIW_TELEGRAM_API_BASE:https://api.telegram.org}
       default-chat-id: ${AIW_TELEGRAM_CHAT_ID:}
       allowed-user-ids: ${AIW_TELEGRAM_ALLOWED_USER_IDS:}
       poll-timeout-seconds: ${AIW_TELEGRAM_POLL_TIMEOUT_SECONDS:30}
       backoff-ms: ${AIW_TELEGRAM_BACKOFF_MS:1000}
+
+  questions:
+    telegram:
+      enabled: ${AIW_TELEGRAM_ENABLED:true}
+      plane-url: ${AIW_TELEGRAM_PLANE_URL:}

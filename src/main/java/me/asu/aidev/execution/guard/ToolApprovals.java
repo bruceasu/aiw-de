@@ -284,7 +284,7 @@ public class ToolApprovals {
             throw new SecurityException("Approved command no longer matches the original and current policy");
         if(containsCredentialArgument(binding.command()))throw new SecurityException("Credential-like command arguments are not approvable");
     }
-    private boolean containsCredentialArgument(Command command) {
+    static boolean containsCredentialArgument(Command command) {
         if(command==null)return false;
         for(int i=0;i<command.argv().size();i++) {
             String arg=command.argv().get(i);
@@ -293,7 +293,7 @@ public class ToolApprovals {
         }
         return false;
     }
-    private boolean sensitiveCommandKey(String raw) {
+    private static boolean sensitiveCommandKey(String raw) {
         if(raw.matches("(?i)(?:-u|--user|--username)"))return true;
         String key=raw.trim().replaceFirst("(?i)^-(?:d)(?=[a-z])", "").replaceFirst("^-{1,2}", "");
         int equal=key.indexOf('=');int colon=key.indexOf(':');int split=equal<0?colon:colon<0?equal:Math.min(equal,colon);
@@ -301,7 +301,7 @@ public class ToolApprovals {
         String compact=key.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
         return compact.matches(".*(?:password|passwd|passphrase|secret|token|credential|authorization|auth|apikey|accesskey|privatekey|clientsecret|bearer|cookie|sessionkey|signingkey).*");
     }
-    private boolean sensitiveCommandValue(String arg) {
+    private static boolean sensitiveCommandValue(String arg) {
         if(arg.matches("(?i)https?://[^/@\\s:]+:[^/@\\s]+@.*"))return true;
         if(java.util.regex.Pattern.compile("(?i)(?:authorization|proxy-authorization|cookie|set-cookie|x-[a-z0-9-]*api[-_]?key)\\s*[:=]\\s*(?:(?:bearer|basic)\\s+)?\\S+").matcher(arg).find())return true;
         if(java.util.regex.Pattern.compile("(?i)\\b(?:bearer|basic)\\s+[A-Za-z0-9._~+/-]+=*").matcher(arg).find())return true;

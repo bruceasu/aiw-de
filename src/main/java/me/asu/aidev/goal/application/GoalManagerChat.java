@@ -1,5 +1,6 @@
 package me.asu.aidev.goal.application;
 
+import me.asu.aidev.work.domain.TaskMaterial;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -134,9 +135,9 @@ public class GoalManagerChat {
             String execution=null;
             if(ready) {
                 String task=goal+"\n\n"+result.advice();
-                List<WorkflowRuns.Material> materials=List.of();
+                List<TaskMaterial> materials=List.of();
                 if(task.length()>8000) {
-                    materials=List.of(new WorkflowRuns.Material("knowledge",draft.title(),task,null));
+                    materials=List.of(new TaskMaterial("knowledge",draft.title(),task,null));
                     task="Read the confirmed wish in the reference material and produce its requested deliverables.";
                 }
                 List<Command> commands=authorized==null?List.of():authorized.commands();

@@ -258,6 +258,7 @@ public class AuthorityActions implements AuthorityTargets {
     }
     private Object executeAction(ActionScope rule,String actor,String grant,long revision,String requestId) {
         return switch(rule.action()) {
+            case TASK_CREATE,ISSUE_WRITE -> throw new IllegalArgumentException("Use the dedicated endpoint");
             case A19_ANSWER -> {
                 if(requestId==null) throw new IllegalArgumentException("Formal selected answer request required");
                 yield personalQuestions.getObject().applyAnswer(requestId,rule.targetId());
