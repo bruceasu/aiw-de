@@ -73,7 +73,7 @@ public class AuthorityActions implements AuthorityTargets {
         return switch(rule.action()) { case A11_APPROVE,A11_REJECT,A12_CREATE,A13,A14,A15,A18_BUDGET,A19_ANSWER -> false; default -> true; };
     }
     @Override public void validate(ActionScope rule) {
-        if (rule.action().retiredPlanAction()) throw new IllegalArgumentException("Workflow action retired");
+        if (rule.action().retired()) throw new IllegalArgumentException("Workflow action retired");
         if(stepAction(rule)!=(rule.step()!=null)) throw new IllegalArgumentException("Only A01-A04 require an exact Plan step");
         Set<String> allowed=new HashSet<>(Set.of("reason"));
         switch(rule.action()) {

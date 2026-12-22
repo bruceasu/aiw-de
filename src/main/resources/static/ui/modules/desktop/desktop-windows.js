@@ -124,20 +124,19 @@
 
     const top = Math.ceil(menuBar.getBoundingClientRect().height);
     const workspaceHeight = Math.max(0, innerHeight - top);
-    const quake = Boolean(options.quake);
-    const height = Math.min(940, Math.floor(workspaceHeight * (quake ? 0.52 : 0.86)));
+    const height = Math.min(940, Math.floor(workspaceHeight * 0.86));
     const box = new window.WinBox({
       title: options.title,
       root: host,
-      class: quake ? ['aiw-window','aiw-quake','no-full','no-move','no-resize','no-max'] : ['aiw-window','no-full'],
-      width: quake ? '100%' : '92%',
+      class: ['aiw-window','no-full'],
+      width: '92%',
       height,
-      maxwidth: quake ? undefined : options.maxWidth || 900,
+      maxwidth: options.maxWidth || 900,
       maxheight: 940,
       top,
-      header: quake ? 36 : 42,
-      x: quake ? 0 : 'center',
-      y: quake ? top : top + Math.floor((workspaceHeight - height) / 2),
+      header: 42,
+      x: 'center',
+      y: top + Math.floor((workspaceHeight - height) / 2),
       onclose(force) {
         if (force) return false;
         void requestClose();
@@ -158,7 +157,7 @@
     host.setAttribute('aria-labelledby', title.id);
     if (options.describedBy) host.setAttribute('aria-describedby', options.describedBy);
 
-    const task = quake ? null : button('Restore window', '', () => show(entry));
+    const task = button('Restore window', '', () => show(entry));
     host.id = `${title.id}-host`;
     const entry = { box, host, title, options, anchor, trigger, lifecycle, task };
     windows.set(content, entry);
@@ -175,8 +174,7 @@
     host.addEventListener('pointerdown', () => activate(entry));
     host.addEventListener('focusin', () => activate(entry));
 
-    const minimizeLabel = quake ? 'Hide window' : 'Minimize window';
-    const minimize = button(minimizeLabel, quake ? '' : '−', () => {
+    const minimize = button('Minimize window', '−', () => {
       if (closing || options.canMinimize?.() === false) return;
       entry.minimized = true;
       box.hide();
@@ -186,21 +184,14 @@
       if (next?.isConnected && next.getClientRects().length) next.focus({preventScroll:true});
     });
     entry.minimize = minimize;
-    const maximize = quake ? null : button('Maximize window', '□', () => {
+    const maximize = button('Maximize window', '□', () => {
       if (frame.classList.contains('max')) box.restore();
       else box.maximize();
     });
-    const dismiss = button('Close window', quake ? '' : '×', () => box.close());
-    if (quake) {
-      minimize.dataset.consoleIcon = 'quake-hide';
-      dismiss.dataset.consoleIcon = 'terminal-close';
-      minimize.classList.add('desktop-icon-button');
-      dismiss.classList.add('desktop-icon-button');
-    }
-    frame.querySelector('.wb-control').replaceChildren(...(maximize ? [minimize,maximize,dismiss] : [minimize,dismiss]));
+    const dismiss = button('Close window', '×', () => box.close());
+    frame.querySelector('.wb-control').replaceChildren(minimize,maximize,dismiss);
 
     function updateSizeControl() {
-      if (!maximize) return;
       const expanded = frame.classList.contains('max');
       maximize.setAttribute('aria-pressed', String(expanded));
       label(maximize, expanded ? 'Restore window size' : 'Maximize window');
@@ -208,7 +199,6 @@
     }
 
     function updateViewportControls() {
-      if (quake) return;
       maximize.hidden = compact.matches;
       frame.classList.toggle('no-move', compact.matches);
       frame.classList.toggle('no-resize', compact.matches);
@@ -218,7 +208,7 @@
     updateSizeControl();
 
     window.addEventListener('aiw:locale-changed', () => {
-      label(minimize, minimizeLabel);
+      label(minimize, 'Minimize window');
       label(dismiss, 'Close window');
       updateSizeControl();
       labelTask(entry);
@@ -226,7 +216,7 @@
 
     title.addEventListener('keydown', event => {
       const offset = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] }[event.key];
-      if (quake || !event.altKey || !offset || compact.matches || frame.classList.contains('max')) return;
+      if (!event.altKey || !offset || compact.matches || frame.classList.contains('max')) return;
       event.preventDefault();
       const bounds = frame.getBoundingClientRect();
       const x = Math.max(0, Math.min(bounds.left + offset[0], innerWidth - bounds.width));

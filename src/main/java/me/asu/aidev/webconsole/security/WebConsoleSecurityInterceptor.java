@@ -29,10 +29,6 @@ public class WebConsoleSecurityInterceptor implements HandlerInterceptor {
     @org.springframework.beans.factory.annotation.Autowired
     public void setAuthorityBoundary(me.asu.aidev.authority.AuthorityBoundary boundary) { this.delegation=boundary; }
     private final WebConsoleSecurityService security;
-    @org.springframework.beans.factory.annotation.Value("${aiwde.local-desktop.root:}")
-    private String desktopRoot = "";
-    @org.springframework.beans.factory.annotation.Value("${aiwde.local-desktop.terminal-enabled:false}")
-    private boolean desktopTerminal;
 
     public WebConsoleSecurityInterceptor(WebConsoleSecurityService security) {
         this.security = security;
@@ -97,9 +93,6 @@ public class WebConsoleSecurityInterceptor implements HandlerInterceptor {
         request.setAttribute("canOperate", role.canOperate());
         request.setAttribute("canApprove", role.canApprove());
         request.setAttribute("canAdmin", role.canAdmin());
-        boolean localDesktop = role.canAdmin() && !desktopRoot.isBlank() && security.localRequest(request);
-        request.setAttribute("desktopFilesEnabled", localDesktop);
-        request.setAttribute("desktopTerminalEnabled", localDesktop && desktopTerminal);
         request.setAttribute("csrfToken", security.ensureCsrf(session));
         return true;
     }

@@ -14,7 +14,7 @@
 
 「全部功能 → 定时任务 → 新建定时任务」可以登记普通任务或服务器脚本。普通任务填写任务说明（Prompt），可选择一个已启用的 Skill。选择仅一次、每天、每周或每月一次，并填写触发时间和时区。每月排程可选 1 至 31 日。当月没有所选日期时，在当月最后一天触发，后续月份仍按所选日期计算。到点后 Plane 创建一项只读任务，员工可用时领取。Plane 停机期间错过多个触发时间时，恢复后创建一项任务，再按原排程继续。可以从排程列表打开最近创建的任务。取消排程只影响未来的触发。
 
-服务器脚本按服务器时区登记。配置虚拟根目录后，可以在文件管理器中创建 `/opt/aiw-de/schedules` 并放入获准脚本。刷新定时任务页面即可读到目录。显式配置的 `AIWDE_OS_SCHEDULE_SCRIPT_DIRECTORY` 优先。Windows 使用任务计划程序，Linux 使用 cron 或 at。内置 Skill `schedule-server-task` 说明了登记和核对步骤。
+服务器脚本按服务器时区登记。配置服务器根目录后，可在其中创建 `/opt/aiw-de/schedules` 并放入获准脚本。刷新定时任务页面即可读到目录。显式配置的 `AIWDE_OS_SCHEDULE_SCRIPT_DIRECTORY` 优先。Windows 使用任务计划程序，Linux 使用 cron 或 at。内置 Skill `schedule-server-task` 说明了登记和核对步骤。
 
 任务详情顶部用一句话说明当前进度或待办，例如等待工作区、等待答复或等待核对结果。任务产生交付结果后，「交付与验证」集中展示记录中的变更文件、工作位置、Worker 报告和检查结果。文件及报告路径可复制，报告路径相对于 Worker 交接位置。旧任务缺少记录时，页面会显示缺少哪些信息。运行 Profile、员工、权限和归档操作在「执行配置」，Worker 活动、用量和时间线在「执行详情与活动」。
 
@@ -201,29 +201,9 @@ Mission Control 入口仅向有操作权限的用户显示。窗口默认隐藏�
 
 语言文件位于 `modules/i18n/locales/`。`en.json` 和 `zh-CN.json` 使用相同的稳定消息 ID，例如 `skills.new` 对应 `New Skill` 和 `新建 Skill`。新增语言时创建以 BCP 47 标签命名的 JSON，例如 `ja-JP.json`，并在 `index.json` 登记 `tag` 和语言的自称 `name`。语言菜单会自动列出登记项，缺失的消息回退到英文。带变量的消息保留 `{day}` 等占位符，可按语言调整变量位置。旧页面的文案和服务端返回的固定提示由 `aliases.json` 对应到消息 ID。日期和数字格式由浏览器的 `Intl` 处理。
 
-## 本机文件与终端
+## 秘书应用
 
-在 `.env` 中设置 `AIW_DESKTOP_FILES_ROOT` 后，从应用菜单或 Dock 打开文件管理器。虚拟路径 `/home/<用户名>`、`/root`、`/opt`、`/workspace`、`/share`、`/tmp` 映射到所选根目录下的同名子目录。`/root` 是普通目录，`/proc/terminals.json` 显示当前浏览器会话的终端。文件操作限于虚拟根目录，目标存在时会报错。
-
-文件管理器使用双面板。将文件或目录拖到目标面板的空白处，或直接拖到目录上，即可移动。按住 `Ctrl`（macOS 用 `Option`）拖动即可复制，目录复制包含子目录和文件。快捷键显示在按钮名称旁，例如「移动 (F6)」。`F2` 重命名，`F4` 编辑，`F5` 复制到另一面板，`F6` 移动到另一面板，`F7` 建目录，`F8` 删除文件或空目录。
-
-从应用菜单或 Dock 单独打开「文本编辑器」，也可以在文件管理器中双击文件或按 `F4`。顶部菜单栏包含「文件」「编辑」「视图」「工具」。在「文件」里新建、打开、保存、另存为、重新载入或比较磁盘版本。`Ctrl+S` 保存，`Ctrl+Shift+S` 另存，`Ctrl+Shift+P` 打开命令面板，`Ctrl+E` 快速打开最近文件，`Ctrl+G` 跳到指定行列。
-
-打开或另存文件时可在弹窗中浏览虚拟目录。编辑器右侧显示 Markdown 大纲。Markdown 使用任务中同一套 Cherry 编辑器，格式按钮与编辑、分栏、预览切换在编辑区上方。「工具」菜单提供 Mermaid 模板和画布、文字工具及宏。文字工具可格式化 JSON、XML 和 SQL，以及转换 Unicode、HTML、CSS 和 URL 编码。UTF-8 文件上限为 2 MiB。写入前会核对文件版本，外部修改时保留当前草稿并提示冲突。另存同名文件时会提示冲突。
-
-本机管理员可从应用菜单或 Dock 打开 xterm.js 终端。Browser JavaScript 分页提供 `help`、`echo`、`date`、`json`、`clear` 和 `exit`。`Ctrl` + 反引号切换 Quake 下拉终端。它在顶栏下全宽展开，使用无边框和图标按钮，隐藏后保留会话。开启 `AIW_DESKTOP_TERMINAL_ENABLED=true` 后，系统 Shell 在当前目录启动，并在原生 Shell 的 PATH 加入 `/opt` 下的程序目录和 `bin`。Windows 可选择已安装的 PowerShell、CMD、WSL、Git Bash 或 MSYS2。文件管理器可直接运行 `.java`、`.sh`、`.ps1`、`.bat`／`.cmd`、`.py`、`.mjs`／`.js`／`.cjs`，由本机解释器执行，Java 脚本需要 PATH 上的 `ajava`。
-
-Browser JavaScript 分页收到回车后，会用该行的第一个词查找浏览器指令，后续文本作为参数。`help` 按注册顺序列出 `browserCommands` 中的指令，默认显示 `echo  date  json  clear  help`。`exit` 由输入处理直接关闭当前分页，因此清单只显示已注册的指令。[浏览器指令与输入处理](../../src/main/resources/static/ui/modules/desktop/local-desktop.js)
-
-Plane 前端模块可通过 `window.aiwLocalDesktop.registerBrowserCommand(name, handler)` 注册浏览器指令。名称以小写英文字母开头，之后可用小写字母、数字和连字符。处理函数接收命令名之后的文本，返回值会显示在终端中。处理函数也可以异步返回结果。
-
-```javascript
-window.aiwLocalDesktop.registerBrowserCommand('upper', text => text.toUpperCase());
-```
-
-注册后，在 Browser JavaScript 分页输入 `upper abc` 会显示 `ABC`，`help` 也会列出 `upper`。
-
-系统终端使用 Plane 的操作系统账号。Linux 风格目录负责文件管理器内的路径映射，Shell 的文件权限由操作系统控制。离开页面、关闭分页或会话失效会结束相应终端。
+Issues、文件管理器、文本编辑器及终端位于个人秘书的应用菜单和 Dock。原有 Plane Issues 数据留在原数据库。Plane 的内部任务仍然提供 Markdown 编辑。客户业务和定时任务可以继续在 Plane 操作，秘书保存各自的新记录。
 
 ## Jenkins 测试环境
 

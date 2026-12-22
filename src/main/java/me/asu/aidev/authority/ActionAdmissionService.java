@@ -115,7 +115,7 @@ public class ActionAdmissionService {
                     if(!previous.get().actionDigest().equals(digest)) throw new IllegalStateException("REQUEST_DIGEST_CONFLICT");
                     return receipt(principal,input.requestId());
                 }
-                if (input.action().retiredPlanAction()) throw new IllegalArgumentException("Workflow action retired");
+                if (input.action().retired()) throw new IllegalArgumentException("Workflow action retired");
                 permissionPreparer.getObject().validateEnvelope(principal,input);
                 boundary.requireMigrationSafeInstallation();
                 var grant=repo.get(input.grantId());var scope=grant.rule();

@@ -17,7 +17,6 @@
   const retryForm = $('task-retry-form'), retryStatus = $('task-retry-status');
   const params=new URLSearchParams(location.search);
   const goalId=params.get('goalId'), execution=params.get('execution');
-  const issueId = params.get('issue');
   const search=$('task-search'), state=$('task-state');
   state.value=params.get('state')||'';
   search.value=params.get('q')||'';
@@ -32,7 +31,7 @@
   let retryCherry;
   const detailPreviews = [];
   let pending = false;
-  let requestId = null, originalDraft = '', issueInstruction = '';
+  let requestId = null, originalDraft = '';
   let tasks=[];
   let taskProgress = {};
   let refreshGeneration = 0;
@@ -100,11 +99,6 @@
   function openComposer() {
     if (execution) return;
     if (!desktop.has(create)) {
-      const input = create.elements.instruction;
-      if (issueInstruction && !editorValue(input).trim()) {
-        input.value = issueInstruction;
-        richEditors.get(input.name)?.cherry.setMarkdown(issueInstruction);
-      }
       originalDraft = composerSnapshot();
       create.hidden = false;
       if (create.elements.workspace?.value === 'write' && $('task-budget-config')?.dataset.required === 'true')
@@ -912,7 +906,7 @@
         throw Error('请填写任务说明。');
       }
       if (!taskContentFits(instruction, acceptance)) throw Error(taskContentLimitMessage);
-      const task = await api(endpoint, {requestId, goalId, issueId, instruction, acceptance,
+      const task = await api(endpoint, {requestId, goalId, instruction, acceptance,
         dependsOn:[...dependencies.keys()].map(value => ({value})), memberId:data.get('memberId') || null,
         workspace:writable, workingDirectory:data.get('workingDirectory')?.trim() || null,
         requiredChecks, budget, sharedTools, commandApprovalMode:writable ? data.get('approvalProfile').toUpperCase() : null});
@@ -992,8 +986,7 @@
   };
   if(goalId||execution)$('task-list-title').textContent=goalId?'此目标的任务':'此执行的任务记录';
   if (execution) $('task-open-compose').hidden = true;
-  const openComposerOnLoad = !execution && (location.hash === '#task-create' || params.has('member') || (issueId && !params.has('task')));
-  if (openComposerOnLoad && !issueId) openComposer();
+  if (!execution && (location.hash === '#task-create' || params.has('member'))) openComposer();
   window.addEventListener('hashchange', () => {
     if (location.hash === '#task-create') openComposer();
   });
@@ -1025,16 +1018,6 @@
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
   const taskId=params.get('task');
   perform(async () => {
-    if (issueId && !execution) {
-      const {issue, posts} = await api('/api/issues/' + encodeURIComponent(issueId));
-      const link = $('task-linked-issue');
-      link.href = '/ui/issues?' + new URLSearchParams({issue:issue.id});
-      link.textContent = '返回 Issue · ' + issue.title;
-      link.hidden = false;
-      const background = posts.find(post => post.id === issue.id)?.body || '';
-      issueInstruction = [issue.title, issue.nextStep, background].filter(Boolean).join('\n\n');
-      if (openComposerOnLoad) openComposer();
-    }
     await refresh();
     if (taskId) await show(taskId, true);
   });

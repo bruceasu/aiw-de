@@ -50,7 +50,7 @@ public class BusinessActionPermissions {
         return repo.jdbc().queryForObject("SELECT COUNT(*) FROM authority_action_permission WHERE owner_id=? AND worker_id=? AND action=?",Long.class,owner,worker,action.name())>0;
     }
     public boolean active(Permission p) {
-        return !p.action().retiredPlanAction() && p.state().equals("ENABLED")&&p.effectiveMs()<=System.currentTimeMillis()&&p.expiresMs()>System.currentTimeMillis()
+        return !p.action().retired() && p.state().equals("ENABLED")&&p.effectiveMs()<=System.currentTimeMillis()&&p.expiresMs()>System.currentTimeMillis()
                 &&p.authority().equals(security.currentDelegationAuthority(repo.actor(p.ownerId()),p.action().name()));
     }
     /** Exhaustion blocks the next admission, never the last already accepted permit. */
@@ -70,7 +70,7 @@ public class BusinessActionPermissions {
         grants.human(actor,action.name());
         if(!Objects.equals(repo.actor(owner),actor))throw new SecurityException("Current permission owner required");
     }
-    public static boolean isDefaultAction(ActionScope.Action action) {return !action.retiredPlanAction() && DEFAULT_PLAN_TASK_ACTIONS.contains(action);}
+    public static boolean isDefaultAction(ActionScope.Action action) {return !action.retired() && DEFAULT_PLAN_TASK_ACTIONS.contains(action);}
     private static boolean isDefault(Permission p) {return DEFAULT_DIGEST.equals(p.creationDigest());}
     public boolean defaultGrant(AuthorityRepository.Grant grant) {
         return child(grant.id()).map(c->isDefault(get(c.permissionId()))).orElse(false);
@@ -81,7 +81,7 @@ public class BusinessActionPermissions {
         if(repo.jdbc().queryForObject("SELECT COUNT(*) FROM authority_identity WHERE owner_id=? AND worker_id=? AND identity_kind='AGENT' AND approval_state='APPROVED'",Long.class,owner,worker)!=1)
             throw new SecurityException("Approved owner/Agent binding required");
         for(var action:DEFAULT_PLAN_TASK_ACTIONS) {
-            if (action.retiredPlanAction()) continue;
+            if (action.retired()) continue;
             String authority=security.currentDelegationAuthority(actor,action.name());
             var current=list(owner).stream().filter(p->p.workerId().equals(worker)&&p.action()==action&&p.state().equals("ENABLED")).findFirst();
             if(current.isPresent()&&isDefault(current.get())&&current.get().authority().equals(authority)
@@ -102,7 +102,8 @@ public class BusinessActionPermissions {
     }
     @Transactional public Permission issue(Issue input,String actor) {
         boundary.lock();human(input.ownerId(),input.action(),actor);boundary.requireMigrationSafeInstallation();
-        if(input.action().retiredPlanAction()) throw new IllegalArgumentException("Workflow action retired");
+        if(input.action()==ActionScope.Action.ISSUE_WRITE) throw new IllegalArgumentException("Issues are managed in the Personal Secretary");
+        if(input.action().retired()) throw new IllegalArgumentException("Workflow action retired");
         if(isDefaultAction(input.action()))throw new IllegalArgumentException("Routine plan/task action is enabled with the Agent process");
         if(repo.jdbc().queryForObject("SELECT COUNT(*) FROM authority_identity WHERE owner_id=? AND worker_id=? AND identity_kind='AGENT' AND approval_state='APPROVED'",Long.class,input.ownerId(),input.agentId())!=1)
             throw new SecurityException("Approved owner/Agent binding required");
@@ -157,15 +158,6 @@ public class BusinessActionPermissions {
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
     public String consumeTaskCreation(AuthorityBoundary.Principal principal, String requestId, String taskId) {
         return consumeDedicated(principal,requestId,"TASK:"+taskId,ActionScope.Action.TASK_CREATE);
-    }
-
-    public void requireIssueAccess(AuthorityBoundary.Principal principal) {
-        dedicated(principal,ActionScope.Action.ISSUE_WRITE,false);
-    }
-
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
-    public void consumeIssueWrite(AuthorityBoundary.Principal principal,String requestId,String issueRef) {
-        consumeDedicated(principal,requestId,"ISSUE:"+issueRef,ActionScope.Action.ISSUE_WRITE);
     }
 
     private Permission dedicated(AuthorityBoundary.Principal principal,ActionScope.Action action,boolean needQuota) {

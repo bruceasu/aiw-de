@@ -55,7 +55,7 @@ public class PermissionActionPreparer {
         return boundary.as(principal,()->{
             var p=permissions.get(selection.permissionId());
             if(!p.ownerId().equals(principal.owner())||!p.workerId().equals(principal.worker())||!permissions.active(p))throw new SecurityException("Current own action permission required");
-            if(p.action().retiredPlanAction()) throw new IllegalArgumentException("Workflow action retired");
+            if(p.action().retired()) throw new IllegalArgumentException("Workflow action retired");
             if(p.action()==ActionScope.Action.TASK_CREATE || p.action()==ActionScope.Action.ISSUE_WRITE)
                 throw new IllegalArgumentException("Use the dedicated endpoint");
             if(p.usedUses()>=p.maximumUses())throw new IllegalStateException("Action permission exhausted");

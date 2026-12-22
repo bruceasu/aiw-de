@@ -19,7 +19,6 @@ import me.asu.aidev.execution.skills.SkillFileContract;
 import me.asu.aidev.worker.application.TeamMembers;
 import me.asu.aidev.execution.application.TaskHandoffs;
 import me.asu.aidev.goal.jdbc.GoalRepository;
-import me.asu.aidev.issues.Issues;
 import me.asu.aidev.webconsole.security.WebConsoleSecurityService;
 import me.asu.aidev.work.domain.*;
 import me.asu.aidev.work.port.TaskDependencyRepository;
@@ -105,14 +104,13 @@ public class TaskController {
     private final ExecutionRuns runs;
     private final ExecutionGuard guard;
     private final SharedToolAccess sharedTools;
-    private final Issues issues;
     private final ManagerProfileSelection manager;
     private final TransactionTemplate transactions;
 
     public TaskController(WebConsoleSecurityService security, GoalRepository goals, WorkTaskService work,
                           WorkTaskRepository tasks, TaskDependencyRepository dependencies,
                           TaskExecutionService execution, JdbcTemplate jdbc, AuthorityBoundary authority, TeamMembers members,
-                          TaskWorkspace workspace, ExecutionGuard guard, SharedToolAccess sharedTools, Issues issues,
+                          TaskWorkspace workspace, ExecutionGuard guard, SharedToolAccess sharedTools,
                           ManagerProfileSelection manager, TransactionTemplate transactions, ExecutionLocations locations,
                           ExecutionRuns runs) {
         this.security = security;
@@ -129,7 +127,6 @@ public class TaskController {
         this.runs = runs;
         this.guard = guard;
         this.sharedTools = sharedTools;
-        this.issues = issues;
         this.manager = manager;
         this.transactions = transactions;
     }
@@ -202,7 +199,7 @@ public class TaskController {
             throw new IllegalArgumentException("Shared tools need a budgeted workspace task in enforced accounting mode");
         // Serialize assignment with member edits and retirement.
         authority.lock();
-        if (input.issueId() != null) issues.find(actor, input.issueId());
+        if (input.issueId() != null) throw new IllegalArgumentException("Issues are managed in the Personal Secretary");
         String goal = input.goalId();
         if (goal != null) {
             var draft = goals.get(goal, actor);
@@ -275,7 +272,6 @@ public class TaskController {
             sharedTools.bind(id.value(), input.sharedTools());
             if (input.workspace()) workspace.freeze(id, member);
         }
-        if (input.issueId() != null) issues.link(actor, input.issueId(), created.id());
         return created;
     }
 

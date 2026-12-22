@@ -9,9 +9,6 @@ import java.util.concurrent.TimeUnit;
 import me.asu.aidev.execution.domain.CompletionReport;
 import me.asu.aidev.execution.domain.CompletionVerdict;
 import me.asu.aidev.execution.port.ExecutionAttemptRepository;
-import me.asu.aidev.goal.application.DiscussionBoard;
-import me.asu.aidev.issues.IssueController;
-import me.asu.aidev.issues.Issues;
 import me.asu.aidev.webconsole.security.WebConsoleSecurityService;
 import me.asu.aidev.work.application.DependencyResolver;
 import me.asu.aidev.work.application.WorkTaskService;
@@ -41,6 +38,7 @@ import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.handler.MappedInterceptor;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
@@ -59,7 +57,6 @@ class AgentTaskControllerTest {
     private ExecutionAttemptRepository attempts;
     private WorkTaskService work;
     private MockMvc mvc;
-    private Issues issues;
 
     @BeforeEach
     void setUp() {
@@ -100,11 +97,7 @@ class AgentTaskControllerTest {
         var routes = new Routes();
         new AuthorityHttpConfiguration(boundary, security, new AgentTransportSecurity(repo, true)).addInterceptors(routes);
         var connection = new AuthorityController(repo, boundary, grants, admission, null, null, null, null, null);
-        issues = new Issues(jdbc, boundary, new DiscussionBoard(repo, boundary), tasks, attempts);
-        var issueProxy = new ProxyFactory(new IssueController(issues, security, boundary, repo, admission, permissions));
-        issueProxy.setProxyTargetClass(true);
-        issueProxy.addAdvice(advice);
-        mvc = MockMvcBuilders.standaloneSetup(proxy.getProxy(), connection, issueProxy.getProxy())
+        mvc = MockMvcBuilders.standaloneSetup(proxy.getProxy(), connection)
                 .addInterceptors(routes.authority()).build();
 
         jdbc.update("INSERT INTO authority_owner VALUES ('owner', 'web:admin'), ('other', 'web:other')");
@@ -192,43 +185,12 @@ class AgentTaskControllerTest {
     }
 
     @Test
-    void issueDelegationIsExplicitAndLinksOnlyTheAgentsOwnTask() throws Exception {
-        String path = "/api/r1/authority/issues";
-        var draft = Map.of("requestId", UUID.randomUUID().toString(), "title", "Review charges",
-                "background", "Compare the December entries.", "nextStep", "Check the ledger");
-        mvc.perform(issuePost(path, draft)).andExpect(status().isForbidden());
-        grant(AGENT, 1);
-        String permit = transaction.execute(status -> permissions.issue(new ActionPermissionContract.Issue(
+    void retiredIssuePermissionCannotBeGranted() {
+        assertThatThrownBy(() -> transaction.execute(status -> permissions.issue(new ActionPermissionContract.Issue(
                 UUID.randomUUID().toString(), "owner", AGENT, ActionScope.Action.ISSUE_WRITE,
-                ActionPermissionContract.Scope.ALL, null, 4, System.currentTimeMillis()+60000, null), "web:admin").id());
-        var created = mvc.perform(issuePost(path, draft)).andExpect(status().isOk()).andReturn();
-        String issue = repo.decode(created.getResponse().getContentAsString(), Issues.Detail.class).issue().id();
-        mvc.perform(issuePost(path, draft)).andExpect(status().isOk()).andExpect(jsonPath("$.issue.id").value(issue));
-        mvc.perform(auth(get(path+"/"+issue), "same-owner")).andExpect(status().isForbidden());
-        mvc.perform(issuePost(path+"/"+issue+"/updates", Map.of("requestId", UUID.randomUUID().toString(),
-                "body", "Two entries need confirmation.", "nextStep", "Choose a correction", "needsDecision", true)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.issue.state").value("NEEDS_DECISION"))
-                .andExpect(jsonPath("$.posts[1].role").value("SECRETARY"));
-        String taskId = create(AGENT, UUID.randomUUID().toString(), "Check the December ledger.").taskId();
-        mvc.perform(issuePost(path+"/"+issue+"/tasks", Map.of("requestId", UUID.randomUUID().toString(),"taskId","task-missing")))
-                .andExpect(status().isNotFound());
-        mvc.perform(issuePost(path+"/"+issue+"/tasks", Map.of("requestId", UUID.randomUUID().toString(),"taskId",taskId)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.tasks[0].id").value(taskId));
-        assertThat(permissions.get(permit).usedUses()).isEqualTo(3);
-        jdbc.update("UPDATE work_task SET state='COMPLETED' WHERE id=?", taskId);
-        when(attempts.findCompletionReport(new TaskId(taskId)))
-                .thenReturn(java.util.Optional.of(new CompletionReport(CompletionVerdict.PASS, "Two discrepancies identified.")));
-        transaction.executeWithoutResult(status -> issues.change("web:admin",issue,
-                new Issues.Change(1, Issues.State.DONE, null, "Apply the correction")));
-        mvc.perform(auth(get(path+"/"+issue), AGENT)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.issue.decision").value("Apply the correction"))
-                .andExpect(jsonPath("$.tasks[0].summary").value("Two discrepancies identified."));
-        transaction.executeWithoutResult(status -> permissions.revoke(permit, "web:admin"));
-        mvc.perform(auth(get(path+"/"+issue), AGENT)).andExpect(status().isForbidden());
-    }
-
-    private MockHttpServletRequestBuilder issuePost(String path, Map<String,?> value) {
-        return auth(post(path), AGENT).contentType(MediaType.APPLICATION_JSON).content(repo.encode(value));
+                ActionPermissionContract.Scope.ALL, null, 4, System.currentTimeMillis()+60000, null), "web:admin")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Issues are managed in the Personal Secretary");
     }
 
     private String grant(String agent, int maximumUses) {

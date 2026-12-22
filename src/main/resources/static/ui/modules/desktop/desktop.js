@@ -56,7 +56,7 @@
       const id=path.startsWith('/ui/tasks/')?path.slice('/ui/tasks/'.length):null;
       if (id && !identifier.test(id)) return null;
       key = path = section;
-      for (const name of ['goalId', 'execution', 'issue']) {
+      for (const name of ['goalId', 'execution']) {
         const value = url.searchParams.get(name);
         if (identifier.test(value || '')) search.set(name, value);
       }

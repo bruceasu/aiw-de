@@ -112,7 +112,7 @@ public class BusinessPermissionController {
     private List<Map<String,Object>> catalogue(String actor) {
         List<Map<String,Object>> result=new ArrayList<>();
         for(var action:ActionScope.Action.values()) {
-            if (action.retiredPlanAction()) continue;
+            if (action.retired()) continue;
             boolean allowed;
             try {grants.human(actor,action.name());allowed=true;}catch(SecurityException error){allowed=false;}
             result.add(Map.of("action",action.name(),"label",label(action),"group",group(action),"scopes",scopes(action),"allowed",allowed&&!BusinessActionPermissions.isDefaultAction(action),
@@ -129,7 +129,7 @@ public class BusinessPermissionController {
             case A13->"调整运行并发";case A14->"排空普通 Worker";case A15->"离线普通 Worker";case A16->"归档计划";
             case A17_SCHEDULE->"排期删除";case A17_UNDO->"撤销排期删除";case A18_BUDGET->"批准具体额度追加";case A19_ANSWER->"回答工作问题";
             case TASK_CREATE->"创建普通文字任务";
-            case ISSUE_WRITE->"读写 Issues（不含人工决定）";
+            case ISSUE_WRITE->"已停用的 Issues 授权";
         };
     }
     private static String group(ActionScope.Action action) {

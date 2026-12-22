@@ -10,10 +10,10 @@ public record ActionScope(Action action,String targetId,Integer step,String effe
         A01,A02,A03,A04,A05,A06,A07,A08,A09,A10,A11_APPROVE,A11_REJECT,
         A12_CREATE,A12_EXECUTE,A13,A14,A15,A16,A17_SCHEDULE,A17_UNDO,A18_BUDGET,A19_ANSWER,TASK_CREATE,ISSUE_WRITE;
 
-        public boolean retiredPlanAction() {
+        public boolean retired() {
             return switch (this) {
                 case A01, A02, A03, A04, A05, A06, A07, A08, A09, A10,
-                     A12_CREATE, A12_EXECUTE, A16, A17_SCHEDULE, A17_UNDO -> true;
+                     A12_CREATE, A12_EXECUTE, A16, A17_SCHEDULE, A17_UNDO, ISSUE_WRITE -> true;
                 default -> false;
             };
         }

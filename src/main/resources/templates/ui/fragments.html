@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org"><body>
-<nav class="desktop-shell" th:fragment="nav(active)" aria-label="Control Plane" th:attr="data-desktop-area=${active},data-desktop-user=${consolePrincipal},data-desktop-csrf=${desktopFilesEnabled ? csrfToken : null},data-system-terminal=${desktopTerminalEnabled}">
+<nav class="desktop-shell" th:fragment="nav(active)" aria-label="Control Plane" th:attr="data-desktop-area=${active},data-desktop-user=${consolePrincipal}">
   <link rel="stylesheet" href="/ui/vendor/winbox-0.2.82/winbox.min.css">
-  <link rel="stylesheet" href="/ui/modules/desktop/desktop.css?v=quake-1">
+  <link rel="stylesheet" href="/ui/modules/desktop/desktop.css?v=secretary-desktop-1">
   <div class="desktop-menu-bar">
   <details class="desktop-menu" data-desktop-menu>
   <summary class="desktop-brand" aria-label="All applications"><span>AIW</span><strong>Control Plane</strong></summary>
@@ -10,14 +10,10 @@
   <div class="desktop-menu-group" role="group" aria-label="Day-to-day work"><span>Day-to-day work</span>
   <a th:classappend="${active == 'desktop' ? 'active' : ''}" data-console-icon="desktop" href="/ui" th:text="${canOperate ? 'Operations' : 'System overview'}">System overview</a>
   <a th:if="${canOperate or canApprove}" th:classappend="${active == 'questions' ? 'active' : ''}" data-console-icon="questions" href="/ui/questions">Pending work</a>
-  <a th:if="${canOperate}" th:classappend="${active == 'issues' ? 'active' : ''}" data-console-icon="goals" href="/ui/issues">Issues</a>
   <a th:if="${canOperate}" th:classappend="${active == 'client-work' ? 'active' : ''}" data-console-icon="goals" href="/ui/client-work">Client work</a>
   <a th:if="${canOperate}" th:classappend="${active == 'tasks' ? 'active' : ''}" data-console-icon="tasks" href="/ui/tasks">Tasks</a>
   <a th:if="${canOperate}" th:classappend="${active == 'schedules' ? 'active' : ''}" data-console-icon="tasks" href="/ui/schedules">定时任务</a>
   <a th:if="${canOperate}" th:classappend="${active == 'discussions' ? 'active' : ''}" data-console-icon="questions" href="/ui/discussions">Discussions</a>
-  <button th:if="${desktopFilesEnabled}" type="button" data-local-files data-console-icon="tasks">desktop.files</button>
-  <button th:if="${desktopFilesEnabled}" type="button" data-local-editor data-console-icon="tasks">desktop.editor</button>
-  <button th:if="${desktopFilesEnabled}" type="button" data-local-terminal data-console-icon="tools">desktop.terminal</button>
   </div>
   <div class="desktop-menu-group" role="group" aria-label="Team and capabilities"><span>Team and capabilities</span>
   <a th:classappend="${active == 'workers' ? 'active' : ''}" data-console-icon="workers" href="/ui/workers">Employees</a>
@@ -68,14 +64,10 @@
     <nav class="desktop-launcher" id="desktop-launcher" data-dock-links aria-label="Quick launch">
       <a href="/ui" data-desktop-home data-console-icon="desktop">Desktop</a>
       <a th:if="${canOperate}" href="/ui/tasks" data-console-icon="tasks">Tasks</a>
-      <a th:if="${canOperate}" href="/ui/issues" data-console-icon="goals">Issues</a>
       <a th:if="${canOperate}" href="/ui/client-work" data-console-icon="goals">Client work</a>
       <a th:if="${canOperate or canApprove}" href="/ui/questions" data-console-icon="questions">Pending work</a>
       <a href="/ui/workers" data-console-icon="workers">Employees</a>
       <a th:if="${canOperate}" href="/ui/schedules" data-console-icon="tasks">Scheduled tasks</a>
-      <button th:if="${desktopFilesEnabled}" type="button" data-local-files data-console-icon="tasks">desktop.files</button>
-      <button th:if="${desktopFilesEnabled}" type="button" data-local-editor data-console-icon="tasks">desktop.editor</button>
-      <button th:if="${desktopFilesEnabled}" type="button" data-local-terminal data-console-icon="tools">desktop.terminal</button>
       <button type="button" data-console-icon="preferences" data-preferences-open aria-haspopup="dialog" aria-controls="console-preferences">Personalization</button>
     </nav>
   </div>
@@ -96,22 +88,12 @@
   </section>
   <th:block th:replace="~{ui/fragments :: localeScripts}"></th:block>
   <script src="/ui/modules/shared/image-input.js"></script>
-  <script src="/ui/modules/desktop/desktop.js?v=console-locales-3" defer></script>
+  <script src="/ui/modules/desktop/desktop.js?v=secretary-desktop-1" defer></script>
   <script src="/ui/vendor/winbox-0.2.82/winbox.min.js" defer></script>
-  <script src="/ui/modules/desktop/desktop-windows.js?v=quake-1" defer></script>
-  <th:block th:if="${desktopFilesEnabled}">
-    <link rel="stylesheet" href="/ui/modules/desktop/local-desktop.css?v=editor-ui-2">
-    <link rel="stylesheet" href="/ui/modules/editor/file-editor.css?v=editor-ui-4">
-    <script src="/ui/modules/desktop/local-desktop.js?v=editor-ui-4" defer></script>
-    <th:block th:replace="~{ui/editor-windows :: editorTools}"></th:block>
-    <th:block th:if="${active != 'tasks' and active != 'issues'}">
-      <link rel="stylesheet" href="/ui/modules/editor/task-diagrams.css?v=1">
-      <th:block th:replace="~{ui/tasks :: taskDiagram}"></th:block>
-    </th:block>
-  </th:block>
+  <script src="/ui/modules/desktop/desktop-windows.js?v=secretary-desktop-1" defer></script>
 </nav>
 <th:block th:fragment="localeScripts">
-  <script src="/ui/modules/i18n/i18n.js?v=message-json-7" defer></script>
+  <script src="/ui/modules/i18n/i18n.js?v=message-json-8" defer></script>
   <script src="/ui/modules/desktop/preferences.js?v=message-json-1" defer></script>
 </th:block>
 <header class="module-header" th:fragment="topbar(title, subtitle)">

@@ -82,7 +82,6 @@
               <p class="help" id="task-directory-help">可粘贴已有文件夹的完整路径。员工直接在该目录工作，成果也保存在这里。</p>
             </div>
             <p th:unless="${taskWorkspaceEnabled}" class="help">当前账号可创建只读任务。允许写文件的独立工作区由管理员授权。</p>
-            <a id="task-linked-issue" hidden></a>
             <div class="task-editor" data-editor="instruction">
               <div class="task-editor-heading">
                 <label for="task-instruction">任务说明</label>
@@ -392,5 +391,5 @@
   <p id="task-diagram-status" role="status" aria-live="polite"></p>
   <div id="task-diagram-frame"></div>
 </dialog>
-<script src="/ui/modules/tasks/tasks.js?v=editor-ui-2" defer></script>
+<script src="/ui/modules/tasks/tasks.js?v=secretary-desktop-1" defer></script>
 </body></html>
