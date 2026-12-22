@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="csrf-token" th:content="${csrfToken}"><title>Discussions · AIW</title>
-  <link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css">
-  <script src="/ui/appearance.js"></script><script src="/ui/discussions.js?v=manager-history-1" defer></script>
+  <link rel="stylesheet" href="/ui/modules/shared/console.css"><link rel="stylesheet" href="/ui/modules/shared/appearance.css">
+  <script src="/ui/modules/shared/appearance.js"></script><script src="/ui/modules/discussions/discussions.js?v=manager-history-1" defer></script>
 </head>
 <body><div class="app">
   <nav th:replace="~{ui/fragments :: nav('discussions')}"></nav>

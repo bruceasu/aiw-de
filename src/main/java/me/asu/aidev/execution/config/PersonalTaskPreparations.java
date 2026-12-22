@@ -112,45 +112,7 @@ public class PersonalTaskPreparations {
         return Map.of("planId",planId,"processEnabled",principal.enabled(),"generation",principal.generation(),
                 "missing",missing,"scopeReady",missing.isEmpty(),"policyRevision",policies.isEmpty()?0:policies.getFirst().get("revision"));
     }
-    @Transactional public Map<String,Object> prepare(AuthorityBoundary.Principal principal,Input input) {
-        boundary.lock();admission.enabled(principal);boundary.requireMigrationSafeInstallation();
-        var plan=choices(principal).stream().filter(p->p.id().equals(input.planId())).findFirst()
-                .orElseThrow(()->new SecurityException("Explicit managed Plan and read scope required"));
-        String planState=repo.jdbc().queryForObject("SELECT state FROM flexible_workflow_plan WHERE id=?",String.class,plan.id());
-        String identity=intentId(principal,input.requestId());
-        if (!"DRAFT".equals(planState) && repo.jdbc().queryForObject(
-                "SELECT COUNT(*) FROM execution_preparation WHERE owner_id=? AND intent_id=? AND intent_version=1",
-                Long.class,principal.owner(),identity)==0)
-            throw new PlanNotDraft(plan.id(),planState);
-        if(plan.paused() || plan.revoked() || plan.expiresAt()<=System.currentTimeMillis())
-            throw new SecurityException("Current active execution policy required");
-        String target="PLAN:"+plan.id();
-        if(repo.jdbc().queryForObject("SELECT COUNT(*) FROM authority_target WHERE target_key=? AND paused=TRUE",Long.class,target)>0
-                || repo.jdbc().queryForObject("SELECT COUNT(*) FROM authority_restriction WHERE active=TRUE AND (target_key=? OR substr(target_key,1,?)=?)",
-                    Long.class,target,(target+":").length(),target+":")>0)
-            throw new SecurityException("Target paused or explicitly restricted");
-        var repository=plan.repositories().stream().filter(r->r.ref().equals(input.repositoryRef())).findFirst()
-                .orElseThrow(()->new SecurityException("Repository outside confirmed scope"));
-        if(!repository.baselines().contains(input.baseRevision())) throw new IllegalArgumentException("Choose an existing immutable repository baseline");
-        var model=factory.supportedProfiles().stream().filter(p->p.id().equals(input.aiProfileId())).findFirst()
-                .orElseThrow(()->new IllegalArgumentException("Approved model required"));
-        long generation=factory.preparations(principal.owner()).stream().filter(p->p.intentId().equals(identity)).mapToLong(Preparation::generation).findFirst().orElse(0);
-        var intent=new Intent(identity,1,generation,plan.id(),plan.policyRevision(),repository.ref(),input.baseRevision(),
-                input.instruction(),List.of(),model.profile().runtime(),model.id(),input.role(),null,null);
-        boundary.as(principal,()->manager.delegatedAdmission(plan.id(),principal.worker(),()->factory.prepareAuthorized(intent,principal.owner())));
-        repo.audit("PLAN:"+plan.id(),principal.worker(),input.requestId(),"personal-worker","PROFESSIONAL_TASK_PREPARED",intent.intentId());
-        return read(principal,input.requestId());
-    }
     /** Retry only the same accepted preparation while its managed Worker is starting. */
-    @Transactional public Map<String,Object> continuePreparation(AuthorityBoundary.Principal principal,String requestId) {
-        boundary.lock();admission.enabled(principal);
-        String id=intentId(principal,requestId);
-        var preparation=factory.preparations(principal.owner()).stream().filter(p->p.intentId().equals(id)).findFirst().orElseThrow();
-        if(preparation.errorCode()!=Error.WORKER_STARTING)return read(principal,requestId);
-        String raw=repo.jdbc().queryForObject("SELECT intent_json FROM execution_preparation WHERE owner_id=? AND intent_id=? AND intent_version=1",String.class,principal.owner(),id);
-        var intent=repo.decode(raw,Intent.class);
-        return prepare(principal,new Input(requestId,intent.planId(),intent.repositoryRef(),intent.baseRevision(),intent.defaultRole(),intent.aiProfileId(),intent.instruction()));
-    }
     @Transactional public Map<String,Object> read(AuthorityBoundary.Principal principal,String requestId) {
         boundary.lock();admission.enabled(principal);
         String id=intentId(principal,requestId);

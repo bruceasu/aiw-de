@@ -57,20 +57,29 @@ public class WebConsoleController {
         return "ui/desktop";
     }
 
-    @GetMapping("/ui/runs")
+    @GetMapping({"/ui/runs", "/ui/plans"})
     public String runs(@RequestParam(defaultValue = "current") String view, Model model) {
-        return "redirect:/ui/plans";
+        return "redirect:/ui/tasks";
     }
 
-    @GetMapping("/ui/runs/new")
+    @GetMapping({"/ui/runs/new", "/ui/plans/new"})
     public String newRun(HttpSession session, Model model) {
         security.requireOperator(session);
-        return "redirect:/ui/plans/new";
+        return "redirect:/ui/tasks/new";
     }
 
-    @GetMapping("/ui/runs/{runId}")
-    public String run(@PathVariable String runId, HttpSession session, Model model) {
-        return "redirect:/ui/plans";
+    @GetMapping({"/ui/runs/{runId}", "/ui/plans/{runId}"})
+    public String run(@PathVariable String runId, org.springframework.web.servlet.mvc.support.RedirectAttributes redirect) {
+        redirect.addAttribute("execution", runId);
+        return "redirect:/ui/tasks";
+    }
+
+    @GetMapping("/ui/plans/{runId}/tasks/{taskId}")
+    public String planTask(@PathVariable String runId, @PathVariable String taskId,
+                           org.springframework.web.servlet.mvc.support.RedirectAttributes redirect) {
+        redirect.addAttribute("execution", runId);
+        redirect.addAttribute("task", taskId);
+        return "redirect:/ui/tasks";
     }
 
     @GetMapping("/ui/workers")
@@ -90,7 +99,7 @@ public class WebConsoleController {
 
     @GetMapping("/ui/approvals")
     public String approvals(Model model) {
-        return "redirect:/ui/plans";
+        return "redirect:/ui/questions";
     }
 
     @GetMapping("/ui/system")

@@ -4,63 +4,62 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title th:text="${canOperate ? 'Operations · AIW:DE' : 'System overview · AIW:DE'}">System overview · AIW:DE</title>
-  <link rel="stylesheet" href="/ui/console.css">
-  <link rel="stylesheet" href="/ui/appearance.css">
-  <script src="/ui/appearance.js"></script>
+  <link rel="stylesheet" href="/ui/modules/shared/console.css">
+  <link rel="stylesheet" href="/ui/modules/shared/appearance.css">
+  <script src="/ui/modules/shared/appearance.js"></script>
 </head>
 <body><div class="app">
   <nav th:replace="~{ui/fragments :: nav('desktop')}"></nav>
   <main class="main">
     <header th:replace="~{ui/fragments :: topbar(${canOperate ? 'Operations' : 'System overview'},'Manager inspection')}"></header>
-    <div class="content desktop-overview" th:classappend="${canOperate ? 'operations-home' : ''}">
-      <details th:if="${canOperate}" class="operations-side operations-queue" open>
-        <summary>Work queue</summary>
-        <nav class="operations-side-body operations-actions" aria-label="Task navigation">
-          <a href="/ui/tasks">Tasks</a>
-          <a href="/ui/issues">Issues</a>
-          <a href="/ui/client-work">Client work</a>
-        </nav>
-      </details>
-      <section th:if="${canOperate}" class="operations-main" aria-labelledby="operations-main-title">
-        <h2 id="operations-main-title">Tasks</h2>
-        <div class="operations-actions">
-          <a class="btn primary" href="/ui/tasks#task-create">Create task</a>
-          <a class="operations-work" href="/ui/workers#fleet-ready">
-            <strong>Ready tasks</strong><span th:text="${fleet.backlog.ready}">0</span>
-          </a>
-          <a class="operations-work" href="/ui/tasks?state=RUNNING">Running tasks</a>
-          <a class="operations-work" href="/ui/workers#fleet-ready">
-            <strong>Blocked tasks</strong><span th:text="${fleet.backlog.blocked}">0</span>
-          </a>
+    <div class="content desktop-overview" data-desktop-overview>
+      <div class="desktop-stage">
+        <div class="desktop-stage-head">
+          <h2>Command deck</h2>
+          <div class="desktop-update">
+            <span class="desktop-update-label" role="status" data-desktop-update>Last updated</span>
+            <time data-desktop-captured th:attr="datetime=${fleet.capturedAt}" th:text="${fleet.capturedAt}"></time>
+            <button class="btn ghost small-btn" type="button" data-desktop-refresh>Refresh</button>
+          </div>
         </div>
-      </section>
-      <details class="operations-side operations-attention" open>
-        <summary th:text="${canOperate or canApprove ? 'Pending work' : 'Fleet capacity'}">Pending work</summary>
-        <div class="operations-side-body">
-          <section th:if="${canOperate or canApprove}" class="operations-actions">
-            <a class="btn warn-btn" href="/ui/questions">Pending approvals</a>
-            <a th:if="${canOperate}" href="/ui/tasks?state=WAITING_USER">Tasks waiting for input</a>
-            <a th:if="${canOperate}" href="/ui/tasks?state=WAITING_MEMBER">Tasks waiting for configuration</a>
+        <div class="desktop-widgets">
+          <section class="desktop-widget desktop-task-widget" aria-labelledby="desktop-tasks-title">
+            <div class="desktop-widget-head">
+              <h3 id="desktop-tasks-title" data-console-icon="tasks">Work queue</h3>
+              <a th:if="${canOperate}" class="btn primary small-btn" href="/ui/tasks#task-create">Create task</a>
+            </div>
+            <div class="desktop-readings">
+              <a href="/ui/workers#fleet-ready"><span>Ready tasks</span><strong data-reading="ready" th:text="${fleet.backlog.ready}">0</strong></a>
+              <a th:href="${canOperate ? '/ui/tasks?state=RUNNING' : '/ui/system'}"><span>Running tasks</span><strong data-reading="running" th:text="${fleet.backlog.running}">0</strong></a>
+              <a href="/ui/workers#fleet-ready"><span>Blocked tasks</span><strong data-reading="blocked" th:text="${fleet.backlog.blocked}">0</strong></a>
+            </div>
           </section>
-          <section class="operations-crew" aria-labelledby="operations-crew-title">
-            <h2 id="operations-crew-title">Employees</h2>
-            <ul class="operations-workers" th:if="${fleet.workers.workers != null and !#lists.isEmpty(fleet.workers.workers)}">
+          <section class="desktop-widget" aria-labelledby="desktop-employees-title">
+            <div class="desktop-widget-head">
+              <h3 id="desktop-employees-title" data-console-icon="workers">Employees</h3>
+              <a href="/ui/workers">View employees</a>
+            </div>
+            <div class="desktop-readings desktop-crew-readings">
+              <a href="/ui/workers"><span>Active Workers</span><strong data-reading="active" th:text="${fleet.workers.active}">0</strong></a>
+              <a href="/ui/system"><span>Claimable capacity</span><strong data-reading="capacity" th:text="${fleet.workers.availableClaimCapacity}">0</strong></a>
+            </div>
+            <ul class="desktop-crew" data-desktop-crew>
               <li th:each="worker, row : ${fleet.workers.workers}" th:if="${row.index < 4}">
                 <strong th:text="${worker.workerId}" data-i18n-skip>Worker</strong>
                 <span th:attr="data-worker-status=${worker.status}" th:text="${worker.status == 'ACTIVE' ? (worker.activeLeases > 0 ? 'Working' : 'On duty') : (worker.status == 'DRAINING' ? 'Draining' : 'Offline')}">On duty</span>
               </li>
             </ul>
-            <a href="/ui/workers">View employees</a>
           </section>
-          <div class="operations-capacity">
-            <h3>Fleet capacity</h3>
-            <a href="/ui/workers"><span>Active Workers</span><strong th:text="${fleet.workers.active}">0</strong></a>
-            <a href="/ui/system"><span>Claimable capacity</span><strong th:text="${fleet.workers.availableClaimCapacity}">0</strong></a>
-            <a href="/ui/workers#fleet-ready"><span>Ready tasks</span><strong th:text="${fleet.backlog.ready}">0</strong></a>
-            <a href="/ui/workers#fleet-ready"><span>Blocked tasks</span><strong th:text="${fleet.backlog.blocked}">0</strong></a>
-          </div>
+          <section th:if="${canOperate or canApprove}" class="desktop-widget desktop-attention-widget" aria-labelledby="desktop-attention-title">
+            <div class="desktop-widget-head"><h3 id="desktop-attention-title" data-console-icon="questions">Pending work</h3></div>
+            <div class="desktop-attention">
+              <a href="/ui/questions">Pending approvals</a>
+              <a th:if="${canOperate}" href="/ui/tasks?state=WAITING_USER">Tasks waiting for input</a>
+              <a th:if="${canOperate}" href="/ui/tasks?state=WAITING_MEMBER">Tasks waiting for configuration</a>
+            </div>
+          </section>
         </div>
-      </details>
+      </div>
     </div>
   </main>
 </div></body>

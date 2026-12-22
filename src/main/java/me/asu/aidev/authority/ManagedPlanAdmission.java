@@ -2,8 +2,8 @@ package me.asu.aidev.authority;
 
 import java.util.*;
 import java.util.function.Supplier;
-import me.asu.aidev.workflow.application.WorkflowPlanService;
-import me.asu.aidev.workflow.domain.WorkflowPlan;
+import me.asu.aidev.work.history.HistoricalPlans;
+import me.asu.aidev.work.history.WorkflowPlan;
 import org.springframework.stereotype.Component;
 
 /** Generic platform Plan ownership and admission; no personal-store references. */
@@ -15,10 +15,10 @@ public class ManagedPlanAdmission {
     private org.springframework.beans.factory.ObjectProvider<PermissionTargetResolver> permissionTargets;
     private final AuthorityRepository repo;
     private final AuthorityBoundary boundary;
-    private final org.springframework.beans.factory.ObjectProvider<WorkflowPlanService> plans;
+    private final org.springframework.beans.factory.ObjectProvider<HistoricalPlans> plans;
     private final ThreadLocal<String> allowed=new ThreadLocal<>();
     public ManagedPlanAdmission(AuthorityRepository repo,AuthorityBoundary boundary,
-            org.springframework.beans.factory.ObjectProvider<WorkflowPlanService> plans) { this.repo=repo;this.boundary=boundary;this.plans=plans; }
+            org.springframework.beans.factory.ObjectProvider<HistoricalPlans> plans) { this.repo=repo;this.boundary=boundary;this.plans=plans; }
     public boolean managed(String plan) { return repo.jdbc().queryForObject("SELECT COUNT(*) FROM authority_managed_plan WHERE plan_id=?",Long.class,plan)>0; }
     public boolean inScope(String plan) { return plan.equals(allowed.get()); }
     public void serializePlan(String plan) { if(managed(plan)) boundary.lock(); }

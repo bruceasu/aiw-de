@@ -23,9 +23,9 @@ import me.asu.aidev.work.domain.TaskId;
 import me.asu.aidev.work.domain.TaskState;
 import me.asu.aidev.work.domain.WorkTask;
 import me.asu.aidev.work.port.WorkTaskRepository;
-import me.asu.aidev.workflow.application.WorkflowPlanService;
-import me.asu.aidev.workflow.domain.WorkflowPlan;
-import me.asu.aidev.workflow.domain.WorkflowPlanSpec;
+import me.asu.aidev.work.history.HistoricalPlans;
+import me.asu.aidev.work.history.WorkflowPlan;
+import me.asu.aidev.work.history.WorkflowPlanSpec;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -42,20 +42,20 @@ public class TaskOutputService {
     private final ExecutionAttemptRepository attempts;
     private final JdbcTaskOutputRepository outputs;
     private final WorkspaceRegistry workspaces;
-    private final WorkflowPlanService plans;
+    private final HistoricalPlans plans;
     private final ObjectMapper json = new ObjectMapper();
     private final java.time.Clock clock;
 
     @org.springframework.beans.factory.annotation.Autowired
     public TaskOutputService(WorkTaskRepository tasks, ExecutionAttemptRepository attempts,
                              JdbcTaskOutputRepository outputs, WorkspaceRegistry workspaces,
-                             WorkflowPlanService plans) {
+                             HistoricalPlans plans) {
         this(tasks, attempts, outputs, workspaces, plans, java.time.Clock.systemUTC());
     }
 
     public TaskOutputService(WorkTaskRepository tasks, ExecutionAttemptRepository attempts,
                              JdbcTaskOutputRepository outputs, WorkspaceRegistry workspaces,
-                             WorkflowPlanService plans, java.time.Clock clock) {
+                             HistoricalPlans plans, java.time.Clock clock) {
         this.tasks = tasks; this.attempts = attempts; this.outputs = outputs;
         this.workspaces = workspaces; this.plans = plans; this.clock = clock;
     }
@@ -237,38 +237,6 @@ public class TaskOutputService {
         });
     }
 
-    @Transactional
-    public WorkflowPlan publication(String fileId, String reviewTaskId, String targetPath, String reason, String actor) {
-        if(delegation!=null) {
-            delegation.lock();
-            try { delegation.changing(publicationTarget(fileId,targetPath)); }
-            catch(IllegalArgumentException | IllegalStateException error) {
-                // Preserve legacy human drafting semantics; uncertain aliases cannot retain proxy candidates.
-                delegation.changing("PUBLICATION");
-            }
-        }
-        validatePath(targetPath);
-        if (targetPath.startsWith(".aiw/") || !targetPath.endsWith(".md")) throw new IllegalArgumentException("publication target must be a Markdown project document");
-        if (reason == null || reason.isBlank() || reason.length() > 2000) throw new IllegalArgumentException("publication reason required");
-        var source = outputs.file(fileId);
-        var bundle = outputs.find(source.attemptId()).orElseThrow();
-        if (!"COMPLETED".equals(bundle.executionState()) || !Set.of("REPORT", "DOCUMENT").contains(source.file().kind())
-                || !source.file().path().endsWith(".md") || !outputs.reviewed(bundle.taskId(), bundle.attemptId(), reviewTaskId)) {
-            throw new IllegalStateException("document requires a completed source and a dependent PASS review");
-        }
-        var instruction = "Publish the reviewed document from the authoritative output input. Source file ID: " + fileId
-                + ". SHA-256: " + source.file().sha256() + ". Target path: " + targetPath
-                + ". Preserve the document content exactly. Verify its hash before writing. Do not modify other files. "
-                + "Report the source ID, hash, target path and local result revision when a Git baseline is assigned. "
-                + "Do not push. Reason: " + reason;
-        var step = new WorkflowPlanSpec.Step("publish-document", Set.of("coding", "task-outputs-v1"), Set.of(),
-                "coding-work-package-executor", instruction, bundle.repositoryRef(),
-                bundle.resultRevision() == null ? bundle.baseRevision() : bundle.resultRevision(), Set.of());
-        var plan = plans.draft(new WorkflowPlanSpec("Publish reviewed document to " + targetPath,
-                WorkflowPlanSpec.Source.MANAGER, List.of(step)), actor);
-        outputs.publication(plan.id(), fileId, reviewTaskId, targetPath, actor, reason, clock.millis());
-        return plan;
-    }
 
     public String publicationTarget(String fileId,String targetPath) {
         validatePath(targetPath);

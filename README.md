@@ -55,7 +55,7 @@
 | --- | --- |
 | `AIW_DB_URL` | 数据库地址。示例为 `jdbc:sqlite:./data/aiw-v1.db` |
 | `AIW_BIND_ADDRESS`、`AIW_PORT` | 本机监听地址和端口，示例为 `127.0.0.1:8080` |
-| `AIWDE_OS_SCHEDULE_SCRIPT_DIRECTORY` | 可选，存放允许排程的服务器脚本 |
+| `AIWDE_OS_SCHEDULE_SCRIPT_DIRECTORY` | 可选，覆盖服务器脚本目录。虚拟根目录下的默认位置为 `/opt/aiw-de/schedules` |
 
 修改好 `.env` 后，从项目根目录运行启动脚本。
 
@@ -66,9 +66,17 @@ bash scripts/startup.sh
 
 Windows 的 `.\scripts\startup.bat` 默认开启开发热加载。保存 `src/main/resources` 下的 HTML、CSS 或 JavaScript 后刷新浏览器即可。修改 Java 后在 IDE 编译到 `target/classes`，或另开终端在项目根目录运行 `mvn -DskipTests compile`，DevTools 会自动重启应用上下文。修改 `.env` 后重新运行启动脚本。
 
-启动后打开 `http://127.0.0.1:8080/ui`。默认启用 `sqlite` profile。切换 PostgreSQL 时须同时调整 profile 和连接配置。新库从 V1 初始化。已有当前 V1 的数据库由 Flyway 继续应用后续迁移。使用更早旧基线的数据库请保留匹配的应用版本。
+控制平面就绪后，启动脚本会尝试用本机 Chrome、Edge 或 Chromium 的 App 窗口打开桌面。找不到可用浏览器时，Windows 会尝试 WebView2。代码仓库的 Windows 开发环境可用 `python -m pip install -r src/main/python/requirements.txt` 安装该宿主，宿主也需要 Windows WebView2 Runtime。宿主不可用时会打开系统默认浏览器，例如 Firefox。无图形环境时可手动访问 `http://127.0.0.1:8080/ui`。
 
-要使用「全部功能 → 定时任务」，在 `.env` 启用 `AIWDE_OS_SCHEDULE_SCRIPT_DIRECTORY`，并创建对应目录。Windows 可填 `D:/temp/data/sheduler/`，也可沿用示例里的相对路径 `./data/scheduler`。把允许排程的脚本放进去，再重启 Plane。Windows 支持 `.cmd`、`.bat` 和 `.exe`，Linux 支持有执行权限的 `.sh`。实际触发时间按服务器时区计算。 [部署与排程说明](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md)
+独立入口 `python scripts/desktop.py` 优先连接已运行的 Plane。本机尚未运行时会后台启动服务，启动日志在 `logs/desktop-start.log`。加 `--windowed` 可以普通窗口打开。设置 `AIW_DESKTOP_URL` 指定地址，例如 `https://plane.example.com`。非回环地址自动视为远程，不会启动本机服务。用本机端口转发连接远端时，设 `AIW_DESKTOP_REMOTE=true` 也可禁止自动启动。配置按进程环境、程序目录 `.env`、`~/.config/aid-de/.env` 的顺序读取。默认地址是 `http://127.0.0.1:8080/ui`，可用 `AIW_PORT` 改端口。设置 `AIW_DESKTOP_FULLSCREEN=false` 可默认使用普通窗口。
+
+顶部小屏幕图标和 `Alt+Shift+H` 都可返回桌面。右上角全屏图标和 `Alt+Shift+F` 可切换普通窗口与全屏。右上角电源图标关闭启动器打开的 App 窗口，服务继续运行。系统浏览器若要求手动关闭窗口，可用 `Alt+F4`（Windows / Linux）或 `⌘Q`（macOS）。
+
+只启动服务时，在启动脚本后加 `--no-browser`。Windows 示例为 `.\scripts\startup.bat --no-browser`，若要传 Maven 参数，可接在该参数之后。Linux / macOS 示例为 `bash scripts/startup.sh --no-browser`。
+
+默认启用 `sqlite` profile。切换 PostgreSQL 时须同时调整 profile 和连接配置。新库从 V1 初始化。已有当前 V1 的数据库由 Flyway 继续应用后续迁移。使用更早旧基线的数据库请保留匹配的应用版本。
+
+已配置虚拟根目录时，可把允许排程的脚本放到文件管理器的 `/opt/aiw-de/schedules`，再刷新「定时任务」。已有的 `AIWDE_OS_SCHEDULE_SCRIPT_DIRECTORY` 配置优先，也可在独立部署中用它指定目录。Windows 支持 `.cmd`、`.bat` 和 `.exe`，Linux 支持有执行权限的 `.sh`。触发时间按服务器时区计算。 [部署与排程说明](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md)
 
 ### 2. 启动数字员工
 

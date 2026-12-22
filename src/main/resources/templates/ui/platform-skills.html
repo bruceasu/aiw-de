@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="csrf-token" th:content="${csrfToken}"><title>平台 Skills</title>
-  <link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css">
-  <script src="/ui/appearance.js"></script><script src="/ui/platform-skills.js?v=catalogue-1" defer></script>
+  <link rel="stylesheet" href="/ui/modules/shared/console.css"><link rel="stylesheet" href="/ui/modules/shared/appearance.css">
+  <script src="/ui/modules/shared/appearance.js"></script><script src="/ui/modules/tools/platform-skills.js?v=catalogue-1" defer></script>
 </head>
 <body><div class="app">
   <nav th:replace="~{ui/fragments :: nav('skills')}"></nav>
@@ -13,7 +13,7 @@
     <div class="content">
       <p id="skill-status" class="help" role="status"></p>
     <section class="card console-list module-catalogue" id="skill-catalogue">
-        <div class="section-title"><h2 data-console-icon="skills">Skills 列表</h2><div class="form-actions"><button type="button" class="btn ghost" id="skill-reload">刷新</button><button type="button" class="btn primary" id="skill-new">新建 Skill</button></div></div>
+        <div class="section-title"><h2 data-console-icon="skills" data-i18n-key="skills.list">Skills 列表</h2><div class="form-actions"><button type="button" class="btn ghost" id="skill-reload" data-i18n-key="common.refresh">刷新</button><button type="button" class="btn primary" id="skill-new" data-i18n-key="skills.new">新建 Skill</button></div></div>
         <div class="console-list-toolbar">
           <label class="field">搜索<input type="search" id="skill-search" maxlength="160" placeholder="名称或标识"></label>
           <label class="field">状态<select id="skill-filter"><option value="">全部</option><option value="builtin">Built-in</option><option value="enabled">启用</option><option value="disabled">停用</option></select></label>

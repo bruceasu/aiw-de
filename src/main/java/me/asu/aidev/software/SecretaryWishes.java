@@ -7,13 +7,13 @@ import me.asu.aidev.goal.application.GoalImages;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 import me.asu.aidev.authority.AuthorityBoundary;
+import me.asu.aidev.authority.TaskDelegationHistory;
 import me.asu.aidev.authority.AuthorityBoundary.Principal;
 import me.asu.aidev.authority.AuthorityRepository;
 import me.asu.aidev.execution.config.ManagerProfileSelection;
 import me.asu.aidev.goal.application.DiscussionBoard;
 import me.asu.aidev.goal.application.GoalManagerAdvice;
 import me.asu.aidev.goal.jdbc.GoalRepository;
-import me.asu.aidev.workflow.application.WorkflowRuns;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,7 +22,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class SecretaryWishes {
     public record Review(long revision,String language,List<String> imageIds) {}
     public record Answer(long revision,String questionId,UUID requestId,String body,java.util.List<me.asu.aidev.goal.application.GoalImages.Image> images) {}
-    public record Assign(long revision,String adviceId,String projectId,boolean confirmed) {}
     public record Assignment(String goalId,long revision,String adviceId,SecretaryWishWorkspace.Project project,Map<String,Object> execution) {}
     public record AvailableImage(String id,String filename,String sha256) {}
     public record Progress(String goalId,String title,long revision,boolean deleted,
@@ -35,12 +34,11 @@ public class SecretaryWishes {
     private final DiscussionBoard board;
     private final ManagerProfileSelection manager;
     private final GoalManagerAdvice advice;
-    private final SecretaryWishWorkspace projects;
-    private final WorkflowRuns workflows;
+    private final TaskDelegationHistory history;
     private final GoalAttachments files;
 
     public SecretaryWishes(GoalProposals proposals,AuthorityRepository authority,AuthorityBoundary boundary,GoalRepository wishes,DiscussionBoard board,
-                           ManagerProfileSelection manager,GoalManagerAdvice advice,SecretaryWishWorkspace projects,WorkflowRuns workflows,GoalAttachments files) {
+                           ManagerProfileSelection manager,GoalManagerAdvice advice,TaskDelegationHistory history,GoalAttachments files) {
         this.proposals=proposals;
         this.authority=authority;
         this.boundary=boundary;
@@ -48,8 +46,7 @@ public class SecretaryWishes {
         this.board=board;
         this.manager=manager;
         this.advice=advice;
-        this.projects=projects;
-        this.workflows=workflows;
+        this.history=history;
         this.files=files;
     }
 
@@ -108,39 +105,9 @@ public class SecretaryWishes {
         return progress(principal,boot,request);
     }
 
-    @Transactional public Assignment assignment(Principal principal,String boot,String request) {
-        var draft=progress(principal,boot,request);
-        var execution=boundary.as(principal,()->workflows.wishDelegation(principal,request));
-        if(draft.deleted()||!execution.isEmpty()||draft.advice()==null||!"TASK".equals(draft.advice().kind()))
-            return new Assignment(draft.goalId(),draft.revision(),null,null,execution);
-        var project=projects.forOwner(principal,draft.goalId());
-        return new Assignment(draft.goalId(),draft.revision(),draft.advice().id(),project==null?null:project.project(),execution);
-    }
-
-    @Transactional public Assignment assign(Principal principal,String boot,String request,Assign input) {
-        boundary.lock();
-        String goal=goal(principal,boot,request);
-        var existing=boundary.as(principal,()->workflows.wishDelegation(principal,request));
-        var draft=wishes.get(goal,authority.actor(principal.owner()));
-        if(!existing.isEmpty())return new Assignment(goal,draft.revision(),null,null,existing);
-        if(input==null||!input.confirmed())throw new IllegalArgumentException("Confirm the exact project before assigning work.");
-        if(draft.deleted()||input.revision()!=draft.revision())throw new IllegalStateException("The wish changed. Review its current version.");
-        wishes.lock(draft);
-        var saved=advice.latestSaved(goal,draft.revision());
-        var question=board.wishQuestion(draft);
-        if(saved==null||!"TASK".equals(saved.kind())||!saved.id().equals(input.adviceId())||question!=null&&question.answer()==null)
-            throw new IllegalStateException("A current task recommendation with resolved clarifications is required.");
-        var project=projects.forOwner(principal,goal);
-        if(project==null||!project.project().id().equals(input.projectId()))
-            throw new SecurityException("No matching writable project was authorized.");
-        String instruction=draft.content().body()+"\n\nManager recommendation:\n"+saved.advice();
-        String answers=board.answers(draft.actor(),goal);
-        if(!answers.isEmpty())instruction+="\n\nConfirmed clarification:\n"+answers;
-        String task=instruction;
-        var execution=boundary.as(principal,()->{
-            workflows.delegateWish(principal,request,task,project,files.images(draft,advice.imageIds(saved)));
-            return workflows.wishDelegation(principal,request);
-        });
-        return new Assignment(goal,draft.revision(),null,null,execution);
+    @Transactional(readOnly=true)
+    public Assignment assignment(Principal principal, String boot, String request) {
+        var draft = progress(principal, boot, request);
+        return new Assignment(draft.goalId(), draft.revision(), null, null, history.wish(principal, request));
     }
 }

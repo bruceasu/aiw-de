@@ -61,13 +61,23 @@ public class JdbcWorkerRepository implements WorkerRepository {
     }
 
     @Override
+    public List<Worker> findOnline(Instant heartbeatSince) {
+        return activeSince(heartbeatSince, false);
+    }
+
+    @Override
     public List<Worker> findAvailable(Instant heartbeatSince) {
+        return activeSince(heartbeatSince, true);
+    }
+
+    private List<Worker> activeSince(Instant heartbeatSince, boolean requireCapacity) {
         return jdbc.query("""
                 SELECT id,runtime_type,capabilities,max_concurrency,active_leases,status,
                        registered_at_epoch_ms,last_heartbeat_at_epoch_ms,updated_at_epoch_ms
-                  FROM worker WHERE status='ACTIVE' AND active_leases < max_concurrency
+                  FROM worker WHERE status='ACTIVE'
                    AND last_heartbeat_at_epoch_ms >= ?
-                """, (rs, row) -> new Worker(new WorkerId(rs.getString("id")), rs.getString("runtime_type"),
+                """ + (requireCapacity ? " AND active_leases < max_concurrency" : ""),
+                (rs, row) -> new Worker(new WorkerId(rs.getString("id")), rs.getString("runtime_type"),
                 CapabilitySetCodec.decode(rs.getString("capabilities")), rs.getInt("max_concurrency"),
                 rs.getInt("active_leases"), WorkerStatus.valueOf(rs.getString("status")),
                 Instant.ofEpochMilli(rs.getLong("registered_at_epoch_ms")),

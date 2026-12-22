@@ -43,9 +43,10 @@ python3 aiwde.py start plane
 
 ## 首次启动
 
-1. 控制平面默认使用本机 SQLite。打开 [Web Console](http://127.0.0.1:8080/ui)，在「Agent 工厂」配置模型、任务默认和经理默认。用环境密钥时在启动前设置 `OPENAI_API_KEY` 或 `DEEPSEEK_API_KEY`。经理默认配置使用本机 Codex 或环境 API Key。任务使用托管 OAuth 时需另设经理默认配置。使用远程员工时关闭自动启动本机员工。使用本机员工时，工厂的 Python 程序可填 `status` 列出的员工解释器路径。
+1. 控制平面默认使用本机 SQLite。`python aiwde.py start plane` 在控制平面就绪后全屏打开桌面。只启动服务时使用 `python aiwde.py start plane --no-browser`。无图形环境或没有支持的浏览器时，可手动访问 [Web Console](http://127.0.0.1:8080/ui)。在「Agent 工厂」配置模型、任务默认和经理默认。用环境密钥时在启动前设置 `OPENAI_API_KEY` 或 `DEEPSEEK_API_KEY`。经理默认配置使用本机 Codex 或环境 API Key。任务使用托管 OAuth 时需另设经理默认配置。使用远程员工时关闭自动启动本机员工。使用本机员工时，工厂的 Python 程序可填 `status` 列出的员工解释器路径。
 2. 在另一终端进入安装目录，运行 `python aiwde.py start secretary`，打开[秘书工作台](http://127.0.0.1:8766)。已安装桌面版时也可运行 `python aiwde.py start desktop`。秘书独立配置模型和平台连接。Linux 用 `python3`。
 3. 本机员工由工厂按需启动。独立员工先在工厂登记并配置 `AIW_CONTROL_PLANE_URL`、`AIW_WORKER_ID`、`AIW_WORKER_TOKEN` 和模型，再运行 `python aiwde.py start worker`。
-4. 各入口以前台方式运行，用 Ctrl+C 停止。安装器不注册常驻服务或系统任务。`status` 检查发行文件和解释器，不代表模型或服务已连通。
+4. `python aiwde.py open` 可以独立打开 Plane 桌面。它会连接已经运行的服务，必要时启动本机服务。可加 `--windowed` 以普通窗口打开。设置 `AIW_DESKTOP_URL` 连接远程 Plane，或设置 `AIW_DESKTOP_REMOTE=true` 禁止自动启动本机服务。配置优先级为进程环境、安装目录 `.env`、`~/.config/aid-de/.env`。控制平面优先尝试已安装的 Chromium 系浏览器，然后是 Windows WebView2，最后是系统默认浏览器。
+5. `start` 以前台方式运行，用 Ctrl+C 停止。`open` 自动启动的本机服务在后台运行，日志位于 `logs/desktop-start.log`。关闭 App 窗口后服务继续运行。安装器不注册常驻系统服务。`status` 检查发行文件和解释器，不代表模型或服务已连通。
 
 控制平面配置保存在 `application.properties`，SQLite 地址在 `application-sqlite.properties`。启用系统任务前限制 `jobs/` 写入权限，再取消 `aiwde.os-schedule.script-directory` 一行开头的注释并重启。升级时请先停机备份，安装到新目录，核对数据库版本和配置后再切换。完整操作说明见[部署与运维](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md)。独立知识库、模型服务、系统调度器和业务凭据由各自管理员提供。

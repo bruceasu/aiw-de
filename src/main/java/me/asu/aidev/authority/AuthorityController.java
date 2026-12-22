@@ -101,9 +101,6 @@ public class AuthorityController {
         var input=repo.decode(raw,SupplementInput.class);if(!id.equals(AuthorityRepository.hash(input.target()+"\n"+input.action()))) throw new IllegalArgumentException("Exact budget reference required");
         controls.supplement(input.target(),input.action(),input.amount(),human(),budgets);return Map.of("added",input.amount());
     }
-    @PostMapping("/managed-plans") public Object manage(@RequestBody String raw) {
-        var input=repo.decode(raw,ManageInput.class);coordination.adopt(input.ownerId(),input.agentId(),input.planId(),input.version(),input.specDigest(),input.expiresAt(),human());return Map.of("state","ADOPTED");
-    }
     @GetMapping("/grants") public Object list(HttpServletRequest request) {
         // This is a read-only pull of this Agent's own authority, also available while execution is disabled.
         var actor=principal(request);
@@ -129,7 +126,6 @@ public class AuthorityController {
         grants.identityHuman(human());agentMessages.retryDead(id,messageId,human());return Map.of("state","READY");
     }
     @PostMapping("/restrictions") public Object restrict(HttpServletRequest request,@RequestBody String raw) { return controls.restrict(principal(request),repo.decode(raw,AuthorityControlService.Restriction.class)); }
-    @PostMapping("/coordination") public Object coordinate(HttpServletRequest request,@RequestBody String raw) { return response(coordination.advance(principal(request),repo.decode(raw,CoordinationService.Advance.class))); }
     private Object response(ActionAdmissionService.Receipt receipt) {
         int status=receipt.state().equals("REJECTED")?422:Set.of("ADMITTED","IN_PROGRESS","UNKNOWN").contains(receipt.state())?202:200;
         return ResponseEntity.status(status).body(receipt);

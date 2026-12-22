@@ -1,6 +1,5 @@
 package me.asu.aidev.delivery.jenkins;
 
-import me.asu.aidev.workflow.application.WorkflowRuns;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -32,15 +31,13 @@ final class JenkinsDelivery {
 
     private final JdbcTemplate jdbc;
     private final JenkinsClient jenkins;
-    private final WorkflowRuns workflows;
     private final TransactionTemplate transaction;
     private final Sender sender;
 
-    JenkinsDelivery(JdbcTemplate jdbc, JenkinsClient jenkins, WorkflowRuns workflows,
+    JenkinsDelivery(JdbcTemplate jdbc, JenkinsClient jenkins,
                     PlatformTransactionManager transactions) {
         this.jdbc = jdbc;
         this.jenkins = jenkins;
-        this.workflows = workflows;
         this.transaction = new TransactionTemplate(transactions);
         ProcessHandle process = ProcessHandle.current();
         sender = new Sender(senderHost(), process.pid(),
@@ -59,7 +56,7 @@ final class JenkinsDelivery {
     }
 
     List<Operation> operations(String owner, String taskId) {
-        if (taskId != null) workflows.requireVisibleExecution(taskId, owner);
+        if (taskId != null) requireVisibleExecution(taskId, owner);
         return jdbc.query("SELECT " + COLUMNS + """
                  FROM jenkins_delivery_operation
                  WHERE owner=? AND (?='' OR task_id=?) ORDER BY created_ms DESC, id DESC LIMIT 50
@@ -92,7 +89,7 @@ final class JenkinsDelivery {
         JenkinsClient.checkName(job);
         revision = requireRevision(revision);
         if (taskId == null || taskId.isBlank()) throw new IllegalArgumentException("A completed task is required");
-        workflows.requireVisibleExecution(taskId, owner);
+        requireVisibleExecution(taskId, owner);
         var existing = byRequest(owner, requestId);
         if (existing != null) return sameRequest(existing, job, "BUILD", taskId, revision);
         if (!targets(owner).contains(job)) throw new IllegalArgumentException("Register the Jenkins Job first");
@@ -384,5 +381,15 @@ final class JenkinsDelivery {
 
     private void requireConnection() {
         if (!jenkins.enabled()) throw new IllegalStateException("Jenkins test connection is not configured");
+    }
+    private void requireVisibleExecution(String taskId, String owner) {
+        if (jdbc.queryForList("""
+                SELECT e.id FROM workflow_execution e WHERE e.id=? AND e.actor=?
+                  AND NOT (e.definition_id IS NULL AND EXISTS (
+                    SELECT 1 FROM web_console_plan_archive a WHERE a.plan_id=e.id AND a.delete_after_epoch_ms<=?
+                  ))
+                """, String.class, taskId, owner, System.currentTimeMillis()).isEmpty()) {
+            throw new java.util.NoSuchElementException("Execution not found");
+        }
     }
 }

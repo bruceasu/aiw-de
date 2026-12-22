@@ -10,6 +10,7 @@ import java.util.List;
 public interface WorkerRepository {
     void register(Worker worker);
     Optional<Worker> find(WorkerId workerId);
+    List<Worker> findOnline(Instant heartbeatSince);
     List<Worker> findAvailable(Instant heartbeatSince);
     boolean reserveCapacity(WorkerId workerId, Instant updatedAt);
     boolean releaseCapacity(WorkerId workerId, Instant updatedAt);

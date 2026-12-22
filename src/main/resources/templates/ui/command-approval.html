@@ -2,9 +2,10 @@
 <html lang="zh-CN" xmlns:th="http://www.thymeleaf.org"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="csrf-token" th:content="${csrfToken}"><meta name="tool-can-approve" th:content="${canApprove}">
-<title>命令审批 · AIW:DE</title><link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css"><script src="/ui/appearance.js"></script>
-<link rel="stylesheet" href="/ui/configurations.css"><link rel="stylesheet" href="/ui/worker-workbench.css">
-<script src="/ui/tool-approvals.js?v=approval-2" defer></script></head>
+<title>命令审批 · AIW:DE</title><link rel="stylesheet" href="/ui/modules/shared/console.css"><link rel="stylesheet" href="/ui/modules/shared/appearance.css"><script src="/ui/modules/shared/appearance.js"></script>
+<link rel="stylesheet" href="/ui/modules/agents/configurations.css"><link rel="stylesheet" href="/ui/modules/workers/worker-workbench.css">
+<th:block th:replace="~{ui/fragments :: localeScripts}"></th:block>
+<script src="/ui/modules/authority/tool-approvals.js?v=console-locales-3" defer></script></head>
 <body data-command-approval><main class="main configuration-page workbench-page"><div class="content configuration-content">
 <p th:if="${toolApprovalPlans.isEmpty()}" class="callout warn-callout">当前账号没有可访问的指定计划。</p>
 <section th:unless="${toolApprovalPlans.isEmpty()}"><section th:replace="~{ui/worker-workbench :: toolApprovals}"></section></section>

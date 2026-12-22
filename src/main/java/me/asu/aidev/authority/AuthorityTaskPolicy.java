@@ -5,25 +5,24 @@ import me.asu.aidev.ai.application.AiProfileCatalog;
 import me.asu.aidev.execution.port.*;
 import me.asu.aidev.work.domain.*;
 import me.asu.aidev.worker.domain.Worker;
-import me.asu.aidev.workflow.domain.WorkflowTaskPosition;
-import me.asu.aidev.workflow.application.WorkflowPlanService;
+import me.asu.aidev.work.history.WorkflowTaskPosition;
+import me.asu.aidev.work.history.HistoricalPlans;
 import org.springframework.stereotype.Component;
 
 /** All permission checks are platform-owned, including the actual fixed attempt start. */
 @Component
 public class AuthorityTaskPolicy implements WorkerTaskClaimPolicy,TaskExecutionPolicy {
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.worker.application.TeamMembers members;
-    @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.workflow.application.WorkflowAiPreferences preferences;
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.beans.factory.ObjectProvider<BusinessActionPermissions> businessPermissions;
     private final AuthorityRepository repo;
     private final AuthorityBoundary boundary;
     private final AuthorityGrantService grants;
     private final ManagedPlanAdmission manager;
-    private final org.springframework.beans.factory.ObjectProvider<WorkflowPlanService> plans;
+    private final org.springframework.beans.factory.ObjectProvider<HistoricalPlans> plans;
     private final AiProfileCatalog profiles;
     public AuthorityTaskPolicy(AuthorityRepository repo,AuthorityBoundary boundary,AuthorityGrantService grants,
-            ManagedPlanAdmission manager,org.springframework.beans.factory.ObjectProvider<WorkflowPlanService> plans,AiProfileCatalog profiles) {
+            ManagedPlanAdmission manager,org.springframework.beans.factory.ObjectProvider<HistoricalPlans> plans,AiProfileCatalog profiles) {
         this.repo=repo;this.boundary=boundary;this.grants=grants;this.manager=manager;this.plans=plans;this.profiles=profiles;
     }
     public boolean managed(WorkTask task) {
@@ -134,7 +133,7 @@ public class AuthorityTaskPolicy implements WorkerTaskClaimPolicy,TaskExecutionP
     public void selection(WorkTask task,String profile,String version,AiProfileCatalog.Guidance fixed) {
         if(members!=null&&members.forTask(task.id().value())!=null&&(fixed!=null||profiles.hasPolicy(task.type()))) {
             var candidates=fixed==null?new AiProfileCatalog.Guidance(profiles.version(),profiles.approved(task.type()),null,""):fixed;
-            var allowed=members.guidance(task,candidates,fixed!=null||preferences!=null&&preferences.explicitForTask(task)!=null);
+            var allowed=members.guidance(task,candidates,fixed!=null);
             if(!allowed.version().equals(version)||allowed.allowedProfiles().stream().noneMatch(p->p.id().equals(profile)))
                 throw new IllegalStateException("Actual model selection violates the frozen member settings");
         }
@@ -164,6 +163,6 @@ public class AuthorityTaskPolicy implements WorkerTaskClaimPolicy,TaskExecutionP
                 result=new AiProfileCatalog.Guidance(fallback.version(),selected,fallback.previous(),selected.stream().map(AiProfileCatalog.NamedProfile::id).findFirst().orElse(""));
             }
         }
-        return members==null?result:members.guidance(task,result,preferences!=null&&preferences.explicitForTask(task)!=null);
+        return members==null?result:members.guidance(task,result,false);
     }
 }

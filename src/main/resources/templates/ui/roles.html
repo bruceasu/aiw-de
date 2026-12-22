@@ -2,8 +2,8 @@
 <html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="csrf-token" th:content="${csrfToken}"><meta name="configuration-owner" th:content="${ownerId}">
-<title>组合角色 · AIW:DE</title><link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css"><script src="/ui/appearance.js"></script><link rel="stylesheet" href="/ui/configurations.css"><link rel="stylesheet" href="/ui/roles.css">
-<script src="/ui/roles.js?v=composition-3" defer></script></head>
+<title>组合角色 · AIW:DE</title><link rel="stylesheet" href="/ui/modules/shared/console.css"><link rel="stylesheet" href="/ui/modules/shared/appearance.css"><script src="/ui/modules/shared/appearance.js"></script><link rel="stylesheet" href="/ui/modules/agents/configurations.css"><link rel="stylesheet" href="/ui/modules/agents/roles.css">
+<script src="/ui/modules/agents/roles.js?v=composition-3" defer></script></head>
 <body><div class="app configuration-page role-page"><nav th:replace="~{ui/fragments :: nav('configurations')}"></nav><main class="main">
 <header th:replace="~{ui/fragments :: topbar('组合角色','把共同技能和工作流程组合成适合任务的角色。')}"></header>
 <div class="content configuration-content">
@@ -31,4 +31,4 @@
 </section><aside class="card role-preview"><h2>3. 核对并保存</h2><div id="role-preview-result" class="configuration-outcome"><p class="muted">填写角色与步骤后，这里会显示易读摘要。</p></div><div class="configuration-form-actions"><button id="role-save" class="btn primary" type="button" disabled>保存角色</button></div><p class="help">保存不会执行模型或创建任务。角色内步骤由 Worker 按方法遵循，实际完成情况在原任务报告中记录；平台不将这些说明当作独立步骤状态。</p></aside></div>
 <section class="card section"><div class="role-heading"><div><h2>已保存的组合角色</h2><p class="muted">选用固定版本，或复制为新角色继续编辑；已有任务保持原配置。</p></div><button id="role-refresh" class="btn ghost" type="button">刷新并核对记录</button></div><div id="role-saved" class="configuration-records"><p class="empty">正在读取…</p></div></section>
 <noscript><p class="callout warn-callout">此页面需要 JavaScript 来编辑和保存角色。</p></noscript>
-</div></main></div><script src="/ui/console.js"></script></body></html>
+</div></main></div><script src="/ui/modules/shared/console.js"></script></body></html>

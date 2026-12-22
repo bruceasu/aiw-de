@@ -43,7 +43,7 @@ public class GoalTaskPolicy implements WorkerTaskClaimPolicy {
             .filter(p -> "pi-core".equals(p.profile().runtime())
                 ? PiTaskClaimPolicy.runtime("pi-core:" + p.profile().provider() + ":task")
                     && AiProfileCatalog.matches(p.profile(), "pi-core:" + p.profile().provider() + ":task")
-                : me.asu.aidev.workflow.application.RecommendationProfiles.compatible(p.profile())
+                : AiProfileCatalog.supportsWorkerRuntime(p.profile())
                     && !"codex-sdk".equals(p.profile().runtime()))
             .filter(p -> images.isEmpty() || switch (p.profile().runtime()) {
                 case "codex-cli", "codex-app-server" -> true;
@@ -70,7 +70,7 @@ public class GoalTaskPolicy implements WorkerTaskClaimPolicy {
             settings.apiProvider(),settings.runtime(),settings.model(),settings.effort(),false,1))):profiles.approved(TaskType.EXTERNAL_WORK)).stream()
             .filter(p -> "deepseek".equals(backend)?p.profile().provider().equals("deepseek")&&p.profile().runtime().equals("openai-agents")
                 :p.profile().provider().equals("openai")&&runtime(backend,p.profile().runtime()+":"))
-            .filter(p -> me.asu.aidev.workflow.application.RecommendationProfiles.compatible(p.profile())).toList();
+            .filter(p -> AiProfileCatalog.supportsWorkerRuntime(p.profile())).toList();
         if ((factory || profiles.hasPolicy(TaskType.EXTERNAL_WORK)) && selected.isEmpty())
             throw new IllegalStateException("No approved AI profile matches the selected backend");
         if ("deepseek".equals(backend)&&selected.isEmpty())throw new IllegalStateException("请先在 Agent 工厂保存 DeepSeek 配置，或配置明确的 DeepSeek AI Profile 与外部 Worker。");

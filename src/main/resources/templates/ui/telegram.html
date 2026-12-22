@@ -4,9 +4,9 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="csrf-token" th:content="${csrfToken}">
   <title>Telegram · AIW:DE</title>
-  <link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css">
-  <script src="/ui/appearance.js"></script>
-  <script th:if="${canManageTelegram}" src="/ui/telegram.js?v=2" defer></script>
+  <link rel="stylesheet" href="/ui/modules/shared/console.css"><link rel="stylesheet" href="/ui/modules/shared/appearance.css">
+  <script src="/ui/modules/shared/appearance.js"></script>
+  <script th:if="${canManageTelegram}" src="/ui/modules/discussions/telegram.js?v=2" defer></script>
 </head>
 <body><div class="app">
   <nav th:replace="~{ui/fragments :: nav('telegram')}"></nav>
@@ -54,5 +54,5 @@
       </section>
     </div>
   </main>
-</div><script src="/ui/console.js" defer></script></body>
+</div><script src="/ui/modules/shared/console.js" defer></script></body>
 </html>

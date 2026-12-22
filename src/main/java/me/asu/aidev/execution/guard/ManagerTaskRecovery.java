@@ -12,7 +12,7 @@ import me.asu.aidev.execution.tools.SharedToolAccess;
 import me.asu.aidev.webconsole.security.WebConsoleSecurityService;
 import me.asu.aidev.work.domain.TaskId;
 import me.asu.aidev.work.port.WorkTaskRepository;
-import me.asu.aidev.workflow.application.PlanLocations;
+import me.asu.aidev.execution.application.ExecutionLocations;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,11 +27,11 @@ public class ManagerTaskRecovery {
     private final ExecutionYieldService yields;
     private final NativeRunLifecycle runs;
     private final WebConsoleSecurityService security;
-    private final PlanLocations locations;
+    private final ExecutionLocations locations;
 
     public ManagerTaskRecovery(AuthorityRepository db, AuthorityBoundary authority, WorkTaskRepository tasks,
                                ExecutionYieldService yields, NativeRunLifecycle runs,
-                               WebConsoleSecurityService security, PlanLocations locations) {
+                               WebConsoleSecurityService security, ExecutionLocations locations) {
         this.db = db;
         this.authority = authority;
         this.tasks = tasks;

@@ -46,12 +46,10 @@ def advice_prompt(mode, language, draft):
             "Preserve earlier requirements unless the user changed them. Include agreed scope and acceptance conditions. "
             "Leave out your suggestions and unanswered questions. Use null when nothing was agreed. "
             "If a key fact is missing, set kind to NEEDS_CLARIFICATION and ask one clear question in advice. "
-            "If the work needs file changes or commands and authorizedProject is empty, use NEEDS_CLARIFICATION. "
-            "Ask the user to open Project access in this wish, enter their existing directory, click Authorize directory, "
-            "and send the wish again. They can also select an available project. A path in chat grants no access. "
             "When ready, set kind to TASK for one-time work, WORKFLOW for a reusable process, SKILL for reusable "
-            "instructions, or MIXED for multiple deliverables. In advice, tell the user what the employee will deliver. "
-            "The platform assigns the employee. Do not claim that work has already started or finished."
+            "instructions, or MIXED for multiple deliverables. In advice, summarize the result the user wants. "
+            "This chat saves the agreed goal. It cannot assign employees or give access to folders. "
+            "If the user asks to start work, tell them they can create a task on the Tasks page."
         )
     elif mode == "task_acceptance":
         guidance = (

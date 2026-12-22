@@ -19,11 +19,6 @@ public class ConfigurationController {
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.pricing.ModelPriceCollectionScheduler priceCollectionScheduler;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.pricing.ModelPriceRepairMaterials priceRepairMaterials;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.pricing.ModelPriceRepairDispatch priceRepairDispatch;
-    @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.workflow.application.FactoryPlanLifecycle planLifecycle;
-    @PostMapping("/api/r1/authority/execution-configurations/reconcile-plan")
-    public Object reconcilePlan(@RequestBody me.asu.aidev.workflow.application.FactoryPlanLifecycle.Reconcile input) {
-        return planLifecycle.reconcile(input);
-    }
     public ConfigurationController(AuthorityRepository repo,ExecutionConfigurations configs,ConfigurationUiOptions uiOptions) { this.repo=repo;this.configs=configs;this.uiOptions=uiOptions; }
     private <T> T read(String raw,Class<T> type) { if(raw.length()>32768) throw new IllegalArgumentException("Bounded declarative request required");return repo.decode(raw,type); }
     public record Empty() {}

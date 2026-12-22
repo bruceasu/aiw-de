@@ -19,11 +19,6 @@ public class AuthorityPageController {
         boolean operate=!consoleSecurity.currentDelegationAuthority(actor,"A19_ANSWER").isEmpty(),approve=!consoleSecurity.currentDelegationAuthority(actor,"A18_BUDGET").isEmpty();
         if(!operate&&!approve)return org.springframework.http.ResponseEntity.status(403).body(Map.of("error","Operation or approval role required"));
         var items=new ArrayList<PendingItem>();
-        if(operate)items.addAll(repo.jdbc().query("SELECT id,updated_ms,run_json FROM workflow_execution WHERE actor=? AND state='WAITING_USER' ORDER BY updated_ms DESC,id LIMIT 100",(rs,i)->{
-            var run=repo.decode(rs.getString("run_json"),me.asu.aidev.workflow.application.WorkflowRuns.Run.class);
-            var node=run.spec.nodes().stream().filter(n->n.key().equals(run.current)).findFirst().orElseThrow();
-            return new PendingItem(run.id,"WORKFLOW","WAITING_USER",preview(node.instruction()),"/ui/tasks?execution="+url(run.id),rs.getLong("updated_ms"),true,true);
-        },actor));
         items.addAll(repo.jdbc().query("""
             SELECT q.id,q.plan_id,q.state,q.payload_json,q.updated_ms FROM formal_question q
               JOIN authority_owner o ON o.id=q.owner_id WHERE o.actor=? AND q.state IN ('OPEN','ANSWERED')
@@ -87,11 +82,11 @@ public class AuthorityPageController {
         return template;
     }
     private final AuthorityRepository repo;private final AuthorityBoundary boundary;
-    private final me.asu.aidev.workflow.application.WorkflowPlanService plans;
+    private final me.asu.aidev.work.history.HistoricalPlans plans;
     private final ExecutionAccounting accounting;
     @org.springframework.beans.factory.annotation.Value("${aiwde.manager.automatic-diagnosis:true}")
     private boolean managerAutomaticDiagnosis = true;
-    public AuthorityPageController(AuthorityRepository repo,AuthorityBoundary boundary,me.asu.aidev.workflow.application.WorkflowPlanService plans,ExecutionAccounting accounting) { this.repo=repo;this.boundary=boundary;this.plans=plans;this.accounting=accounting; }
+    public AuthorityPageController(AuthorityRepository repo,AuthorityBoundary boundary,me.asu.aidev.work.history.HistoricalPlans plans,ExecutionAccounting accounting) { this.repo=repo;this.boundary=boundary;this.plans=plans;this.accounting=accounting; }
     @GetMapping("/ui/agent-factory") public String agentFactory(@RequestParam(defaultValue="") String view) {
         Objects.requireNonNull(boundary.human(),"Authenticated human required");
         return "models".equals(view) ? "ui/model-settings" : "ui/agent-factory";
@@ -110,8 +105,7 @@ public class AuthorityPageController {
         model.addAttribute("managerAutomaticDiagnosis",managerAutomaticDiagnosis);
         model.addAttribute("accountingMode",accounting.mode());
         model.addAttribute("accountingEnforced",accounting.enforced());
-        model.addAttribute("drafts",repo.encode(plans.list().stream().filter(p->p.state()==me.asu.aidev.workflow.domain.WorkflowPlan.State.DRAFT && p.createdBy().equals(actor))
-                .map(p->Map.of("planId",p.id(),"version",p.version(),"specDigest",AuthorityRepository.hash(repo.encode(p.spec())),"businessSpec",p.spec())).toList()));
+        model.addAttribute("drafts", "[]");
         model.addAttribute("delegates",repo.jdbc().queryForList("""
                 SELECT i.worker_id,i.owner_id FROM authority_identity i JOIN authority_owner o ON o.id=i.owner_id
                  WHERE o.actor=? AND i.identity_kind='AGENT' AND i.approval_state='APPROVED' ORDER BY i.worker_id

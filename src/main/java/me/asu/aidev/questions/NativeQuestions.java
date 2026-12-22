@@ -11,7 +11,7 @@ import me.asu.aidev.work.domain.*;
 import me.asu.aidev.work.port.*;
 import me.asu.aidev.worker.domain.WorkerId;
 import me.asu.aidev.worker.port.WorkerRepository;
-import me.asu.aidev.workflow.application.PlanLocations;
+import me.asu.aidev.execution.application.ExecutionLocations;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,11 +29,11 @@ public class NativeQuestions implements SourceResolver {
     }
     private final AuthorityRepository repo;private final AuthorityBoundary boundary;private final ExecutionGuard guard;
     private final NativePlanOwners owners;private final NativeRunLifecycle lifecycle;private final WorkTaskRepository tasks;
-    private final WorkerRepository workers;private final TaskHandoffs handoffs;private final PlanLocations locations;
+    private final WorkerRepository workers;private final TaskHandoffs handoffs;private final ExecutionLocations locations;
     private final TaskDependencyRepository dependencies;private final ObjectProvider<FormalQuestions> questions;
     private final ObjectProvider<WorkTaskService> taskService;private final ObjectProvider<TaskExecutionService> execution;
     public NativeQuestions(AuthorityRepository repo,AuthorityBoundary boundary,ExecutionGuard guard,NativePlanOwners owners,NativeRunLifecycle lifecycle,
-            WorkTaskRepository tasks,WorkerRepository workers,TaskHandoffs handoffs,PlanLocations locations,TaskDependencyRepository dependencies,
+            WorkTaskRepository tasks,WorkerRepository workers,TaskHandoffs handoffs,ExecutionLocations locations,TaskDependencyRepository dependencies,
             ObjectProvider<FormalQuestions> questions,ObjectProvider<WorkTaskService> taskService,ObjectProvider<TaskExecutionService> execution) {
         this.repo=repo;this.boundary=boundary;this.guard=guard;this.owners=owners;this.lifecycle=lifecycle;this.tasks=tasks;this.workers=workers;
         this.handoffs=handoffs;this.locations=locations;this.dependencies=dependencies;this.questions=questions;this.taskService=taskService;this.execution=execution;

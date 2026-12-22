@@ -3,8 +3,8 @@ package me.asu.aidev.authority;
 import java.util.List;
 
 import me.asu.aidev.work.domain.TaskState;
-import me.asu.aidev.workflow.application.WorkflowPlanService;
-import me.asu.aidev.workflow.domain.WorkflowTaskPosition;
+import me.asu.aidev.work.history.HistoricalPlans;
+import me.asu.aidev.work.history.WorkflowTaskPosition;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -12,9 +12,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class AuthorityAdmission {
     private final JdbcTemplate jdbc;
-    private final WorkflowPlanService plans;
+    private final HistoricalPlans plans;
     private final ManagedPlanAdmission manager;
-    public AuthorityAdmission(JdbcTemplate jdbc, WorkflowPlanService plans, ManagedPlanAdmission manager) {
+    public AuthorityAdmission(JdbcTemplate jdbc, HistoricalPlans plans, ManagedPlanAdmission manager) {
         this.jdbc = jdbc; this.plans = plans; this.manager = manager;
     }
     public void plan(String id) {

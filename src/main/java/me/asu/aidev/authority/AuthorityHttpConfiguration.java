@@ -26,18 +26,18 @@ public class AuthorityHttpConfiguration implements WebMvcConfigurer {
         if(method.equals("GET") && (path.matches("/tasks/task-[0-9a-f-]{36}")
                 || path.matches("/tasks/by-request/[0-9a-f-]{36}"))) return true;
         if(method.equals("GET")&&path.matches("/goal-proposals/[0-9a-f-]{36}/(progress|assignment)"))return true;
-        if(method.equals("POST")&&path.matches("/goal-proposals/[0-9a-f-]{36}/(review|answer|assign|attachment-chunks)"))return true;
+        if(method.equals("POST")&&path.matches("/goal-proposals/[0-9a-f-]{36}/(review|answer|attachment-chunks)"))return true;
         if(method.equals("GET")&&(Set.of("/discussions","/discussions/topics").contains(path)
                 ||path.matches("/discussions/[0-9a-f-]{36}")))return true;
         if(method.equals("POST")&&path.matches("/discussions/[0-9a-f-]{36}/replies"))return true;
-        if(method.equals("POST")&&path.equals("/task-delegations")||method.equals("GET")&&(path.equals("/task-delegations/options")||path.matches("/task-delegations/[0-9a-f-]{36}")))return true;
+        if(method.equals("GET")&&path.matches("/task-delegations/[0-9a-f-]{36}"))return true;
         return method.equals("GET") && (Set.of("/professional-tasks/options","/professional-tasks/diagnostics","/connection-state","/identity","/state","/target-state","/grants","/management-state","/questions","/permission-questions","/action-permissions","/plan-overview","/messages").contains(path) || path.matches("/professional-tasks/[0-9a-f-]{36}") || path.matches("/permission-actions/[0-9a-f-]{36}") || path.matches("/receipts/[^/]+")||path.matches("/goal-proposals/[0-9a-f-]{36}")||path.matches("/personal-plans/[0-9a-f-]{36}"))
-                || method.equals("POST") && (Set.of("/professional-tasks","/sessions","/actions","/restrictions","/coordination","/question-replies","/goal-proposals","/personal-plans","/permission-actions/prepare","/agents/certificate-rotation/request").contains(path) || path.matches("/messages/[0-9a-f-]{36}/ack") || path.matches("/professional-tasks/[0-9a-f-]{36}/continue"));
+                || method.equals("POST") && (Set.of("/sessions","/actions","/restrictions","/question-replies","/goal-proposals","/permission-actions/prepare","/agents/certificate-rotation/request").contains(path) || path.matches("/messages/[0-9a-f-]{36}/ack"));
     }
     private boolean humanRoute(String method,String path) {
         if(method.equals("GET") && (path.matches("/agents/[^/]+/messages/dead") || path.matches("/agents/[^/]+/certificate-rotations")
                 || path.matches("/execution-tasks/[^/]+/recovery"))) return true;
-        return method.equals("POST") && (Set.of("/owners/bind","/agents/invitations","/grants","/managed-plans","/execution-policies","/execution-budgets/increment","/execution-effects/reconcile","/execution-meters/reconcile").contains(path)
+        return method.equals("POST") && (Set.of("/owners/bind","/agents/invitations","/grants","/execution-policies","/execution-budgets/increment","/execution-effects/reconcile","/execution-meters/reconcile").contains(path)
                 || path.equals("/agents/invitations")
                 || path.matches("/execution-policies/[^/]+/(pause|resume|revoke)") || path.matches("/execution-contexts/[^/]+/bind")
                 || path.matches("/execution-tasks/[^/]+/stopped")

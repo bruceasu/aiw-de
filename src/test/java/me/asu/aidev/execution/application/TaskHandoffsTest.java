@@ -10,7 +10,6 @@ import java.util.Optional;
 import java.util.Set;
 import me.asu.aidev.work.domain.*;
 import me.asu.aidev.work.port.WorkTaskRepository;
-import me.asu.aidev.workflow.application.PlanLocations;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -24,7 +23,7 @@ class TaskHandoffsTest {
     private static final String LOCATION = "worker-defined-location";
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final WorkTaskRepository tasks = mock(WorkTaskRepository.class);
-    private final PlanLocations locations = mock(PlanLocations.class);
+    private final ExecutionLocations locations = mock(ExecutionLocations.class);
     private TaskHandoffs handoffs;
     private TaskHandoffs.Reference reference;
 

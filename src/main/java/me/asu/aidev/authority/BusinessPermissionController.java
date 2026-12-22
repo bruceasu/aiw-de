@@ -5,7 +5,7 @@ import java.util.*;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import me.asu.aidev.workflow.application.WorkflowPlanService;
+import me.asu.aidev.work.history.HistoricalPlans;
 import static me.asu.aidev.authority.ActionPermissionContract.*;
 
 /** Additive routes. The existing authority interceptor owns machine, human and CSRF separation. */
@@ -18,10 +18,10 @@ public class BusinessPermissionController {
     private ObjectProvider<me.asu.aidev.work.port.WorkTaskRepository> workTasks;
     private final AuthorityRepository repo;private final AuthorityBoundary boundary;private final AuthorityGrantService grants;
     private final BusinessActionPermissions permissions;private final PermissionActionPreparer preparer;private final PermissionTargetResolver targets;
-    private final ObjectProvider<WorkflowPlanService> plans;private final ObjectProvider<ActionAdmissionService> admission;
+    private final ObjectProvider<HistoricalPlans> plans;private final ObjectProvider<ActionAdmissionService> admission;
     public BusinessPermissionController(AuthorityRepository repo,AuthorityBoundary boundary,AuthorityGrantService grants,
             BusinessActionPermissions permissions,PermissionActionPreparer preparer,PermissionTargetResolver targets,
-            ObjectProvider<WorkflowPlanService> plans,ObjectProvider<ActionAdmissionService> admission) {
+            ObjectProvider<HistoricalPlans> plans,ObjectProvider<ActionAdmissionService> admission) {
         this.repo=repo;this.boundary=boundary;this.grants=grants;this.permissions=permissions;this.preparer=preparer;this.targets=targets;this.plans=plans;this.admission=admission;
     }
     private <T>T read(String raw,Class<T> type) {if(raw.length()>(type==Selection.class?800000:32768))throw new IllegalArgumentException("Bounded request required");return repo.decode(raw,type);}
@@ -112,6 +112,7 @@ public class BusinessPermissionController {
     private List<Map<String,Object>> catalogue(String actor) {
         List<Map<String,Object>> result=new ArrayList<>();
         for(var action:ActionScope.Action.values()) {
+            if (action.retiredPlanAction()) continue;
             boolean allowed;
             try {grants.human(actor,action.name());allowed=true;}catch(SecurityException error){allowed=false;}
             result.add(Map.of("action",action.name(),"label",label(action),"group",group(action),"scopes",scopes(action),"allowed",allowed&&!BusinessActionPermissions.isDefaultAction(action),

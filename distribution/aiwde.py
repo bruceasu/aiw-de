@@ -142,7 +142,7 @@ def install(args):
     configure(root, state, args)
 
 
-def start(state, component):
+def start(state, component, no_browser):
     selected = "secretary" if component == "desktop" else component
     if selected not in state["components"] or (component == "desktop" and not state["desktop"]):
         raise SystemExit(f"当前安装未包含 {component}。")
@@ -153,6 +153,10 @@ def start(state, component):
     if component == "plane":
         directory = ROOT
         command = [java(), "--enable-native-access=ALL-UNNAMED", "-jar", "app.jar"]
+        if no_browser:
+            command.append("--no-browser")
+        else:
+            env.setdefault("AIWDE_DESKTOP_OPEN_BROWSER", "true")
         if "worker" in state["components"]:
             env["PATH"] = str(interpreter(ROOT, "worker").parent) + os.pathsep + env.get("PATH", "")
     else:
@@ -188,9 +192,14 @@ def main():
         deps.add_argument("--system-site-packages", action="store_true", help="复用当前 Python 已安装的依赖，不联网")
         deps.add_argument("--no-deps", action="store_true", help="仅创建环境，跳过 SDK 依赖")
     commands.add_parser("status", help="校验安装文件并列出组件和解释器")
-    commands.add_parser("start", help="前台启动一个组件，按 Ctrl+C 停止").add_argument(
-        "component", choices=[*PROGRAMS, "desktop"])
+    launch = commands.add_parser("start", help="前台启动一个组件，按 Ctrl+C 停止")
+    launch.add_argument("component", choices=[*PROGRAMS, "desktop"])
+    launch.add_argument("--no-browser", action="store_true", help="仅启动控制平面服务")
+    interactive = commands.add_parser("open", help="打开控制平面桌面，必要时启动本机服务")
+    interactive.add_argument("--windowed", action="store_true", help="以普通窗口打开")
     args = parser.parse_args()
+    if args.action == "start" and args.no_browser and args.component != "plane":
+        launch.error("--no-browser 适用于 start plane")
     if args.action == "install":
         install(args)
         return
@@ -200,7 +209,17 @@ def main():
     if args.action == "configure":
         configure(ROOT, state, args)
     elif args.action == "start":
-        return start(state, args.component)
+        return start(state, args.component, args.no_browser)
+    elif args.action == "open":
+        if "plane" not in state["components"]:
+            raise SystemExit("当前安装未包含控制平面。")
+        python = interpreter(ROOT, "plane")
+        if not python.is_file():
+            raise SystemExit("缺少控制平面虚拟环境，请先运行 configure。")
+        command = [str(python), "-B", str(ROOT / "desktop.py")]
+        if args.windowed:
+            command.append("--windowed")
+        return subprocess.run(command, cwd=ROOT).returncode
     else:
         for name, digest in state["files"].items():
             checked_file(ROOT, name, digest)

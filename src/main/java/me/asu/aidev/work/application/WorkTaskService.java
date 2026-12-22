@@ -21,6 +21,11 @@ public class WorkTaskService {
     public static boolean direct(WorkTask task) {
         return USER_TASK.equals(task.subjectType()) || GOAL_TASK.equals(task.subjectType());
     }
+    public static boolean retired(String subjectType) {
+        return java.util.Set.of("flexible-plan", "configured-plan", "workflow-recommendation",
+                "workflow-repair-authorization").contains(subjectType);
+    }
+
     @Autowired private me.asu.aidev.execution.tools.SharedToolAccess sharedToolAccess;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.config.FactoryTaskProfiles factoryProfiles;
     @org.springframework.beans.factory.annotation.Autowired private org.springframework.beans.factory.ObjectProvider<me.asu.aidev.modelauth.ModelConnections> modelConnections;
@@ -31,9 +36,6 @@ public class WorkTaskService {
     private org.springframework.beans.factory.ObjectProvider<me.asu.aidev.execution.guard.ExecutionGuard> executionGuard;
     @Autowired
     public void setExecutionGuard(org.springframework.beans.factory.ObjectProvider<me.asu.aidev.execution.guard.ExecutionGuard> guard) { this.executionGuard=guard; }
-    private me.asu.aidev.authority.ManagedPlanAdmission managedPlans;
-    @Autowired
-    public void setManagedPlanAdmission(me.asu.aidev.authority.ManagedPlanAdmission gate) { this.managedPlans=gate; }
     private final WorkTaskRepository tasks;
     private final TaskDependencyRepository dependencies;
     private final DependencyResolver dependencyResolver;
@@ -94,8 +96,8 @@ public class WorkTaskService {
         return createInternal(command,idempotent,null);
     }
     private WorkTask createInternal(CreateWorkTaskCommand command, boolean idempotent,TaskId source) {
+        if (retired(command.subjectType())) throw new IllegalArgumentException("Workflow execution retired");
         if(executionGuard!=null) executionGuard.getObject().beforeTaskCreation(command);
-        if (managedPlans!=null && "flexible-plan".equals(command.subjectType())) managedPlans.admitTask(command.subjectId(),command.id().value());
         var now = clock.instant();
         TaskState initialState = command.dependencies().isEmpty() ? TaskState.READY : TaskState.BLOCKED;
         WorkTask task = new WorkTask(

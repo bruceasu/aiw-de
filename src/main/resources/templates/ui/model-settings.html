@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" th:content="${csrfToken}"><title>模型与连接 · AIW:DE</title>
-<link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css"><script src="/ui/appearance.js"></script><link rel="stylesheet" href="/ui/authority.css"><link rel="stylesheet" href="/ui/workers.css?v=patrol-1"></head>
+<link rel="stylesheet" href="/ui/modules/shared/console.css"><link rel="stylesheet" href="/ui/modules/shared/appearance.css"><script src="/ui/modules/shared/appearance.js"></script><link rel="stylesheet" href="/ui/modules/authority/authority.css"><link rel="stylesheet" href="/ui/modules/workers/workers.css?v=patrol-1"></head>
 <body><div class="app authority-page factory-page"><nav th:replace="~{ui/fragments :: nav('agent-factory')}"></nav><main class="main"><header th:replace="~{ui/fragments :: topbar('模型与连接','管理 Plane 保存的模型连接和运行配置。')}"></header>
 <div class="content"><div class="module-workspace">
 <nav class="module-sections" aria-label="Factory sections"><a href="/ui/agent-factory">Agent 工厂</a><a href="#factory-runtime">Shared model and execution settings</a><a href="#factory-connections">Saved connections</a></nav>
@@ -79,4 +79,4 @@ $env:AIW_MODEL_CREDENTIAL_KEY = [Convert]::ToBase64String($modelCredentialBytes)
 <section class="card console-list module-target" id="factory-connections"><h2 data-console-icon="authority">已保存的登录连接</h2><p>新增账户可在运行配置详情中设置。员工进程配置在各自所在设备。</p>
 <p id="model-auth-status" class="callout" role="status" aria-live="polite">正在读取连接状态…</p><button class="btn ghost" id="model-auth-cancel" type="button" hidden>取消当前登录</button>
 <div class="table-wrap"><table aria-label="已保存的登录连接"><thead><tr><th scope="col">连接名称</th><th scope="col">类型</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead><tbody id="model-auth-connections"></tbody></table></div><button class="btn ghost" id="model-auth-reload" type="button" disabled>重新读取连接状态</button></section>
-</div></div></div></main></div><script src="/ui/agent-factory.js?v=profile-actions-1" defer></script><script src="/ui/console.js"></script></body></html>
+</div></div></div></main></div><script src="/ui/modules/agents/agent-factory.js?v=profile-actions-1" defer></script><script src="/ui/modules/shared/console.js"></script></body></html>

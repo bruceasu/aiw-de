@@ -9,7 +9,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import me.asu.aidev.authority.AuthorityRepository;
 import me.asu.aidev.webconsole.security.WebConsoleSecurityService;
-import me.asu.aidev.workflow.protocol.http.ExternalWorkflowController;
 import me.asu.aidev.work.application.WorkTaskService;
 import me.asu.aidev.work.application.CreateWorkTaskCommand;
 import org.flywaydb.core.Flyway;
@@ -43,36 +42,13 @@ class TaskRecoveryReadinessTest {
         assertThat(migration.info().applied()).extracting(info->info.getVersion().getVersion()).contains("1");
         var jdbc=new JdbcTemplate(db);
         assertThat(jdbc.queryForList("SELECT name FROM sqlite_schema WHERE name IN ('goal_business_revision','goal_delivery')")).isEmpty();
-        var tx=new TransactionTemplate(new DataSourceTransactionManager(db));
-        var repo=new AuthorityRepository(jdbc);
-        var security=new WebConsoleSecurityService("owner-a","synthetic-password");
-        var payload=new ExternalWorkflowController.IntakeRequest("general-work","Synthetic task A");
-        var createTask=mock(WorkTaskService.class);
-        when(createTask.create(any(CreateWorkTaskCommand.class))).thenAnswer(call->{
-            CreateWorkTaskCommand command=call.getArgument(0);
-            jdbc.update("""
-                    INSERT INTO work_task(id,task_type,state,subject_type,subject_id,priority,created_at_epoch_ms,updated_at_epoch_ms)
-                    VALUES(?,'EXTERNAL_WORK','COMPLETED','sample@v1',?,1,1,1)
-                    """,command.id().value(),command.subjectId());
-            return null;
-        });
-        var intake=new ExternalWorkflowController(createTask,null,repo,security,"submit-token","intake-token");
-        var start=new CountDownLatch(1);
-        Callable<String> send=()->{
-            start.await();
-            return tx.execute(s->intake.request("sample@v1","intake-token","source-a:42",payload).runId());
-        };
-        String runId;
-        try(var callers=Executors.newFixedThreadPool(2)) {
-            var first=callers.submit(send);
-            var second=callers.submit(send);
-            start.countDown();
-            runId=first.get(10,TimeUnit.SECONDS);
-            assertThat(second.get(10,TimeUnit.SECONDS)).isEqualTo(runId);
-        }
-        verify(createTask,times(1)).create(any(CreateWorkTaskCommand.class));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM external_workflow_receipt",Integer.class)).isOne();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_task",Integer.class)).isOne();
+        String runId="historic-run";
+        jdbc.update("""
+                INSERT INTO work_task(id,task_type,state,subject_type,subject_id,priority,created_at_epoch_ms,updated_at_epoch_ms)
+                VALUES('historic-task','EXTERNAL_WORK','COMPLETED','sample@v1',?,1,1,1)
+                """,runId);
+        jdbc.update("INSERT INTO external_workflow_receipt (workflow_id,event_digest,request_digest,run_id,created_ms,entry_kind) VALUES(?,?,?,?,?,'REQUEST')",
+                "sample@v1","source-a:42","historic-digest",runId,1);
         jdbc.update("VACUUM INTO ?",directory.resolve("backup.db").toString());
 
         Files.copy(directory.resolve("backup.db"),directory.resolve("restored.db"));
@@ -81,14 +57,11 @@ class TaskRecoveryReadinessTest {
         var reopenedJdbc=new JdbcTemplate(restored);
         assertThat(reopenedJdbc.queryForObject("PRAGMA integrity_check",String.class)).isEqualTo("ok");
         assertThat(reopenedJdbc.queryForList("PRAGMA foreign_key_check")).isEmpty();
-        var taskService=mock(WorkTaskService.class);
-        var external=new ExternalWorkflowController(taskService,null,new AuthorityRepository(reopenedJdbc),security,"submit-token","intake-token");
-        assertThat(external.request("sample@v1","intake-token","source-a:42",payload).runId()).isEqualTo(runId);
-        assertThat(external.status("sample@v1",runId,"submit-token").getBody().state()).isEqualTo("COMPLETED");
-        assertThatThrownBy(()->external.request("sample@v1","intake-token","source-a:42",
-                new ExternalWorkflowController.IntakeRequest("general-work","Different input")))
-                .isInstanceOfSatisfying(ResponseStatusException.class,e->assertThat(e.getStatusCode().value()).isEqualTo(409));
-        verifyNoInteractions(taskService);
+        assertThat(reopenedJdbc.queryForObject(
+                "SELECT run_id FROM external_workflow_receipt WHERE workflow_id=? AND event_digest=?",String.class,
+                "sample@v1","source-a:42")).isEqualTo(runId);
+        assertThat(reopenedJdbc.queryForObject("SELECT state FROM work_task WHERE subject_id=?",String.class,runId))
+                .isEqualTo("COMPLETED");
     }
 
     @Test void enforcedBudgetRetainsUnknownSpendWhileRecordOnlyLeavesAdmissionOpen() {

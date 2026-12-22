@@ -7,8 +7,8 @@ import me.asu.aidev.execution.guard.*;
 import me.asu.aidev.webconsole.security.WebConsoleSecurityService;
 import me.asu.aidev.work.domain.*;
 import me.asu.aidev.work.port.WorkTaskRepository;
-import me.asu.aidev.workflow.application.WorkflowPlanService;
-import me.asu.aidev.workflow.domain.WorkflowPlan;
+import me.asu.aidev.work.history.HistoricalPlans;
+import me.asu.aidev.work.history.WorkflowPlan;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,13 +23,13 @@ public class FormalQuestions {
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.run.NativePlanOwners nativeOwners;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.worker.port.WorkerRepository workers;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.application.TaskHandoffs handoffs;
-    @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.workflow.application.PlanLocations locations;
+    @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.application.ExecutionLocations locations;
     private final AuthorityRepository repo;private final AuthorityBoundary boundary;private final ExecutionGuard guard;
     private final ExecutionYieldService yields;private final ExecutionLedger ledger;private final WorkTaskRepository tasks;
-    private final WorkflowPlanService plans;private final WebConsoleSecurityService security;
+    private final HistoricalPlans plans;private final WebConsoleSecurityService security;
     private final ObjectProvider<SourceResolver> resolvers;
     public FormalQuestions(AuthorityRepository repo,AuthorityBoundary boundary,ExecutionGuard guard,ExecutionYieldService yields,
-            ExecutionLedger ledger,WorkTaskRepository tasks,WorkflowPlanService plans,WebConsoleSecurityService security,ObjectProvider<SourceResolver> resolvers) {
+            ExecutionLedger ledger,WorkTaskRepository tasks,HistoricalPlans plans,WebConsoleSecurityService security,ObjectProvider<SourceResolver> resolvers) {
         this.repo=repo;this.boundary=boundary;this.guard=guard;this.yields=yields;this.ledger=ledger;this.tasks=tasks;this.plans=plans;this.security=security;this.resolvers=resolvers;
     }
     public Question get(String id) {return get(id,true);}
@@ -96,7 +96,7 @@ public class FormalQuestions {
         if(task.subjectType().equals("flexible-plan")) {
             var p=plans.get(source.planId());
             if(opening && (p.version()!=source.planVersion()||p.state()!=WorkflowPlan.State.CONFIRMED)) throw new IllegalStateException("Plan changed");
-            if(me.asu.aidev.workflow.domain.WorkflowTaskPosition.parse(p,task.id()).isEmpty()) throw new IllegalArgumentException("Unknown workflow slot");
+            if(me.asu.aidev.work.history.WorkflowTaskPosition.parse(p,task.id()).isEmpty()) throw new IllegalArgumentException("Unknown workflow slot");
             return AuthorityRepository.hash(repo.encode(p.spec()));
         }
         if(!task.subjectType().equals("configured-plan")||repo.jdbc().queryForObject("SELECT COUNT(*) FROM execution_task_configuration WHERE task_id=?",Long.class,source.taskId())!=1)
@@ -226,7 +226,7 @@ public class FormalQuestions {
     private String continueExisting(Question q) {
         var old=tasks.find(new TaskId(q.source().taskId())).orElseThrow();
         if(old.state()!=TaskState.WAITING_INPUT||!guard.canClaim(old.id().value())) return null;
-        if(old.subjectType().equals("flexible-plan") && plans.get(q.source().planId()).state()!=WorkflowPlan.State.CONFIRMED) return null;
+        if(me.asu.aidev.work.application.WorkTaskService.retired(old.subjectType())) return null;
         String root=old.id().value().replaceFirst("-resume-[1-9][0-9]*$","");int n=1;
         while(tasks.find(new TaskId(root+"-resume-"+n)).isPresent()) n++;
         String next=root+"-resume-"+n;var now=Instant.now();

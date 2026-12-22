@@ -5,7 +5,6 @@ import me.asu.aidev.ai.application.AiProfileCatalog;
 import me.asu.aidev.authority.AuthorityRepository;
 import me.asu.aidev.authority.AuthorityTaskPolicy;
 import me.asu.aidev.work.domain.TaskType;
-import me.asu.aidev.workflow.application.WorkflowRuns;
 import me.asu.aidev.work.domain.WorkTask;
 import me.asu.aidev.work.domain.TaskId;
 import me.asu.aidev.work.domain.TaskMaterial;
@@ -128,9 +127,10 @@ class TeamMemberSettingsTest {
             jdbc.update("INSERT INTO worker_team_assignment VALUES('run','actual','member'),('run','future','member')");
             jdbc.update("INSERT INTO worker_team_task VALUES('task','run','actual')");
             jdbc.update("INSERT INTO work_task VALUES('task','COMPLETED')");
-            var run=new WorkflowRuns.Run();run.state="FAILED";
-            run.events=List.of(new WorkflowRuns.Event(1,"actual","RESULT","Recorded result"),new WorkflowRuns.Event(2,"future","FAILED","Stopped before dispatch"));
-            var db=mock(AuthorityRepository.class);when(db.jdbc()).thenReturn(jdbc);when(db.decode("source",WorkflowRuns.Run.class)).thenReturn(run);
+            var db=mock(AuthorityRepository.class);when(db.jdbc()).thenReturn(jdbc);when(db.decode("source",com.fasterxml.jackson.databind.JsonNode.class)).thenReturn(
+                    new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(Map.of("state","FAILED","events",List.of(
+                            Map.of("node","actual","type","RESULT","content","Recorded result"),
+                            Map.of("node","future","type","FAILED","content","Stopped before dispatch")))));
             var members=spy(new TeamMembers(db,null,null));
             doReturn(new TeamMembers.Profile("member",1,"Member","Work",List.of(),"","ACTIVE",null)).when(members).get("actor","member");
             assertThat(members.evidence("actor","member","run").get("content")).isEqualTo("Recorded result");

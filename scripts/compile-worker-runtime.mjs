@@ -27,8 +27,13 @@ function compile(executable, args, cwd = root, env = process.env) {
 for (const directory of [path.join(root, "workers/process-typescript/runtime-core"), path.join(root, "extern-workers/process-typescript/scripts")]) {
   for (const file of (await readdir(directory)).filter(file => file.endsWith(".mjs"))) compile(process.execPath, ["--check", path.join(directory, file)]);
 }
-for (const file of ["workflow-editor.js", "workflows.js", "configurations.js", "configuration-methods.js", "agent-factory.js", "goals.js", "worker-run.js", "tool-approvals.js", "i18n.js"]) {
-  compile(process.execPath, ["--check", path.join(root, "src/main/resources/static/ui", file)]);
+const uiModules = path.join(root, "src/main/resources/static/ui/modules");
+for (const module of await readdir(uiModules, { withFileTypes: true })) {
+  if (!module.isDirectory()) continue;
+  const directory = path.join(uiModules, module.name);
+  for (const file of (await readdir(directory)).filter(file => file.endsWith(".js"))) {
+    compile(process.execPath, ["--check", path.join(directory, file)]);
+  }
 }
 const pyDirectory = path.resolve(root, "../employ");
 const pythonFiles = (await readdir(pyDirectory)).filter(file => file.endsWith(".py") && !file.startsWith("test_"))

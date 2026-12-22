@@ -15,7 +15,6 @@ import me.asu.aidev.execution.scheduling.PullSchedulingPolicy;
 import me.asu.aidev.work.port.TaskDependencyRepository;
 import me.asu.aidev.work.port.WorkTaskRepository;
 import me.asu.aidev.worker.domain.WorkerId;
-import me.asu.aidev.worker.domain.WorkerLiveness;
 import me.asu.aidev.worker.port.WorkerRepository;
 import java.time.Clock;
 import java.time.Duration;
@@ -32,14 +31,12 @@ public class TaskClaimService {
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.config.FactoryTaskProfiles factoryProfiles;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.authority.AuthorityBoundary workerBoundary;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.modelauth.ModelConnections modelConnections;
-    @Autowired private org.springframework.beans.factory.ObjectProvider<me.asu.aidev.workflow.application.WorkflowRuns> unifiedWorkflows;
     private me.asu.aidev.execution.config.ExecutionConfigurations configurations;
     @Autowired public void setExecutionConfigurations(me.asu.aidev.execution.config.ExecutionConfigurations configurations) { this.configurations=configurations; }
     private me.asu.aidev.execution.guard.ExecutionGuard guard;
     @Autowired private me.asu.aidev.execution.guard.TaskLineage lineage;
     @Autowired
     public void setExecutionGuard(me.asu.aidev.execution.guard.ExecutionGuard guard) { this.guard=guard; }
-    private static final Duration SPECIALIST_WINDOW = Duration.ofSeconds(30);
     private final WorkTaskRepository tasks;
     private final WorkerRepository workers;
     private final ExecutionAttemptRepository attempts;
@@ -47,57 +44,26 @@ public class TaskClaimService {
     private final List<TaskClaimPolicy> claimPolicies;
     private final List<TaskConcurrencyBudget> concurrencyBudgets;
     private final AiProfileCatalog aiProfiles;
-    private final me.asu.aidev.workflow.port.WorkflowPlanRepository planPreferences;
     private final Clock clock;
     private final Duration leaseDuration;
-    private me.asu.aidev.workflow.application.RecommendationTaskPolicy recommendationPolicy;
     private me.asu.aidev.goal.application.GoalTaskPolicy goalPolicy;
 
     @Autowired
     public void setGoalPolicy(me.asu.aidev.goal.application.GoalTaskPolicy policy) { this.goalPolicy = policy; }
 
     @Autowired
-    public void setRecommendationPolicy(me.asu.aidev.workflow.application.RecommendationTaskPolicy policy) { this.recommendationPolicy = policy; }
-
-    @Autowired
-    public TaskClaimService(WorkTaskRepository tasks,
-                            WorkerRepository workers,
-                            ExecutionAttemptRepository attempts,
-                            TaskDependencyRepository dependencies,
-                            List<TaskClaimPolicy> claimPolicies,
-                            List<TaskConcurrencyBudget> concurrencyBudgets,
-                            AiProfileCatalog aiProfiles,
-                            me.asu.aidev.workflow.port.WorkflowPlanRepository planPreferences) {
-        this(tasks, workers, attempts, dependencies, claimPolicies, concurrencyBudgets, aiProfiles,
-                Clock.systemUTC(), Duration.ofSeconds(60), planPreferences);
-    }
-
     public TaskClaimService(WorkTaskRepository tasks, WorkerRepository workers,
                             ExecutionAttemptRepository attempts, TaskDependencyRepository dependencies,
                             List<TaskClaimPolicy> claimPolicies, List<TaskConcurrencyBudget> concurrencyBudgets,
                             AiProfileCatalog aiProfiles) {
         this(tasks, workers, attempts, dependencies, claimPolicies, concurrencyBudgets, aiProfiles,
-                Clock.systemUTC(), Duration.ofSeconds(60), null);
-    }
-
-    TaskClaimService(WorkTaskRepository tasks,
-                     WorkerRepository workers,
-                     ExecutionAttemptRepository attempts,
-                     TaskDependencyRepository dependencies,
-                     List<TaskClaimPolicy> claimPolicies,
-                     List<TaskConcurrencyBudget> concurrencyBudgets,
-                     AiProfileCatalog aiProfiles,
-                     Clock clock,
-                     Duration leaseDuration) {
-        this(tasks, workers, attempts, dependencies, claimPolicies, concurrencyBudgets, aiProfiles, clock, leaseDuration, null);
+                Clock.systemUTC(), Duration.ofSeconds(60));
     }
 
     TaskClaimService(WorkTaskRepository tasks, WorkerRepository workers,
                      ExecutionAttemptRepository attempts, TaskDependencyRepository dependencies,
                      List<TaskClaimPolicy> claimPolicies, List<TaskConcurrencyBudget> concurrencyBudgets,
-                     AiProfileCatalog aiProfiles, Clock clock, Duration leaseDuration,
-                     me.asu.aidev.workflow.port.WorkflowPlanRepository planPreferences) {
-        this.planPreferences = planPreferences;
+                     AiProfileCatalog aiProfiles, Clock clock, Duration leaseDuration) {
         this.tasks = tasks;
         this.workers = workers;
         this.attempts = attempts;
@@ -116,22 +82,13 @@ public class TaskClaimService {
         var worker = workers.find(workerId)
                 .orElseThrow(() -> new IllegalStateException("worker not found: " + workerId.value()));
 
-        var preferred = planPreferences == null ? java.util.Map.<me.asu.aidev.work.domain.TaskId, java.util.Set<String>>of()
-                : planPreferences.preferences();
-        var available = preferred.isEmpty() ? List.<me.asu.aidev.worker.domain.Worker>of()
-                : workers.findAvailable(now.minus(WorkerLiveness.HEARTBEAT_WINDOW));
         var rankedCandidates = PullSchedulingPolicy.rank(
                 tasks.findReadySchedulingCandidates().stream()
+                        .filter(candidate -> !me.asu.aidev.work.application.WorkTaskService.retired(candidate.task().subjectType()))
                         .filter(candidate -> worker.supports(candidate.task().requiredCapabilities()))
-                        .toList(),
-                now, candidate -> {
-                    var skills = preferred.getOrDefault(candidate.task().id(), java.util.Set.of());
-                    return (int) skills.stream().filter(worker.capabilities()::contains).count();
-                });
+                        .toList(), now, candidate -> 0);
         for (var schedulingCandidate : rankedCandidates) {
             var candidate = schedulingCandidate.task();
-            var workflow=unifiedWorkflows==null?null:unifiedWorkflows.getIfAvailable();
-            if(workflow!=null&&!me.asu.aidev.work.application.WorkTaskService.direct(candidate)&&!workflow.canClaim(candidate))continue;
             boolean configured = configurations != null && configurations.managed(candidate.id().value());
             boolean fixed = factoryProfiles!=null&&factoryProfiles.read(candidate)!=null;
             if(fixed&&!factoryProfiles.canClaim(candidate,worker))continue;
@@ -139,17 +96,7 @@ public class TaskClaimService {
             // Factory tasks carry immutable reviewed model guidance in their binding.
             // Keep ordinary external tasks on the existing global catalog policy.
             if (configured && !configurations.canClaim(candidate.id().value(), worker)) continue;
-            var skills = preferred.getOrDefault(candidate.id(), java.util.Set.<String>of());
-            if (!skills.isEmpty() && now.isBefore(candidate.updatedAt().plus(SPECIALIST_WINDOW))) {
-                int currentScore = (int) skills.stream().filter(worker.capabilities()::contains).count();
-                boolean betterAvailable = available.stream().anyMatch(other -> !other.id().equals(workerId)
-                        && other.supports(candidate.requiredCapabilities())
-                        && (fixed ? factoryProfiles.canClaim(candidate,other) : configured ? configurations.canClaim(candidate.id().value(), other) : aiProfiles.canRun(candidate.type(), other.runtimeType()))
-                        && skills.stream().filter(other.capabilities()::contains).count() > currentScore);
-                if (betterAvailable) continue;
-            }
-            if ((recommendationPolicy == null || !recommendationPolicy.managed(candidate))
-                    && (goalPolicy == null || !goalPolicy.managed(candidate))
+            if ((goalPolicy == null || !goalPolicy.managed(candidate))
                     && !configured
                     && !fixed
                     && !aiProfiles.canRun(candidate.type(), worker.runtimeType())) continue;

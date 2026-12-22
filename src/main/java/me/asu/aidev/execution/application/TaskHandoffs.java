@@ -1,7 +1,6 @@
 package me.asu.aidev.execution.application;
 
 import java.util.Objects;
-import me.asu.aidev.workflow.application.PlanLocations;
 import me.asu.aidev.work.domain.TaskId;
 import me.asu.aidev.work.port.WorkTaskRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -21,8 +20,8 @@ public class TaskHandoffs {
     public record Input(String location,String manifest,String sha256) {}
     private final JdbcTemplate jdbc;
     private final WorkTaskRepository tasks;
-    private final PlanLocations locations;
-    public TaskHandoffs(JdbcTemplate jdbc,WorkTaskRepository tasks,PlanLocations locations) {
+    private final ExecutionLocations locations;
+    public TaskHandoffs(JdbcTemplate jdbc,WorkTaskRepository tasks,ExecutionLocations locations) {
         this.jdbc=jdbc;this.tasks=tasks;this.locations=locations;
     }
     @Transactional

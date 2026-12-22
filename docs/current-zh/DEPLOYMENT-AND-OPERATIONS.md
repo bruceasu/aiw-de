@@ -417,7 +417,13 @@ Linux 周期任务需要 `crontab` 和运行中的 cron 服务，一次性任务
 | aiwde.agent-factory.max-workers、aiwde.agent-factory.max-workers-per-configuration | 本机工厂总容量及单一运行配置的进程上限。 |
 | `aiwde.agent-factory.control-plane-url` | 本机员工回连地址。默认根据控制平面协议、端口和上下文路径生成回环 URL。 |
 | `aiwde.workflow.schedule-poll-ms` | 工作流计划轮询间隔，默认 5000 毫秒。 |
-| `aiwde.os-schedule.script-directory`、`adapter`、`python` | 同一配置前缀下分别指定允许排程的脚本目录、操作系统调度入口和解释器。Plane 只列出此目录中的合规脚本，防止从页面指定任意命令或路径。目录为空配置时，服务器脚本排程不可用。 |
+| `aiwde.os-schedule.script-directory`、`adapter`、`python` | 分别指定脚本目录、操作系统调度入口和解释器。脚本目录未显式设置时，Plane 使用虚拟根目录中的 `/opt/aiw-de/schedules`，目录建立后即可刷新使用。Plane 只列出所选目录中的合规脚本。 |
+
+### 独立实例的文件边界验证
+
+虚拟根目录限定文件管理器的路径。Plane 的系统终端继承 Plane 进程的文件权限，已登记的脚本由其操作系统调度环境启动。验证整个实例的宿主机文件边界时，应使用独立虚拟机或容器，在隔离环境内部运行 Plane 和调度器。只将专用的测试数据目录以可写方式映射进隔离环境，运行时和安装包使用镜像或只读映射。可以用空白数据库、凭据目录和工作区做检查，避免真实数据和排程参与验证。 [Windows Sandbox 的目录映射](https://learn.microsoft.com/en-us/windows/security/threat-protection/windows-sandbox/windows-sandbox-configure-using-wsb-file) · [Docker 的只读根文件系统](https://docs.docker.com/reference/cli/docker/container/run/)
+
+分别从文件管理器、系统 Shell 和隔离环境的原生调度器执行读写测试。虚拟根目录内的测试文件应可读写，宿主机未映射目录的标记文件应不可读写。只有三条入口均通过后，才迁移现有脚本和数据库。迁移时核对已登记排程的命令路径，避免移动源脚本后旧排程仍指向原位置。
 | `aiwde.model-pricing.enabled`、`collector-root`、`python` | 同一配置前缀下分别控制采集开关、采集器目录和解释器。价格采集默认开启。 |
 
 模型凭据、运行配置及任务和经理默认项在工厂和模型设置中管理。改名更新显示名称，引用仍使用原配置 ID。删除前先解除员工、工作流和未结束调度的引用，并按页面要求改选默认项。已派发任务保留固定版本。 [工厂配置](../../../employ/docs/WORKER-GUIDE.md#agent-factory) · [模型认证与存储](../MODEL-AUTHENTICATION.md)

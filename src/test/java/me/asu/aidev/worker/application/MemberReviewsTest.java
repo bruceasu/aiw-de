@@ -6,7 +6,6 @@ import java.util.NoSuchElementException;
 import me.asu.aidev.authority.AuthorityBoundary;
 import me.asu.aidev.authority.AuthorityRepository;
 import me.asu.aidev.execution.skills.SkillFiles;
-import me.asu.aidev.workflow.jdbc.JdbcWorkflowTaskReadRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,7 +25,7 @@ class MemberReviewsTest {
     private final AuthorityRepository db = new AuthorityRepository(jdbc);
     private final AuthorityBoundary boundary = new AuthorityBoundary(db);
     private final TeamMembers members = new TeamMembers(db, boundary, mock(SkillFiles.class));
-    private final MemberReviews reviews = new MemberReviews(db, boundary, members, new JdbcWorkflowTaskReadRepository(jdbc));
+    private final MemberReviews reviews = new MemberReviews(db, boundary, members);
 
     @BeforeEach void setup() {
         new ResourceDatabasePopulator(new ClassPathResource("db/migration/V1__initial_schema.sql"),

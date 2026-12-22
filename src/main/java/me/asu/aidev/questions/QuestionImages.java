@@ -7,16 +7,13 @@ import me.asu.aidev.goal.application.GoalImages;
 import me.asu.aidev.goal.application.GoalImages.Image;
 import me.asu.aidev.work.domain.WorkTask;
 import me.asu.aidev.worker.domain.Worker;
-import me.asu.aidev.workflow.application.WorkflowRuns;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 /** Only an answer's assigned task (or its checkpoint continuation) can consume its images. */
 @Component
 public class QuestionImages implements WorkerTaskClaimPolicy {
     private final AuthorityRepository repo;
-    private final ObjectProvider<WorkflowRuns> workflows;
-    public QuestionImages(AuthorityRepository repo,ObjectProvider<WorkflowRuns> workflows) {this.repo=repo;this.workflows=workflows;}
+    public QuestionImages(AuthorityRepository repo) { this.repo=repo; }
     private static final String SOURCES="""
         WITH RECURSIVE lineage(id,depth) AS (
             SELECT CAST(? AS VARCHAR(256)),0
@@ -43,7 +40,7 @@ public class QuestionImages implements WorkerTaskClaimPolicy {
         return saved.isEmpty()?List.of():List.of(repo.decode(saved.getFirst(),Image[].class));
     }
     public List<Image> withAnswer(WorkTask task,List<Image> answer) {
-        var original=GoalImages.merge(workflows.getObject().images(task),forTask(task));
+        var original=forTask(task);
         return GoalImages.merge(original,answer);
     }
     @Override public boolean canClaim(WorkTask task){return true;}

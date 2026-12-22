@@ -7,7 +7,7 @@ import me.asu.aidev.ai.application.AiProfileCatalog;
 import me.asu.aidev.goal.application.GoalTaskPolicy;
 import me.asu.aidev.work.domain.*;
 import me.asu.aidev.worker.domain.*;
-import me.asu.aidev.workflow.application.PlanLocations;
+import me.asu.aidev.execution.application.ExecutionLocations;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -16,7 +16,7 @@ class PiTaskClaimPolicyTest {
     private static final String STORE = "handoff-store:" + "a".repeat(64);
     private static final Set<String> CAPS = Set.of("general-agent-v1", "general-work", "goal-discussion",
             "skill-files-v1", "platform-skill-catalog-v1", "task-materials-v1", "shared-http-tools-v1", STORE);
-    private final PlanLocations locations = mock(PlanLocations.class);
+    private final ExecutionLocations locations = mock(ExecutionLocations.class);
     private final PiTaskClaimPolicy policy = new PiTaskClaimPolicy(locations);
 
     private Worker worker(String runtime, Set<String> caps) {

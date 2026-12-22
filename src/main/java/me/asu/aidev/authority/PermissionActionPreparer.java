@@ -6,8 +6,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import me.asu.aidev.questions.QuestionContract;
 import me.asu.aidev.questions.FormalQuestions;
-import me.asu.aidev.workflow.application.WorkflowPlanService;
-import me.asu.aidev.workflow.domain.WorkflowTaskPosition;
+import me.asu.aidev.work.history.HistoricalPlans;
+import me.asu.aidev.work.history.WorkflowTaskPosition;
 import me.asu.aidev.work.domain.TaskId;
 import static me.asu.aidev.authority.ActionPermissionContract.*;
 
@@ -20,10 +20,10 @@ public class PermissionActionPreparer {
     private final BusinessActionPermissions permissions;private final PermissionTargetResolver targets;
     private final ObjectProvider<AuthorityActions> actions;private final AuthorityGrantService grants;
     private final ObjectProvider<ActionAdmissionService> admission;private final ObjectProvider<FormalQuestions> questions;
-    private final ObjectProvider<WorkflowPlanService> plans;private final ManagedPlanAdmission manager;
+    private final ObjectProvider<HistoricalPlans> plans;private final ManagedPlanAdmission manager;
     public PermissionActionPreparer(AuthorityRepository repo,AuthorityBoundary boundary,BusinessActionPermissions permissions,
             PermissionTargetResolver targets,ObjectProvider<AuthorityActions> actions,AuthorityGrantService grants,
-            ObjectProvider<ActionAdmissionService> admission,ObjectProvider<FormalQuestions> questions,ObjectProvider<WorkflowPlanService> plans,ManagedPlanAdmission manager) {
+            ObjectProvider<ActionAdmissionService> admission,ObjectProvider<FormalQuestions> questions,ObjectProvider<HistoricalPlans> plans,ManagedPlanAdmission manager) {
         this.repo=repo;this.boundary=boundary;this.permissions=permissions;this.targets=targets;this.actions=actions;
         this.grants=grants;this.admission=admission;this.questions=questions;this.plans=plans;this.manager=manager;
     }
@@ -55,34 +55,12 @@ public class PermissionActionPreparer {
         return boundary.as(principal,()->{
             var p=permissions.get(selection.permissionId());
             if(!p.ownerId().equals(principal.owner())||!p.workerId().equals(principal.worker())||!permissions.active(p))throw new SecurityException("Current own action permission required");
+            if(p.action().retiredPlanAction()) throw new IllegalArgumentException("Workflow action retired");
             if(p.action()==ActionScope.Action.TASK_CREATE || p.action()==ActionScope.Action.ISSUE_WRITE)
                 throw new IllegalArgumentException("Use the dedicated endpoint");
             if(p.usedUses()>=p.maximumUses())throw new IllegalStateException("Action permission exhausted");
             var parameters=new LinkedHashMap<>(selection.parameters());parameters.putIfAbsent("reason","Selected operation under explicit action permission");
             Integer step=selection.step();String source=selection.sourceTaskId(),questionId=null;
-            if(p.action()==ActionScope.Action.A01||p.action()==ActionScope.Action.A04) {
-                String current=plans.getObject().reviewRecovery(selection.targetId()).taskId();
-                if(current==null||source!=null&&!source.equals(current))throw new IllegalStateException("Current review recovery source required");
-                source=current;
-                int actual=WorkflowTaskPosition.parse(plans.getObject().get(selection.targetId()),new TaskId(source)).orElseThrow().step();
-                if(step!=null&&step!=actual)throw new SecurityException("Recovery step differs from its source");step=actual;
-            }
-            if(p.action()==ActionScope.Action.A02)exact(parameters,"catalogVersion",catalogs.getObject().version());
-            if(p.action()==ActionScope.Action.A03) {
-                if(source==null)source=parameters.get("taskId");
-                if(source==null||!selection.targetId().equals(targets.task(p.ownerId(),source)))throw new SecurityException("Exact retry source required");
-                exact(parameters,"taskId",source);
-                int actual=WorkflowTaskPosition.parse(plans.getObject().get(selection.targetId()),new TaskId(source)).orElseThrow().step();
-                if(step!=null&&step!=actual)throw new SecurityException("Retry step differs from its source");step=actual;
-                var failures=repo.jdbc().queryForList("SELECT failure_category FROM execution_attempt WHERE task_id=? ORDER BY attempt_no DESC LIMIT 1",String.class,source);
-                if(failures.isEmpty()||failures.getFirst()==null)throw new IllegalStateException("Known retry failure category required");
-                exact(parameters,"failureCategory",failures.getFirst());
-            }
-            if(p.action()==ActionScope.Action.A12_CREATE||p.action()==ActionScope.Action.A12_EXECUTE) {
-                String file=p.action()==ActionScope.Action.A12_CREATE?selection.targetId():parameters.get("fileId");
-                if(file==null)throw new IllegalArgumentException("Publication source selection required");
-                exact(parameters,"sourceHash",repo.jdbc().queryForObject("SELECT content_hash FROM task_output_file WHERE id=?",String.class,file));
-            }
             QuestionContract.Question question=null;
             if(p.action()==ActionScope.Action.A18_BUDGET||p.action()==ActionScope.Action.A19_ANSWER) {
                 if(selection.projectionJson()==null)throw new IllegalArgumentException("Original selected question projection required");
@@ -153,15 +131,4 @@ public class PermissionActionPreparer {
         return true;
     }
     /** Existing compound actions must independently hold and consume publication authority. */
-    public void publication(AuthorityRepository.Grant initiating,String plan,String file,String review,String path) {
-        if(!permissions.regime(initiating.owner(),initiating.workerId(),ActionScope.Action.A12_EXECUTE))return;
-        var parent=permissions.list(initiating.owner()).stream().filter(p->p.workerId().equals(initiating.workerId())&&p.action()==ActionScope.Action.A12_EXECUTE&&permissions.active(p)).findFirst()
-                .orElseThrow(()->new SecurityException("Current publication action permission required"));
-        String request=permissions.requestId();if(request==null)throw new SecurityException("Original compound action identity required");
-        if(repo.grants().stream().filter(g->g.rule().action()==ActionScope.Action.A12_EXECUTE&&g.rule().targetId().equals(plan))
-                .anyMatch(g->permissions.child(g.id()).filter(c->c.permissionId().equals(parent.id())&&c.requestId().equals(request)).isPresent()))return;
-        String hash=repo.jdbc().queryForObject("SELECT content_hash FROM task_output_file WHERE id=?",String.class,file);
-        child(parent,new ActionScope(ActionScope.Action.A12_EXECUTE,plan,null,"ALLOW",Set.of("PENDING"),0,parent.maximumUses(),
-                Map.of("reason","Publication required by the selected operation","fileId",file,"reviewTaskId",review,"targetPath",path,"sourceHash",hash)),null,null,request);
-    }
 }

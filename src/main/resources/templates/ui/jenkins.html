@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="csrf-token" th:content="${csrfToken}">
   <title>Jenkins</title>
-  <link rel="stylesheet" href="/ui/console.css">
-  <link rel="stylesheet" href="/ui/appearance.css">
-  <script src="/ui/appearance.js"></script>
-  <script src="/ui/jenkins.js?v=1" defer></script>
+  <link rel="stylesheet" href="/ui/modules/shared/console.css">
+  <link rel="stylesheet" href="/ui/modules/shared/appearance.css">
+  <script src="/ui/modules/shared/appearance.js"></script>
+  <script src="/ui/modules/tools/jenkins.js?v=console-locales-3" defer></script>
 </head>
 <body th:attr="data-jenkins-admin=${canAdmin}">
 <div class="app">

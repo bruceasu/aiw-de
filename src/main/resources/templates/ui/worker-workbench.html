@@ -3,8 +3,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="csrf-token" th:content="${csrfToken}"><meta name="configuration-owner" th:content="${ownerId}">
 <meta name="tool-can-approve" th:content="${canApprove}">
-<title>Worker 工作台 · AIW:DE</title><link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css"><script src="/ui/appearance.js"></script><link rel="stylesheet" href="/ui/configurations.css"><link rel="stylesheet" href="/ui/worker-workbench.css">
-<script src="/ui/worker-workbench.js?v=workbench-2" defer></script><script src="/ui/worker-run.js?v=loop-4" defer></script><script src="/ui/tool-approvals.js?v=approval-1" defer></script></head>
+<title>Worker 工作台 · AIW:DE</title><link rel="stylesheet" href="/ui/modules/shared/console.css"><link rel="stylesheet" href="/ui/modules/shared/appearance.css"><script src="/ui/modules/shared/appearance.js"></script><link rel="stylesheet" href="/ui/modules/agents/configurations.css"><link rel="stylesheet" href="/ui/modules/workers/worker-workbench.css">
+<script src="/ui/modules/workers/worker-workbench.js?v=workbench-2" defer></script><script src="/ui/modules/workers/worker-run.js?v=console-locales-3" defer></script><script src="/ui/modules/authority/tool-approvals.js?v=console-locales-3" defer></script></head>
 <body><div class="app configuration-page workbench-page"><nav th:replace="~{ui/fragments :: nav('configurations')}"></nav><main class="main">
 <header th:replace="~{ui/fragments :: topbar('Worker 工作台','了解执行情况，补充工作方向，保留探索依据。')}"></header>
 <div class="content configuration-content">
@@ -31,4 +31,4 @@
 <section id="wb-panel-branches" role="tabpanel" aria-labelledby="wb-tab-branches" hidden><div class="configuration-columns"><section class="card"><h2>保留一个探索方案</h2><p class="help">记录问题、方案与结论，再比较或继续探索。记录与选择不会切换模型对话、回退代码或自动执行。</p><form id="wb-branch-form"><fieldset id="wb-branch-fields" disabled><label class="field">方案名称<input id="wb-branch-title" maxlength="120" required placeholder="例如：使用队列协调文件修改"></label><label class="field section">从哪个方案继续<select id="wb-parent"><option value="">独立方案</option></select></label><label class="field section">问题、做法与依据<textarea id="wb-branch-text" rows="6" maxlength="8000" required></textarea></label><label class="configuration-command section"><input id="wb-branch-result" type="checkbox"><span>附上本次尝试已有的结果版本</span></label><button class="btn primary section" type="submit">保存方案记录</button></fieldset></form></section><section class="card"><div class="workbench-actions"><h2>已记录方案</h2><button id="wb-compare" type="button" class="btn ghost">比较所选方案</button></div><p class="help">勾选两至三个方案比较；采用或放弃都需要记录原因。</p><div id="wb-branches" class="configuration-records"></div></section></div><section id="wb-comparison" class="card section" hidden aria-label="方案比较"></section></section>
 <section id="wb-pending" class="card section" hidden><h2>原请求需要核对</h2><p id="wb-pending-text" class="help"></p><button id="wb-retry" type="button" class="btn ghost" disabled>重试同一个原请求</button></section>
 <noscript><p class="callout warn-callout">此页面需要 JavaScript 读取记录与提交工作补充。</p></noscript>
-</div></main></div><script src="/ui/console.js"></script></body></html>
+</div></main></div><script src="/ui/modules/shared/console.js"></script></body></html>

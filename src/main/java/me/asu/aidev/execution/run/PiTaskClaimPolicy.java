@@ -5,7 +5,7 @@ import me.asu.aidev.execution.port.WorkerTaskClaimPolicy;
 import me.asu.aidev.work.domain.TaskType;
 import me.asu.aidev.work.domain.WorkTask;
 import me.asu.aidev.worker.domain.Worker;
-import me.asu.aidev.workflow.application.PlanLocations;
+import me.asu.aidev.execution.application.ExecutionLocations;
 import org.springframework.stereotype.Component;
 
 /** External report-only Pi Worker. Native/guarded workflow execution stays on verified adapters. */
@@ -14,8 +14,8 @@ public class PiTaskClaimPolicy implements WorkerTaskClaimPolicy {
     private static final Set<String> RUNTIMES = Set.of("pi-core:openai:task", "pi-core:deepseek:task", "pi-core:codex:task");
     private static final Set<String> CAPABILITIES = Set.of("general-agent-v1", "general-work", "goal-discussion",
             "skill-files-v1", "platform-skill-catalog-v1", "task-materials-v1", "shared-http-tools-v1");
-    private final PlanLocations locations;
-    public PiTaskClaimPolicy(PlanLocations locations) { this.locations = locations; }
+    private final ExecutionLocations locations;
+    public PiTaskClaimPolicy(ExecutionLocations locations) { this.locations = locations; }
 
     public static boolean runtime(String runtime) { return RUNTIMES.contains(runtime); }
     @Override public boolean canClaim(WorkTask task) { return true; }

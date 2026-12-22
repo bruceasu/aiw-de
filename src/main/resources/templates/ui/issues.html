@@ -4,10 +4,11 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="csrf-token" th:content="${csrfToken}">
   <title>Issues · AIW:DE</title>
-  <link rel="stylesheet" href="/ui/console.css?v=list-pagination-1"><link rel="stylesheet" href="/ui/appearance.css">
-  <link rel="stylesheet" href="/ui/tasks.css?v=19"><link rel="stylesheet" href="/ui/issues.css?v=task-layout-2">
-  <script src="/ui/appearance.js"></script><script src="/ui/task-diagrams.js?v=preview-3" defer></script>
-  <script src="/ui/markdown-editor.js?v=1" defer></script><script src="/ui/issues.js?v=markdown-1" defer></script>
+  <link rel="stylesheet" href="/ui/modules/shared/console.css?v=list-pagination-1"><link rel="stylesheet" href="/ui/modules/shared/appearance.css">
+  <link rel="stylesheet" href="/ui/modules/tasks/tasks.css?v=diagram-1"><link rel="stylesheet" href="/ui/modules/issues/issues.css?v=winbox-1">
+  <link rel="stylesheet" href="/ui/modules/editor/task-diagrams.css?v=1">
+  <script src="/ui/modules/shared/appearance.js"></script><script src="/ui/modules/editor/task-diagrams.js?v=preview-5" defer></script>
+  <script src="/ui/modules/editor/markdown-editor.js?v=live-file-1" defer></script><script src="/ui/modules/issues/issues.js?v=console-locales-3" defer></script>
 </head>
 <body>
 <th:block th:replace="~{ui/tasks :: taskIcons}"></th:block>
@@ -19,10 +20,7 @@
       <p class="task-feedback" id="issue-status" role="status" aria-live="polite"></p>
       <div class="task-layout">
         <form id="issue-create" class="card task-compose" hidden>
-          <div class="task-bar">
-            <h2>新建 Issue</h2>
-            <button class="btn ghost" id="issue-cancel" type="button">返回列表</button>
-          </div>
+          <p class="task-feedback" id="issue-create-status" role="status" aria-live="polite"></p>
           <div class="task-form-section issue-form">
             <label class="field">标题<input name="title" maxlength="160" required></label>
             <div class="task-editor">
@@ -45,7 +43,10 @@
               </div>
             </div>
             <label class="field">下一步（选填）<input name="nextStep" maxlength="1000"></label>
-            <div><button class="btn primary" type="submit">创建 Issue</button></div>
+            <div class="form-actions">
+              <button class="btn primary" type="submit">创建 Issue</button>
+              <button class="btn ghost" id="issue-cancel" type="button">取消</button>
+            </div>
           </div>
         </form>
         <section class="card task-browser" aria-labelledby="issue-inbox-heading">
@@ -53,7 +54,7 @@
             <h2 id="issue-inbox-heading" tabindex="-1">Issue 列表</h2>
             <div class="task-list-actions">
               <button class="btn ghost" id="issue-refresh" type="button">刷新</button>
-              <button class="btn primary" id="issue-new" type="button">新建 Issue</button>
+              <button class="btn primary" id="issue-new" type="button" aria-haspopup="dialog" aria-controls="issue-create">新建 Issue</button>
             </div>
           </div>
           <div class="task-filters">
@@ -79,7 +80,7 @@
 </div>
 <dialog class="task-editor-help task-detail-dialog" id="issue-detail" aria-labelledby="issue-title">
   <header class="task-bar">
-    <h2 id="issue-title"></h2>
+    <h2 id="issue-title" data-i18n-skip></h2>
     <form method="dialog"><button class="btn ghost" type="submit" autofocus>关闭</button></form>
   </header>
   <p class="task-feedback" id="issue-detail-status" role="status" aria-live="polite"></p>
@@ -95,7 +96,7 @@
     <h3 id="issue-follow-up-heading">跟进</h3>
     <dl class="issue-facts">
       <div><dt>下一步</dt><dd id="issue-next-step" class="issue-copy"></dd></div>
-      <div id="issue-decision-box" hidden><dt>当前决定</dt><dd id="issue-decision" class="issue-copy"></dd></div>
+      <div id="issue-decision-box" hidden><dt>当前决定</dt><dd id="issue-decision" class="issue-copy" data-i18n-skip></dd></div>
     </dl>
     <details id="issue-edit">
       <summary>更新跟进</summary>

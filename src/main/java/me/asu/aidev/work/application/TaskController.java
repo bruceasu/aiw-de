@@ -24,7 +24,7 @@ import me.asu.aidev.webconsole.security.WebConsoleSecurityService;
 import me.asu.aidev.work.domain.*;
 import me.asu.aidev.work.port.TaskDependencyRepository;
 import me.asu.aidev.work.port.WorkTaskRepository;
-import me.asu.aidev.workflow.application.PlanLocations;
+import me.asu.aidev.execution.application.ExecutionLocations;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -101,7 +101,7 @@ public class TaskController {
     private final AuthorityBoundary authority;
     private final TeamMembers members;
     private final TaskWorkspace workspace;
-    private final PlanLocations locations;
+    private final ExecutionLocations locations;
     private final ExecutionRuns runs;
     private final ExecutionGuard guard;
     private final SharedToolAccess sharedTools;
@@ -113,7 +113,7 @@ public class TaskController {
                           WorkTaskRepository tasks, TaskDependencyRepository dependencies,
                           TaskExecutionService execution, JdbcTemplate jdbc, AuthorityBoundary authority, TeamMembers members,
                           TaskWorkspace workspace, ExecutionGuard guard, SharedToolAccess sharedTools, Issues issues,
-                          ManagerProfileSelection manager, TransactionTemplate transactions, PlanLocations locations,
+                          ManagerProfileSelection manager, TransactionTemplate transactions, ExecutionLocations locations,
                           ExecutionRuns runs) {
         this.security = security;
         this.goals = goals;

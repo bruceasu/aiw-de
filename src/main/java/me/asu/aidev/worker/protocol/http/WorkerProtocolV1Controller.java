@@ -41,7 +41,7 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/r1/worker-protocol/v1")
 public class WorkerProtocolV1Controller {
     @Autowired private me.asu.aidev.execution.config.FactoryTaskProfiles factoryProfiles;
-    @Autowired private me.asu.aidev.workflow.application.PlanLocations locations;
+    @Autowired private me.asu.aidev.execution.application.ExecutionLocations locations;
     @Autowired private me.asu.aidev.execution.application.TaskHandoffs handoffs;
     @Autowired private me.asu.aidev.execution.pricing.ModelPriceRepairResults priceRepairResults;
     @Autowired private me.asu.aidev.worker.application.TeamMembers teamMembers;
@@ -62,22 +62,13 @@ public class WorkerProtocolV1Controller {
     @Autowired private SharedToolCatalog sharedTools;
     @Autowired private me.asu.aidev.execution.tools.SharedToolAccess sharedToolAccess;
     @Autowired private org.springframework.beans.factory.ObjectProvider<me.asu.aidev.questions.NativeQuestions> nativeQuestions;
-    @Autowired private org.springframework.beans.factory.ObjectProvider<me.asu.aidev.workflow.application.WorkflowRuns> workflowRuns;
     @Autowired private org.springframework.beans.factory.ObjectProvider<me.asu.aidev.questions.QuestionImages> questionImages;
     @Autowired private me.asu.aidev.execution.run.ExecutionRuns executionRuns;
     private final TaskClaimService claims;
     private final TaskExecutionService executions;
     private final ExecutionAttemptRepository attempts;
     private final AiProfileCatalog aiProfiles;
-    private me.asu.aidev.workflow.application.RecommendationTaskPolicy recommendationPolicy;
     @Autowired
-    public void setRecommendationPolicy(me.asu.aidev.workflow.application.RecommendationTaskPolicy policy) { this.recommendationPolicy = policy; }
-    private me.asu.aidev.workflow.application.WorkflowAiPreferences workflowAiPreferences;
-
-    @Autowired
-    public void setWorkflowAiPreferences(me.asu.aidev.workflow.application.WorkflowAiPreferences preferences) {
-        this.workflowAiPreferences = preferences;
-    }
 
     private WorkspaceRegistry workspaceRegistry;
     private me.asu.aidev.output.application.TaskOutputService outputs;
@@ -245,6 +236,8 @@ public class WorkerProtocolV1Controller {
 
     }
 
+    public record AiPreferences(String model, String effort) {}
+
     private ClaimedTaskResponse toResponse(ClaimedTask claimed,String runtimeType) {
         var task=claimed.task();var lease=claimed.lease();
         boolean direct = me.asu.aidev.work.application.WorkTaskService.direct(task);
@@ -261,19 +254,18 @@ public class WorkerProtocolV1Controller {
                 fixed!=null?factoryProfiles.guidance(fixed)
                     :configurations!=null && configurations.managed(task.id().value())?configurations.binding(task.id().value()).guidance()
                     :goalPolicy!=null && goalPolicy.managed(task)?goalPolicy.guidance(task,runtimeType)
-                    :recommendationPolicy!=null && recommendationPolicy.managed(task)?recommendationPolicy.guidance(task,runtimeType)
                     :direct?aiProfiles.guidance(task.type(),runtimeType,attempts.findPreviousAiAttempt(task.id(),claimed.attemptNo()).orElse(null))
                     :delegatedGuidance(task,runtimeType,claimed.attemptNo()),
-                direct||fixed!=null||configurations!=null && configurations.managed(task.id().value())?null:workflowAiPreferences==null?null:workflowAiPreferences.forTask(task),
+                null,
                 configurations==null?null:configurations.payload(task.id().value(),claimed.attemptId().value()),
                 skillFiles==null?null:skillFiles.payload(task.id().value(),claimed.attemptId().value()),
                 me.asu.aidev.goal.application.GoalImages.merge(
-                    direct?List.of():goalPolicy!=null&&goalPolicy.managed(task)?goalPolicy.frozen(task).images():workflowRuns.getObject().images(task),
+                    goalPolicy!=null&&goalPolicy.managed(task)?goalPolicy.frozen(task).images():List.of(),
                     direct||questionImages==null?List.of():questionImages.getObject().forTask(task)),
                 direct ? teamMembers.materials(teamMembers.directAssignment(task.id().value()), List.of())
-                        : workflowRuns.getObject().sources(task),
+                        : List.of(),
                 locations.stoppedAttempts(task),
-                direct?guard.requiredTaskChecks(task):workflowRuns.getObject().requiredChecks(task),
+                guard.requiredTaskChecks(task),
                 runtimeType.startsWith("openai-agents:")&&task.requiredCapabilities().contains(me.asu.aidev.execution.guard.GuardContract.CAPABILITY)
                         ?executionRuns.previousChecklist(task.id().value(),claimed.attemptId().value(),task.instructionRevision()):List.of(),
                 direct ? assignedDirectory==null||assignedDirectory.temporary()?null:assignedDirectory.location()
@@ -334,7 +326,7 @@ public class WorkerProtocolV1Controller {
             String attemptId,int attemptNo,String leaseToken,Instant leaseAcquiredAt,Instant leaseExpiresAt,
             String planId,String location,String handoffProtocol,List<TaskInputResponse> inputs,
             AiProfileCatalog.Guidance aiGuidance,
-            me.asu.aidev.workflow.application.WorkflowAiPreferences.Preferences aiPreferences,
+            AiPreferences aiPreferences,
             me.asu.aidev.execution.config.ConfigurationContract.Payload executionConfiguration,
             me.asu.aidev.execution.skills.SkillFileContract.Payload skillFiles,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)

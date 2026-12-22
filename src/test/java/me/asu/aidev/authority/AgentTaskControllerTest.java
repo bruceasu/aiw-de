@@ -81,7 +81,7 @@ class AgentTaskControllerTest {
         var targetProvider = (ObjectProvider<PermissionTargetResolver>) mock(ObjectProvider.class);
         when(targetProvider.getObject()).thenReturn(targets);
         permissions = new BusinessActionPermissions(repo, boundary, grants, security, targetProvider, new AgentMessageService(repo, boundary));
-        var admission = new ActionAdmissionService(repo, boundary, grants, null, null, null, null, tx);
+        var admission = new ActionAdmissionService(repo, boundary, grants, null, null, null, tx);
         var tasks = new JdbcWorkTaskRepository(jdbc, source, mock(WorkDatabaseDialect.class));
         var dependencies = new JdbcTaskDependencyRepository(jdbc);
         work = spy(new WorkTaskService(tasks, dependencies, new DependencyResolver(tasks, dependencies)));

@@ -1,7 +1,6 @@
 package me.asu.aidev.delivery.jenkins;
 
 import me.asu.aidev.authority.AuthorityRepository;
-import me.asu.aidev.workflow.application.WorkflowRuns;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,7 +46,7 @@ class JenkinsDeliveryTest {
         when(remote.enabled()).thenReturn(true);
         when(remote.key()).thenReturn(contract.key());
         when(remote.jobUrl(JOB)).thenReturn(contract.jobUrl(JOB));
-        delivery = new JenkinsDelivery(jdbc, remote, mock(WorkflowRuns.class), new DataSourceTransactionManager(data));
+        delivery = new JenkinsDelivery(jdbc, remote, new DataSourceTransactionManager(data));
     }
 
     @AfterEach void closeDatabase() { data.destroy(); }

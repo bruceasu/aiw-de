@@ -3,8 +3,8 @@ package me.asu.aidev.execution.config;
 import java.util.*;
 import me.asu.aidev.authority.AuthorityRepository;
 import me.asu.aidev.execution.guard.GuardContract;
-import me.asu.aidev.workflow.application.WorkflowPlanService;
-import me.asu.aidev.workflow.domain.WorkflowPlan;
+import me.asu.aidev.work.history.HistoricalPlans;
+import me.asu.aidev.work.history.WorkflowPlan;
 import org.springframework.stereotype.Component;
 import static me.asu.aidev.execution.config.ConfigurationContract.*;
 
@@ -14,9 +14,9 @@ public class ConfigurationUiOptions {
     private final AuthorityRepository repo;
     private final ExecutionConfigurations configs;
     private final AgentFactory factory;
-    private final WorkflowPlanService plans;
+    private final HistoricalPlans plans;
 
-    public ConfigurationUiOptions(AuthorityRepository repo,ExecutionConfigurations configs,AgentFactory factory,WorkflowPlanService plans) {
+    public ConfigurationUiOptions(AuthorityRepository repo,ExecutionConfigurations configs,AgentFactory factory,HistoricalPlans plans) {
         this.repo=repo;this.configs=configs;this.factory=factory;this.plans=plans;
     }
     public record RepositoryChoice(String ref,List<String> baselines) {}

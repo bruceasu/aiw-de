@@ -16,7 +16,6 @@ import me.asu.aidev.worker.application.MemberImprovements.Detail;
 import me.asu.aidev.worker.application.MemberImprovements.Evaluate;
 import me.asu.aidev.worker.application.MemberImprovements.Save;
 import me.asu.aidev.worker.protocol.http.TeamMemberController;
-import me.asu.aidev.workflow.jdbc.JdbcWorkflowTaskReadRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,7 +40,7 @@ class MemberImprovementsTest {
     final AuthorityBoundary boundary=new AuthorityBoundary(db);
     final SkillFiles skills=new SkillFiles(db);
     final TeamMembers members=new TeamMembers(db,boundary,skills);
-    final MemberReviews reviews=new MemberReviews(db,boundary,members,new JdbcWorkflowTaskReadRepository(jdbc));
+    final MemberReviews reviews=new MemberReviews(db,boundary,members);
     final ManagerPatrol patrol=new ManagerPatrol(db);
     final ManagerProfileSelection manager=mock(ManagerProfileSelection.class);
     final DataSourceTransactionManager transactions=new DataSourceTransactionManager(data);

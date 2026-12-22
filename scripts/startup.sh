@@ -25,6 +25,18 @@ else
 fi
 jvm_arguments="${STARTUP_JVM_ARGS:-}"
 jvm_arguments="${jvm_arguments:+$jvm_arguments }-agentlib:jdwp=transport=dt_socket,server=y,suspend=$debug_suspend,address=$debug_address"
+jvm_arguments="$jvm_arguments -Daiwde.desktop.launcher-script=./scripts/desktop.py"
+
+export AIWDE_DESKTOP_OPEN_BROWSER="${AIWDE_DESKTOP_OPEN_BROWSER:-true}"
+maven_arguments=(clean spring-boot:run)
+for argument in "$@"; do
+    if [[ "$argument" == "--no-browser" ]]; then
+        export AIWDE_DESKTOP_OPEN_BROWSER=false
+        jvm_arguments="$jvm_arguments -Daiwde.desktop.open.browser=false"
+    else
+        maven_arguments+=("$argument")
+    fi
+done
 
 printf 'Starting Spring Boot with JDWP at %s (suspend=%s)\n' "$debug_address" "$debug_suspend"
-exec mvn clean spring-boot:run "-Dspring-boot.run.jvmArguments=$jvm_arguments" "$@"
+exec mvn "-Dspring-boot.run.jvmArguments=$jvm_arguments" "${maven_arguments[@]}"

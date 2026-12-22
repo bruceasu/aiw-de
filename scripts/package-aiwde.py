@@ -19,7 +19,8 @@ EXTERNAL_SOURCES = {
 }
 SHARED = ("__init__.py", "codex.py", "images.py", "support.py", "windows_process.py")
 ADAPTERS = ("__init__.py", "manager_model.py", "model_runtime.py", "model_catalog.py",
-            "model_auth_protocol.py", "oauth_primitives.py", "private_config.py")
+            "model_auth_protocol.py", "oauth_primitives.py", "private_config.py",
+            "desktop_launcher.py", "desktop_browser.py", "desktop_webview.py")
 PROFILES = ("general-work.toml", "workspace-work.toml")
 
 
@@ -135,7 +136,11 @@ def component(name):
 def package(directory, jar, version, tracked):
     check_jar(jar)
     files = {"app.jar": ("plane", jar),
+             "desktop.py": ("plane", source("scripts/desktop.py")),
              "plane-runtime/requirements.txt": ("plane", source("src/main/python/requirements.txt"))}
+    for name in ("__init__.py", "desktop_browser.py", "desktop_launcher.py", "desktop_webview.py"):
+        adapter = "platform_adapters/" + name
+        files["plane-runtime/" + adapter] = ("plane", source("src/main/python/" + adapter))
     for name in ("aiwde.py", "install.ps1", "install.sh", "README.md"):
         files[name] = ("common", source("distribution/" + name))
     manuals = {

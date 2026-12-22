@@ -14,8 +14,8 @@ import me.asu.aidev.output.jdbc.JdbcTaskOutputRepository;
 import me.asu.aidev.work.domain.*;
 import me.asu.aidev.worker.application.WorkerService;
 import me.asu.aidev.worker.domain.WorkerId;
-import me.asu.aidev.workflow.application.*;
-import me.asu.aidev.workflow.domain.*;
+import me.asu.aidev.work.history.HistoricalPlans;
+import me.asu.aidev.work.history.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -36,9 +36,7 @@ public class AuthorityActions implements AuthorityTargets {
     public void setExecutionGuard(org.springframework.beans.factory.ObjectProvider<me.asu.aidev.execution.guard.ExecutionGuard> guard,
             org.springframework.beans.factory.ObjectProvider<me.asu.aidev.execution.guard.ExecutionLedger> ledger) { this.executionGuard=guard;this.executionLedger=ledger; }
     private final JdbcTemplate jdbc;
-    private final WorkflowPlanService plans;
-    private final WorkflowCancellationService cancellation;
-    private final WorkflowPlanArchiveService archives;
+    private final HistoricalPlans plans;
     private final ApprovalService approvals;
     private final EngineeringGateService gates;
     private final WorkerService workers;
@@ -61,12 +59,11 @@ public class AuthorityActions implements AuthorityTargets {
     private me.asu.aidev.ai.application.AiProfileCatalog aiProfiles;
     @org.springframework.beans.factory.annotation.Autowired
     public void setAiProfiles(me.asu.aidev.ai.application.AiProfileCatalog profiles) { this.aiProfiles=profiles; }
-    public AuthorityActions(JdbcTemplate jdbc,WorkflowPlanService plans,WorkflowCancellationService cancellation,
-            WorkflowPlanArchiveService archives,ApprovalService approvals,EngineeringGateService gates,
+    public AuthorityActions(JdbcTemplate jdbc,HistoricalPlans plans,ApprovalService approvals,EngineeringGateService gates,
             WorkerService workers,FleetAdmissionBudgetService fleet,TaskOutputService outputs,JdbcTaskOutputRepository outputRepo,
             AuthorityRepository repo,AuthorityAdmission admission,ManagedPlanAdmission coordinator,
             ExecutionAttemptRepository attempts) {
-        this.jdbc=jdbc;this.plans=plans;this.cancellation=cancellation;this.archives=archives;this.approvals=approvals;
+        this.jdbc=jdbc;this.plans=plans;this.approvals=approvals;
         this.gates=gates;this.workers=workers;this.fleet=fleet;this.outputs=outputs;this.outputRepo=outputRepo;
         this.repo=repo;this.admission=admission;this.coordinator=coordinator;
         this.attempts=attempts;
@@ -76,6 +73,7 @@ public class AuthorityActions implements AuthorityTargets {
         return switch(rule.action()) { case A11_APPROVE,A11_REJECT,A12_CREATE,A13,A14,A15,A18_BUDGET,A19_ANSWER -> false; default -> true; };
     }
     @Override public void validate(ActionScope rule) {
+        if (rule.action().retiredPlanAction()) throw new IllegalArgumentException("Workflow action retired");
         if(stepAction(rule)!=(rule.step()!=null)) throw new IllegalArgumentException("Only A01-A04 require an exact Plan step");
         Set<String> allowed=new HashSet<>(Set.of("reason"));
         switch(rule.action()) {
@@ -176,7 +174,9 @@ public class AuthorityActions implements AuthorityTargets {
             var plan=plans.get(rule.targetId());
             row.put("state",plan.state().name());row.put("version",plan.version());row.put("spec",plan.spec());
             row.put("tasks",plans.steps(plan.id()).stream().map(this::taskView).toList());
-            row.put("archived",archives.archived(plan.id()));row.put("deleteAfter",archives.deleteAfter(plan.id()).map(Object::toString).orElse(""));
+            var archive=jdbc.queryForList("SELECT delete_after_epoch_ms FROM web_console_plan_archive WHERE plan_id=?",Long.class,plan.id());
+            row.put("archived",!archive.isEmpty());
+            row.put("deleteAfter",archive.isEmpty()||archive.getFirst()==null?"":java.time.Instant.ofEpochMilli(archive.getFirst()).toString());
             if(rule.step()!=null) row.put("rounds",plans.effectiveSteps(plan.id()).stream()
                     .filter(t->!t.skillRef().equals("workflow-stage-reviewer"))
                     .map(t->WorkflowTaskPosition.parse(plan,t.id())).filter(Optional::isPresent).map(Optional::get)
@@ -246,17 +246,6 @@ public class AuthorityActions implements AuthorityTargets {
         return execute(rule,actor,grant,revision,null);
     }
     public Object execute(ActionScope rule,String actor,String grant,long revision,String requestId) {
-        AuthorityRepository.Grant publication=null;
-        if(planAction(rule) && Set.of(ActionScope.Action.A01,ActionScope.Action.A03,ActionScope.Action.A05,ActionScope.Action.A06).contains(rule.action())
-                && outputRepo.publication(rule.targetId()).isPresent()
-                && (rule.action()!=ActionScope.Action.A03 || !WorkflowTaskPosition.parse(plans.get(rule.targetId()),retrySource(rule).id()).orElseThrow().review()))
-            publication=requirePublicationAuthority(rule,grant);
-        if(rule.action()==ActionScope.Action.A12_EXECUTE) publication=repo.get(grant);
-        Object result=executeAction(rule,actor,grant,revision,requestId);
-        if(publication!=null) authorizePublicationTasks(rule.targetId(),publication);
-        return result;
-    }
-    private Object executeAction(ActionScope rule,String actor,String grant,long revision,String requestId) {
         return switch(rule.action()) {
             case TASK_CREATE,ISSUE_WRITE -> throw new IllegalArgumentException("Use the dedicated endpoint");
             case A19_ANSWER -> {
@@ -271,9 +260,6 @@ public class AuthorityActions implements AuthorityTargets {
                     Long.parseLong(required(rule,"amount")),Long.parseLong(required(rule,"cumulativeCeiling"))),actor);
                 personalQuestions.getObject().budgetApplied(requestId,question);yield result;
             }
-            case A17_SCHEDULE -> { archives.scheduleDeletion(rule.targetId(),actor); yield "Deletion scheduled using the original retention window"; }
-            case A17_UNDO -> { archives.undoDeletion(rule.targetId()); yield "Pending deletion undone within the original window"; }
-            case A16 -> { archives.archive(rule.targetId(),actor); yield "Archived; retained original result history"; }
             case A14,A15 -> {
                 if(jdbc.queryForObject("SELECT COUNT(*) FROM authority_identity WHERE worker_id=?",Long.class,rule.targetId())>0)
                     throw new IllegalArgumentException("A14/A15 affect ordinary Workers; delegate enablement uses its separate human control");
@@ -297,65 +283,8 @@ public class AuthorityActions implements AuthorityTargets {
                     throw new IllegalArgumentException("Fleet change is outside the explicitly authorized interval; zero means unlimited");
                 yield Integer.toString(fleet.updateMaxParallelism(desired,actor,required(rule,"reason")).maxParallelism());
             }
-            case A12_CREATE -> {
-                if(!outputs.file(rule.targetId()).file().sha256().equals(required(rule,"sourceHash"))) throw new IllegalStateException("Confirmed publication source hash changed");
-                String plan=outputs.publication(rule.targetId(),required(rule,"reviewTaskId"),required(rule,"targetPath"),required(rule,"reason"),actor).id();
-                jdbc.update("INSERT INTO authority_publication_plan VALUES(?,?)",plan,key(rule));
-                yield plan;
-            }
-            case A12_EXECUTE -> {
-                verifyPublicationRule(rule);
-                yield coordinator.delegatedAdmission(rule.targetId(),repo.get(grant).workerId(),()->{
-                    var plan=plans.get(rule.targetId());
-                    if(plan.state()==WorkflowPlan.State.DRAFT) return plans.confirm(plan.id(),plan.version(),actor).state().name();
-                    if(plan.state()!=WorkflowPlan.State.CONFIRMED || publicationCandidates(plan.id()).size()!=1)
-                        throw new IllegalStateException("Exactly one interrupted or newly created publication execution must await fixed-attempt admission");
-                    return "One fixed publication execution attempt admitted";
-                });
-            }
             case A11_APPROVE,A11_REJECT -> decideApproval(rule,actor,grant);
-            case A10 -> cancellation.cancel(rule.targetId(),plans.get(rule.targetId()).version(),actor,required(rule,"reason")).state().name();
-            case A09 -> plans.complete(rule.targetId(),plans.get(rule.targetId()).version(),actor,required(rule,"reason")).state().name();
-            case A08 -> plans.withdraw(rule.targetId(),plans.get(rule.targetId()).version(),actor,required(rule,"reason")).state().name();
-            case A07 -> plans.stop(rule.targetId(),plans.get(rule.targetId()).version(),actor,required(rule,"reason")).state().name();
-            case A06 -> coordinator.delegatedActionAdmission(rule.targetId(),repo.get(grant).workerId(),grant,()->plans.jump(rule.targetId(),plans.get(rule.targetId()).version(),Integer.parseInt(required(rule,"targetStep")),actor,required(rule,"reason")).state().name());
-            case A05 -> coordinator.delegatedActionAdmission(rule.targetId(),repo.get(grant).workerId(),grant,()->plans.confirm(rule.targetId(),plans.get(rule.targetId()).version(),actor).state().name());
-            case A04 -> coordinator.delegatedActionAdmission(rule.targetId(),repo.get(grant).workerId(),grant,()->{
-                if(!required(rule,"warningConfirmed").equals("true")) throw new IllegalArgumentException("Explicit review-only recovery confirmation is required");
-                var recovery=plans.reviewRecovery(rule.targetId());var plan=plans.get(rule.targetId());
-                if(recovery.taskId()==null || WorkflowTaskPosition.parse(plan,new TaskId(recovery.taskId())).orElseThrow().step()!=rule.step())
-                    throw new IllegalStateException("Review recovery is outside the authorized step");
-                plans.resumeReview(plan.id(),recovery.taskId(),recovery.planVersion(),recovery.taskVersion(),actor,required(rule,"reason"),true);
-                return "Review-only recovery admitted; execution round was not repeated";
-            });
-            case A03 -> coordinator.delegatedActionAdmission(rule.targetId(),repo.get(grant).workerId(),grant,()->{
-                var plan=plans.get(rule.targetId());
-                var source=retrySource(rule);
-                var failure=jdbc.queryForList("SELECT failure_category FROM execution_attempt WHERE task_id=? ORDER BY attempt_no DESC LIMIT 1",String.class,source.id().value());
-                if(failure.isEmpty() || !Objects.equals(failure.getFirst(),required(rule,"failureCategory")))
-                    throw new IllegalStateException("Failure category is unknown or not authorized for retry");
-                if(!required(rule,"sideEffectsConfirmed").equals("true")) throw new IllegalArgumentException("Explicit duplicate-side-effect authority is required");
-                long seconds=Long.parseLong(rule.parameters().getOrDefault("minimumIntervalSeconds","0"));
-                if(seconds<0 || java.time.Instant.now().isBefore(source.updatedAt().plusSeconds(seconds)))
-                    throw new IllegalStateException("Configured retry interval has not elapsed");
-                long attempt=jdbc.queryForObject("SELECT attempt_no FROM work_task WHERE id=?",Long.class,source.id().value());
-                plans.retryFailedTask(plan.id(),source.id().value(),plan.version(),source.version(),actor,required(rule,"reason"),true);
-                jdbc.update("INSERT INTO authority_task(task_id,target_key,allowed_attempt,reserved,started,settled) VALUES(?,?,?,FALSE,FALSE,FALSE) ON CONFLICT(task_id) DO UPDATE SET allowed_attempt=excluded.allowed_attempt",
-                        source.id().value(),key(rule),attempt+1);
-                jdbc.update("UPDATE authority_task SET started=FALSE,settled=FALSE,state='PREPARED',request_id=NULL WHERE task_id=? AND state<>'UNKNOWN'",source.id().value());
-                return source.id().value();
-            });
-            case A02 -> configureModels(rule,grant,revision);
-            case A01 -> coordinator.delegatedActionAdmission(rule.targetId(),repo.get(grant).workerId(),grant,()->{
-                var recovery=plans.reviewRecovery(rule.targetId());
-                var plan=plans.get(rule.targetId());
-                var position=WorkflowTaskPosition.parse(plan,new TaskId(recovery.taskId())).orElseThrow();
-                if(position.step()!=rule.step()) throw new IllegalStateException("Current exhausted review belongs to another step");
-                var next=plans.continueAuthorizedRepair(plan.id(),recovery.taskId(),recovery.planVersion(),recovery.taskVersion(),actor,
-                        required(rule,"reason"),required(rule,"scope")).orElseThrow(()->new IllegalStateException("Repair source changed"));
-                jdbc.update("INSERT INTO authority_task(task_id,target_key,allowed_attempt,reserved,started,settled) VALUES(?,?,1,TRUE,FALSE,FALSE) ON CONFLICT(task_id) DO NOTHING",next.value(),key(rule));
-                return next.value();
-            });
+            default -> throw new IllegalArgumentException("Workflow action retired");
         };
     }
     private Object decideApproval(ActionScope rule,String actor,String grant) {
@@ -384,82 +313,5 @@ public class AuthorityActions implements AuthorityTargets {
         String note="On behalf of "+repo.get(grant).owner()+"; grant "+grant+":"+repo.get(grant).revision()+"; "+required(rule,"reason");
         var decision=rule.action()==ActionScope.Action.A11_APPROVE?me.asu.aidev.approval.domain.ApprovalDecision.APPROVE:me.asu.aidev.approval.domain.ApprovalDecision.REJECT;
         return approvals.decide(new me.asu.aidev.approval.application.DecideApprovalCommand(new ApprovalRequestId(rule.targetId()),decision,actor,note)).status().name();
-    }
-    private AuthorityRepository.Grant requirePublicationAuthority(ActionScope rule,String grant) {
-        outputs.requirePublication(rule.targetId());
-        var owner=repo.get(grant);
-        var link=outputRepo.publication(rule.targetId()).orElseThrow();
-        String key=publicationKey(link.fileId(),link.targetPath());
-        permissionPreparer.getObject().publication(owner,rule.targetId(),link.fileId(),link.reviewTaskId(),link.targetPath());
-        var allowed=repo.grants().stream().filter(g->g.rule().action()==ActionScope.Action.A12_EXECUTE
-                && g.rule().effect().equals("ALLOW") && key(g.rule()).equals(key) && g.owner().equals(owner.owner())
-                && businessPermissions.getObject().child(g.id()).map(c->Objects.equals(c.requestId(),businessPermissions.getObject().requestId())).orElse(true)
-                && g.workerId().equals(owner.workerId()) && g.rule().targetId().equals(rule.targetId())
-                && grants.getObject().permitted(g,snapshot(g.rule()))).findFirst()
-                .orElseThrow(()->new IllegalStateException("Separate publication execution authority is required"));
-        verifyPublicationRule(allowed.rule());
-        budgets.getObject().consume(allowed,null,false);
-        repo.audit(key,allowed.id(),null,"agent:"+owner.workerId(),"PUBLICATION_EXECUTION_AUTHORIZED","Through "+rule.action()+"; on behalf of "+owner.owner());
-        return allowed;
-    }
-    private List<WorkTask> publicationCandidates(String plan) {
-        return plans.steps(plan).stream().filter(t->!t.skillRef().equals("workflow-stage-reviewer"))
-                .filter(t->t.state()==TaskState.READY || t.state()==TaskState.BLOCKED)
-                // Use the same revision/expiry/identity/boot predicate as claim/start.
-                // An obsolete row does not prevent a fresh, separately debited decision.
-                .filter(t->!taskPolicy.getObject().canClaim(t)).toList();
-    }
-    private void authorizePublicationTasks(String plan,AuthorityRepository.Grant grant) {
-        if(!grants.getObject().targetCurrent(grant,null,null)) throw new IllegalStateException("Publication target changed or is paused");
-        var target=jdbc.queryForMap("SELECT generation,restriction_revision FROM authority_target WHERE target_key=?",grant.targetKey());
-        var candidates=publicationCandidates(plan);
-        if(candidates.size()!=1) throw new IllegalStateException("Publication action must admit exactly one fixed execution attempt");
-        var task=candidates.getFirst();
-        long next=jdbc.queryForObject("SELECT attempt_no+1 FROM work_task WHERE id=?",Long.class,task.id().value());
-        for(var previous:jdbc.queryForList("SELECT * FROM authority_task WHERE task_id=? AND started=TRUE",task.id().value())) {
-            if(Set.of("UNKNOWN","IN_PROGRESS").contains(String.valueOf(previous.get("state")))) throw new IllegalStateException("Unconfirmed publication attempt cannot be replayed");
-            jdbc.update("INSERT INTO authority_effect_history VALUES(?,?,?) ON CONFLICT(task_id,attempt) DO NOTHING",task.id().value(),previous.get("allowed_attempt"),repo.encode(previous));
-            jdbc.update("UPDATE authority_task SET started=FALSE,settled=FALSE,state='PREPARED',request_id=NULL WHERE task_id=?",task.id().value());
-        }
-        long identity=jdbc.queryForObject("SELECT generation FROM authority_identity WHERE worker_id=?",Long.class,grant.workerId());
-        jdbc.update("INSERT INTO authority_publication_attempt VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(task_id) DO UPDATE SET allowed_attempt=excluded.allowed_attempt,grant_id=excluded.grant_id,grant_revision=excluded.grant_revision,worker_generation=excluded.worker_generation,enabled_boot=excluded.enabled_boot,target_key=excluded.target_key,owner_id=excluded.owner_id,target_generation=excluded.target_generation,restriction_revision=excluded.restriction_revision",
-                task.id().value(),next,grant.id(),grant.revision(),identity,jdbc.queryForObject("SELECT enabled_boot FROM authority_identity WHERE worker_id=?",String.class,grant.workerId()),
-                grant.targetKey(),grant.owner(),target.get("generation"),target.get("restriction_revision"));
-        jdbc.update("INSERT INTO authority_task(task_id,target_key,allowed_attempt,reserved,started,settled) VALUES(?,?,?,FALSE,FALSE,FALSE) ON CONFLICT(task_id) DO UPDATE SET allowed_attempt=excluded.allowed_attempt",
-                task.id().value(),key(grant.rule()),next);
-        repo.audit(key(grant.rule()),grant.id(),null,"agent:"+grant.workerId(),"PUBLICATION_ATTEMPT_ADMITTED",task.id().value()+"; attempt "+next+"; grant revision "+grant.revision());
-    }
-    private void verifyPublicationRule(ActionScope rule) {
-        outputs.requirePublication(rule.targetId());
-        var link=outputRepo.publication(rule.targetId()).orElseThrow();
-        if(!link.fileId().equals(required(rule,"fileId")) || !link.reviewTaskId().equals(required(rule,"reviewTaskId"))
-                || !link.targetPath().equals(required(rule,"targetPath")) || !outputs.file(link.fileId()).file().sha256().equals(required(rule,"sourceHash")))
-            throw new IllegalStateException("Publication authority does not match the exact file, hash, review and target");
-    }
-    private WorkTask retrySource(ActionScope rule) {
-        var plan=plans.get(rule.targetId());
-        var candidates=plans.steps(plan.id()).stream().filter(t->WorkflowTaskPosition.parse(plan,t.id()).filter(p->p.step()==rule.step()).isPresent()).toList();
-        String requested=required(rule,"taskId");
-        if(!requested.equals("CURRENT")) return candidates.stream().filter(t->t.id().value().equals(requested)).findFirst().orElseThrow(()->new IllegalArgumentException("Retry task is outside the authorized Plan step"));
-        return candidates.stream().max(Comparator.comparingLong((WorkTask t)->WorkflowTaskPosition.parse(plan,t.id()).orElseThrow().sequence())
-                .thenComparingInt(t->WorkflowTaskPosition.parse(plan,t.id()).orElseThrow().resume())).orElseThrow();
-    }
-    private Object configureModels(ActionScope rule,String grant,long revision) {
-        String version=required(rule,"catalogVersion");
-        if(!version.equals(aiProfiles.version())) throw new IllegalStateException("Approved model catalog changed");
-        var ids=Arrays.stream(required(rule,"profiles").split(",")).map(String::strip).filter(s->!s.isEmpty()).distinct().toList();
-        if(ids.isEmpty() || !aiProfiles.approved(TaskType.EXTERNAL_WORK).stream().map(me.asu.aidev.ai.application.AiProfileCatalog.NamedProfile::id).toList().containsAll(ids))
-            throw new IllegalArgumentException("Every selected profile must be approved for the real task type");
-        String role=required(rule,"role");
-        if(!Set.of("EXECUTION","REVIEW","BOTH").contains(role)) throw new IllegalArgumentException("Choose EXECUTION, REVIEW or BOTH");
-        var plan=plans.get(rule.targetId());
-        boolean active=plans.steps(plan.id()).stream().filter(t->Set.of(TaskState.CLAIMED,TaskState.RUNNING).contains(t.state()))
-                .anyMatch(t->WorkflowTaskPosition.parse(plan,t.id()).filter(p->p.step()==rule.step()
-                        && (role.equals("BOTH") || (p.review()?"REVIEW":"EXECUTION").equals(role))).isPresent());
-        if(active) throw new IllegalStateException("Finish or stop active affected tasks before changing their model authority");
-        for(String selected:role.equals("BOTH")?List.of("EXECUTION","REVIEW"):List.of(role))
-            jdbc.update("INSERT INTO authority_model_scope VALUES(?,?,?,?,?,?) ON CONFLICT(target_key,role) DO UPDATE SET catalog_version=excluded.catalog_version,profiles_json=excluded.profiles_json,grant_id=excluded.grant_id,grant_revision=excluded.grant_revision",
-                    key(rule),selected,version,repo.encode(ids),grant,revision);
-        return "Model whitelist frozen for "+role+": "+String.join(",",ids);
     }
 }

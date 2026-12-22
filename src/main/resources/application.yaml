@@ -30,6 +30,9 @@ aiwde:
     http-endpoints: ${AIW_SHARED_HTTP_ENDPOINTS:}
     mcp-endpoints: ${AIW_SHARED_MCP_ENDPOINTS:}
   remote-access: ${AIW_REMOTE_ACCESS:false}
+  local-desktop:
+    root: ${AIW_DESKTOP_FILES_ROOT:}
+    terminal-enabled: ${AIW_DESKTOP_TERMINAL_ENABLED:false}
   manager:
     automatic-rate-limit-retry: ${AIW_MANAGER_AUTOMATIC_RATE_LIMIT_RETRY:false}
     automatic-diagnosis: ${AIW_MANAGER_AUTOMATIC_DIAGNOSIS:true}

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Workspace · AIW:DE</title><link rel="stylesheet" href="/ui/console.css?v=workspace-spacing-1"><link rel="stylesheet" href="/ui/appearance.css"><script src="/ui/appearance.js"></script></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Workspace · AIW:DE</title><link rel="stylesheet" href="/ui/modules/shared/console.css?v=workspace-spacing-1"><link rel="stylesheet" href="/ui/modules/shared/appearance.css"><script src="/ui/modules/shared/appearance.js"></script></head>
 <body><div class="app workspace-page"><nav th:replace="~{ui/fragments :: nav('workspaces')}"></nav><main class="main">
 <header th:replace="~{ui/fragments :: topbar('Workspace details','Review, edit, and add repository directories')}"></header>
 <div class="content"><div th:replace="~{ui/fragments :: flash}"></div>
@@ -43,4 +43,4 @@
 <div class="workspace-confirm__target"><span>SELECTED TARGET</span><strong data-delete-target-display></strong></div>
 <div class="workspace-confirm__footer"><button class="btn ghost" type="button" data-delete-cancel>Cancel</button><button class="btn danger" type="button" data-delete-accept>Confirm removal</button></div>
 </dialog>
-</div></main></div><script src="/ui/console.js?v=workspace-delete-3"></script></body></html>
+</div></main></div><script src="/ui/modules/shared/console.js?v=workspace-delete-3"></script></body></html>

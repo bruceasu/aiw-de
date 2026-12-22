@@ -19,7 +19,7 @@ import me.asu.aidev.execution.skills.SkillFiles;
 import me.asu.aidev.work.domain.TaskId;
 import me.asu.aidev.work.domain.WorkTask;
 import me.asu.aidev.worker.application.TeamMembers;
-import me.asu.aidev.workflow.application.PlanLocations;
+import me.asu.aidev.execution.application.ExecutionLocations;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
@@ -35,10 +35,10 @@ public class TaskWorkspace {
     private final SkillFiles skills;
     private final TeamMembers members;
     private final Path workerProfile;
-    private final PlanLocations locations;
+    private final ExecutionLocations locations;
 
     public TaskWorkspace(ExecutionAccounting accounting, ExecutionGuard guard, AuthorityGrantService grants,
-                         SkillFiles skills, TeamMembers members, PlanLocations locations,
+                         SkillFiles skills, TeamMembers members, ExecutionLocations locations,
                          @Value("${aiwde.agent-factory.worker-root:../employ}") String workerRoot) {
         this.accounting = accounting;
         this.guard = guard;

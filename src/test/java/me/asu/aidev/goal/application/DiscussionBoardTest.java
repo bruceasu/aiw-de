@@ -10,7 +10,7 @@ import me.asu.aidev.execution.config.ManagerProfileSelection;
 import me.asu.aidev.goal.domain.GoalData.Content;
 import me.asu.aidev.goal.jdbc.GoalRepository;
 import me.asu.aidev.software.SecretaryWishWorkspace;
-import me.asu.aidev.workflow.application.WorkflowRuns;
+import me.asu.aidev.authority.TaskDelegationHistory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.ClassPathResource;
@@ -25,18 +25,18 @@ import static org.mockito.Mockito.*;
 class DiscussionBoardTest {
     @TempDir Path temp;
 
-    @Test void managerChatSavesAgreementAsksThenAssignsOnlyOnce() {
+    @Test void managerChatSavesAgreementAndImagesWithoutDispatching() {
         var source=new DriverManagerDataSource("jdbc:sqlite:"+temp.resolve("chat.db"));
         var jdbc=new JdbcTemplate(source);
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V1__initial_schema.sql")).execute(source);
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V1__initial_schema.sql"),
+                new ClassPathResource("db/migration/V6__issue_inbox.sql")).execute(source);
         var goals=new GoalRepository(jdbc);
         var boundary=mock(AuthorityBoundary.class);
         var board=new DiscussionBoard(new AuthorityRepository(jdbc),boundary);
         var manager=mock(ManagerProfileSelection.class);
-        var workflows=mock(WorkflowRuns.class);
-        var projects=new SecretaryWishWorkspace(new AuthorityRepository(jdbc),"","","","[]");
+        var history=new TaskDelegationHistory(new AuthorityRepository(jdbc),boundary,null,null);
         var chat=new GoalManagerChat(goals,board,new GoalManagerAdvice(goals,board),manager,
-                projects,workflows,new TransactionTemplate(new DataSourceTransactionManager(source)),boundary,new GoalAttachments(goals));
+                history,new TransactionTemplate(new DataSourceTransactionManager(source)),boundary,new GoalAttachments(goals));
         var draft=goals.create("alice");
         draft=goals.save(draft,"Report",new Content("Write a report","","openai",java.util.List.of(),java.util.List.of()),false,false);
         String id=draft.id();
@@ -55,40 +55,28 @@ class DiscussionBoardTest {
         var images=java.util.List.of(image);
         when(manager.discussWish(eq("alice"),eq(id),eq("en"),anyMap(),eq(images)))
                 .thenReturn(new Assessment("ready","TASK","Prepare the report",goal));
-        var change=new GoalManagerChat.DirectoryChange(clarified.revision(),null,temp.toString());
-        assertThatThrownBy(()->chat.changeDirectory(id,"bob",change)).isInstanceOf(SecurityException.class);
-        var authorized=chat.changeDirectory(id,"alice",change);
-        var projectId=authorized.project().id();
-        assertThat(chat.read(clarified).directoryGrant()).isEqualTo(authorized.directoryGrant());
-        var reply=new GoalManagerChat.Send(clarified.revision(),"The finance team","en",projectId,java.util.List.of(),images);
-        var run=new WorkflowRuns.Run();
-        run.id="employee-run";
-        when(workflows.simpleWithImages(eq("ready"),contains(goal),eq(authorized.directoryGrant().directory()),isNull(),eq(WorkflowRuns.Assignment.AUTO),
-                anyList(),anyList(),eq(true),eq(java.util.List.of()),eq(false),isNull(),eq(java.util.List.of()),isNull(),anyList(),eq(images)))
-                .thenThrow(new IllegalStateException("Dispatch unavailable")).thenReturn(run);
-        assertThatThrownBy(()->chat.send(id,"alice",reply)).hasMessage("Dispatch unavailable");
-        assertThat(goals.get(id,"alice").revision()).isEqualTo(clarified.revision());
-        assertThat(board.wishQuestion(clarified).answer()).isNull();
-        var assigned=chat.send(id,"alice",reply);
-        assertThat(assigned.executionId()).isEqualTo(run.id);
-        assertThat(assigned.imageIds()).hasSize(1);
-        assertThat(new GoalAttachments(goals).bytes(id,assigned.imageIds().getFirst(),"alice")).containsExactly(jpeg);
-        assertThat(chat.send(id,"alice",reply)).isEqualTo(assigned);
+        var reply=new GoalManagerChat.Send(clarified.revision(),"The finance team","en",null,java.util.List.of(),images);
+        var answered=chat.send(id,"alice",reply);
+        assertThat(answered.executionId()).isNull();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_task",Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM workflow_execution",Long.class)).isZero();
+        assertThat(answered.imageIds()).hasSize(1);
+        assertThat(new GoalAttachments(goals).bytes(id,answered.imageIds().getFirst(),"alice")).containsExactly(jpeg);
+        assertThat(chat.send(id,"alice",reply)).isEqualTo(answered);
         var saved=goals.get(id,"alice");
         assertThat(saved.content().body()).isEqualTo(goal);
         assertThat(board.wishQuestion(clarified).answer()).isEqualTo(reply.message());
-        assertThat(chat.read(saved).turns()).containsExactly(first,assigned);
+        assertThat(chat.read(saved).turns()).containsExactly(first,answered);
         assertThatThrownBy(()->chat.send(id,"bob",reply)).isInstanceOf(SecurityException.class);
-        assertThatThrownBy(()->chat.send(id,"alice",new GoalManagerChat.Send(saved.revision(),"Again","en",null)))
-                .isInstanceOf(IllegalStateException.class);
         verify(manager,times(1)).discussWish(eq("alice"),eq(id),eq("en"),anyMap());
-        verify(manager,times(2)).discussWish(eq("alice"),eq(id),eq("en"),anyMap(),eq(images));
+        verify(manager,times(1)).discussWish(eq("alice"),eq(id),eq("en"),anyMap(),eq(images));
     }
 
     @Test void wishDirectoryChangesAreScopedAndAnOldRequestCannotRestoreARevokedGrant() throws Exception {
         var source=new DriverManagerDataSource("jdbc:sqlite:"+temp.resolve("directories.db"));
         var jdbc=new JdbcTemplate(source);
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V1__initial_schema.sql")).execute(source);
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V1__initial_schema.sql"),
+                new ClassPathResource("db/migration/V6__issue_inbox.sql")).execute(source);
         jdbc.update("INSERT INTO goal_draft VALUES('one','alice','First',0,0,FALSE,'{}',0),('two','alice','Second',0,0,FALSE,'{}',0)");
         var projects=new SecretaryWishWorkspace(new AuthorityRepository(jdbc),"alice",temp.toString(),"Default","[\"check\"]");
         var first=java.nio.file.Files.createDirectory(temp.resolve("first"));
@@ -115,7 +103,8 @@ class DiscussionBoardTest {
     @Test void wishAdviceHistoryPersistsAcrossWishRevisionsAndDiscussionDeletion() {
         var source=new DriverManagerDataSource("jdbc:sqlite:"+temp.resolve("history.db"));
         var jdbc=new JdbcTemplate(source);
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V1__initial_schema.sql")).execute(source);
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V1__initial_schema.sql"),
+                new ClassPathResource("db/migration/V6__issue_inbox.sql")).execute(source);
         var goals=new GoalRepository(jdbc);
         var repository=new AuthorityRepository(jdbc);
         var board=new DiscussionBoard(repository,new AuthorityBoundary(repository));
@@ -155,7 +144,8 @@ class DiscussionBoardTest {
 
     @Test void secretaryReadsOwnerTopicsAndCanAnswerOnlyAnActiveClarificationDelegation() {
         var source=new DriverManagerDataSource("jdbc:sqlite:"+temp.resolve("discussion.db"));
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V1__initial_schema.sql")).execute(source);
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V1__initial_schema.sql"),
+                new ClassPathResource("db/migration/V6__issue_inbox.sql")).execute(source);
         var jdbc=new JdbcTemplate(source);
         jdbc.update("INSERT INTO authority_owner VALUES('alice','web:alice'),('bob','web:bob')");
         var repository=new AuthorityRepository(jdbc);

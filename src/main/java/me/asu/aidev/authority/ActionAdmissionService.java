@@ -1,7 +1,6 @@
 package me.asu.aidev.authority;
 
 import java.util.*;
-import me.asu.aidev.workflow.application.WorkflowPlanService;
 import me.asu.aidev.work.domain.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -23,11 +22,10 @@ public class ActionAdmissionService {
     private final AuthorityActions actions;
     private final AuthorityBudgets budgets;
     private final ManagedPlanAdmission manager;
-    private final WorkflowPlanService plans;
     private final TransactionTemplate transaction;
     public ActionAdmissionService(AuthorityRepository repo,AuthorityBoundary boundary,AuthorityGrantService grants,
-            AuthorityActions actions,AuthorityBudgets budgets,ManagedPlanAdmission manager,WorkflowPlanService plans,PlatformTransactionManager tx) {
-        this.repo=repo;this.boundary=boundary;this.grants=grants;this.actions=actions;this.budgets=budgets;this.manager=manager;this.plans=plans;
+            AuthorityActions actions,AuthorityBudgets budgets,ManagedPlanAdmission manager,PlatformTransactionManager tx) {
+        this.repo=repo;this.boundary=boundary;this.grants=grants;this.actions=actions;this.budgets=budgets;this.manager=manager;
         this.transaction=new TransactionTemplate(tx);
     }
     public record Envelope(int protocolVersion,String requestId,String grantId,long grantRevision,long restrictionRevision,
@@ -117,6 +115,7 @@ public class ActionAdmissionService {
                     if(!previous.get().actionDigest().equals(digest)) throw new IllegalStateException("REQUEST_DIGEST_CONFLICT");
                     return receipt(principal,input.requestId());
                 }
+                if (input.action().retiredPlanAction()) throw new IllegalArgumentException("Workflow action retired");
                 permissionPreparer.getObject().validateEnvelope(principal,input);
                 boundary.requireMigrationSafeInstallation();
                 var grant=repo.get(input.grantId());var scope=grant.rule();
@@ -133,11 +132,6 @@ public class ActionAdmissionService {
                     throw new IllegalStateException("Current business snapshot or authority changed");
                 if(snapshot.get("version") instanceof Number version && (input.expectedVersion()==null || version.longValue()!=input.expectedVersion()))
                     throw new IllegalStateException("EXPECTED_VERSION_CHANGED");
-                if(Set.of(ActionScope.Action.A01,ActionScope.Action.A03,ActionScope.Action.A04,ActionScope.Action.A05,ActionScope.Action.A06,ActionScope.Action.A12_EXECUTE).contains(scope.action())
-                        && blocksNewExecution(scope.targetId()))
-                    throw new IllegalStateException("Existing live execution or enforced reconciliation blocks new admission");
-                if(scope.action()==ActionScope.Action.A03 && ("CURRENT".equals(scope.parameters().get("taskId")) || !Objects.equals(input.taskId(),scope.parameters().get("taskId"))))
-                    throw new IllegalArgumentException("Retry requires the exact task identity");
                 if(input.taskId()!=null) {
                     var task=repo.jdbc().queryForMap("SELECT attempt_no,version FROM work_task WHERE id=?",input.taskId());
                     if(input.expectedTaskVersion()==null || ((Number)task.get("version")).longValue()!=input.expectedTaskVersion()
@@ -149,14 +143,9 @@ public class ActionAdmissionService {
                         repo.jdbc().update("INSERT INTO authority_effect_history VALUES(?,?,?) ON CONFLICT(task_id,attempt) DO NOTHING",input.taskId(),permit.get("allowed_attempt"),repo.encode(permit));
                 }
                 budgets.consume(grant,input.requestId(),scope.action()==ActionScope.Action.A01);
-                Set<String> previousTasks=new HashSet<>();
-                if(!repo.jdbc().queryForList("SELECT id FROM flexible_workflow_plan WHERE id=?",String.class,scope.targetId()).isEmpty())
-                    plans.steps(scope.targetId()).forEach(t->previousTasks.add(t.id().value()));
                 Object result=actions.execute(scope,"personal:"+principal.worker(),grant.id(),grant.revision(),input.requestId());
-                bindPermits(principal,grant,input.requestId(),previousTasks);
-                boolean admitted=repo.jdbc().queryForObject("SELECT COUNT(*) FROM authority_task p JOIN authority_target t ON t.target_key=p.target_key WHERE p.request_id=? AND t.owner_id=?",Long.class,input.requestId(),principal.owner())>0;
                 repo.audit(target,grant.id(),input.requestId(),"personal:"+principal.worker(),"ACTION_ADMITTED",scope.action().name()+"; fixed business parameters only");
-                return save(principal,input.requestId(),digest,grant.id(),grant.revision(),admitted?"ADMITTED":"APPLIED",Map.of("value",result==null?"Applied":result));
+                return save(principal,input.requestId(),digest,grant.id(),grant.revision(),"APPLIED",Map.of("value",result==null?"Applied":result));
             })));
         } catch(DataAccessException error) {
             // Commit acknowledgement may itself be lost. Never invent a failure/refund here.
@@ -172,22 +161,6 @@ public class ActionAdmissionService {
                 if(!grant.owner().equals(principal.owner()) || !grant.workerId().equals(principal.worker())) throw new SecurityException("Grant not visible");
                 return save(principal,input.requestId(),digest,grant.id(),grant.revision(),"REJECTED",Map.of("code","BUSINESS_REJECTED","message","Current capability, snapshot, budget or original business gate rejected the action"));
             });
-        }
-    }
-    public void bindPermits(AuthorityBoundary.Principal principal,AuthorityRepository.Grant grant,String request,Set<String> previousTasks) {
-        if(!Set.of(ActionScope.Action.A01,ActionScope.Action.A03,ActionScope.Action.A04,ActionScope.Action.A05,ActionScope.Action.A06,ActionScope.Action.A12_EXECUTE).contains(grant.rule().action())) return;
-        String plan=grant.rule().targetId();
-        if(!repo.jdbc().queryForList("SELECT id FROM flexible_workflow_plan WHERE id=?",String.class,plan).isEmpty()) {
-            for(var task:plans.steps(plan)) if(Set.of(TaskState.READY,TaskState.BLOCKED).contains(task.state())) {
-                if(previousTasks.contains(task.id().value()) && !(grant.rule().action()==ActionScope.Action.A03 && task.id().value().equals(grant.rule().parameters().get("taskId")))
-                        && grant.rule().action()!=ActionScope.Action.A12_EXECUTE) continue;
-                long attempt=repo.jdbc().queryForObject("SELECT attempt_no+1 FROM work_task WHERE id=?",Long.class,task.id().value());
-                String target=actions.key(grant.rule());
-                repo.jdbc().update("INSERT INTO authority_task(task_id,target_key,allowed_attempt,reserved,started,settled) VALUES(?,?,?,FALSE,FALSE,FALSE) ON CONFLICT(task_id) DO NOTHING",task.id().value(),target,attempt);
-                if(repo.jdbc().update("UPDATE authority_task SET target_key=?,grant_id=?,grant_revision=?,worker_generation=?,enabled_boot=?,target_generation=?,restriction_revision=?,request_id=?,post_version=? WHERE task_id=? AND started=FALSE AND (request_id IS NULL OR allowed_attempt<?)",
-                        target,grant.id(),grant.revision(),principal.generation(),boundary.boot(),manager.generation(target),manager.restriction(target),request,plans.get(plan).version(),task.id().value(),attempt)>0)
-                    repo.jdbc().update("UPDATE authority_task SET allowed_attempt=?,state='PREPARED' WHERE task_id=?",attempt,task.id().value());
-            }
         }
     }
 }

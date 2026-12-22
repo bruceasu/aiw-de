@@ -13,7 +13,7 @@ import me.asu.aidev.work.port.WorkTaskRepository;
 import me.asu.aidev.execution.port.ExecutionAttemptRepository;
 import me.asu.aidev.execution.domain.CompletionVerdict;
 import me.asu.aidev.worker.domain.WorkerLiveness;
-import me.asu.aidev.workflow.jdbc.JdbcRecommendationRepository;
+import me.asu.aidev.worker.port.WorkerRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,12 +28,12 @@ public class GoalDiscussionService {
     private final WorkTaskService taskService;
     private final WorkTaskRepository tasks;
     private final ExecutionAttemptRepository attempts;
-    private final JdbcRecommendationRepository fleet;
+    private final WorkerRepository workers;
     private final KnowledgeService knowledge;
     public GoalDiscussionService(GoalRepository repo, GoalAttachments files, GoalTaskPolicy policy, WorkTaskService taskService,
-        WorkTaskRepository tasks, ExecutionAttemptRepository attempts, JdbcRecommendationRepository fleet, KnowledgeService knowledge) {
+        WorkTaskRepository tasks, ExecutionAttemptRepository attempts, WorkerRepository workers, KnowledgeService knowledge) {
         this.repo = repo; this.files = files; this.policy = policy; this.taskService = taskService;
-        this.tasks = tasks; this.attempts = attempts; this.fleet = fleet; this.knowledge = knowledge;
+        this.tasks = tasks; this.attempts = attempts; this.workers = workers; this.knowledge = knowledge;
     }
     public record Send(String key, long revision, String text, List<String> attachments, String memberId,
                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
@@ -130,7 +130,7 @@ public class GoalDiscussionService {
         var member=send.memberId()==null||send.memberId().isBlank()?null:team.forRun(actor,send.memberId(),List.of());
         var images=GoalImages.merge(GoalImages.selected(files,draft,selected),inlineImages);
         var frozen = policy.forDiscussion(images,member);
-        boolean online = fleet.online(Instant.now().minus(WorkerLiveness.HEARTBEAT_WINDOW)).stream()
+        boolean online = workers.findOnline(Instant.now().minus(WorkerLiveness.HEARTBEAT_WINDOW)).stream()
             .anyMatch(w -> w.supports(frozen.images().isEmpty()?Set.of("goal-discussion"):Set.of("goal-discussion",GoalImages.CAPABILITY)) && policy.matches(frozen, w.runtimeType()));
         var context=new LinkedHashMap<String,Object>(Map.of("title", draft.title(), "body", draft.content().body(), "missing", draft.content().missing(),
             "messages", draft.content().messages(), "userMessage", text,
@@ -168,7 +168,7 @@ public class GoalDiscussionService {
         if (task.state() == TaskState.FAILED || task.state() == TaskState.CANCELLED) return new Reply(requestId, task.state().name(), "Discussion did not complete; your goal is unchanged");
         if (task.state() == TaskState.READY) {
             var frozen = policy.frozen(task);
-            boolean online = fleet.online(Instant.now().minus(WorkerLiveness.HEARTBEAT_WINDOW)).stream()
+            boolean online = workers.findOnline(Instant.now().minus(WorkerLiveness.HEARTBEAT_WINDOW)).stream()
                 .anyMatch(w -> w.supports(task.requiredCapabilities()) && policy.matches(frozen,w.runtimeType()));
             if (!online) {
                 return new Reply(requestId,"QUEUED","Waiting for an eligible discussion Worker");

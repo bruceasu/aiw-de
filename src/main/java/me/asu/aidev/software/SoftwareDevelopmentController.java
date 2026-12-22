@@ -34,9 +34,6 @@ public class SoftwareDevelopmentController {
     @GetMapping("/api/r1/authority/goal-proposals/{id}/assignment") @ResponseBody public Object wishAssignment(HttpServletRequest request,@PathVariable String id){
         return secretaryWishes.assignment(principal(request),request.getHeader("X-AIW-Agent-Boot"),id);
     }
-    @PostMapping("/api/r1/authority/goal-proposals/{id}/assign") @ResponseBody public Object wishAssign(HttpServletRequest request,@PathVariable String id,@RequestBody String raw){
-        return secretaryWishes.assign(principal(request),request.getHeader("X-AIW-Agent-Boot"),id,read(raw,SecretaryWishes.Assign.class));
-    }
     private AuthorityBoundary.Principal principal(HttpServletRequest request){return (AuthorityBoundary.Principal)request.getAttribute("authorityPrincipal");}
     @ExceptionHandler(SecurityException.class) @ResponseBody public ResponseEntity<?> denied(){return ResponseEntity.status(403).body(Map.of("code","SOFTWARE_SCOPE_DENIED"));}
     @ExceptionHandler(org.springframework.dao.EmptyResultDataAccessException.class) @ResponseBody public ResponseEntity<?> missing(){return ResponseEntity.status(404).body(Map.of("code","SOFTWARE_RECORD_NOT_FOUND","replayAllowed",false));}

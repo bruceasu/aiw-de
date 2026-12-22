@@ -8,7 +8,7 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import me.asu.aidev.authority.AuthorityBoundary;
 import me.asu.aidev.authority.AuthorityRepository;
-import me.asu.aidev.workflow.jdbc.JdbcWorkflowTaskReadRepository;
+import me.asu.aidev.execution.guard.TaskChecks;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,14 +18,10 @@ public class MemberReviews {
     private final AuthorityRepository db;
     private final AuthorityBoundary boundary;
     private final TeamMembers members;
-    private final JdbcWorkflowTaskReadRepository reads;
-
-    public MemberReviews(AuthorityRepository db, AuthorityBoundary boundary, TeamMembers members,
-                         JdbcWorkflowTaskReadRepository reads) {
+    public MemberReviews(AuthorityRepository db, AuthorityBoundary boundary, TeamMembers members) {
         this.db = db;
         this.boundary = boundary;
         this.members = members;
-        this.reads = reads;
     }
 
     public record Decision(String attemptId, String evidenceDigest, Integer expectedRevision,
@@ -202,7 +198,7 @@ public class MemberReviews {
             String human = (String) row.get("human_verdict");
             baseline.add(report, human, 1);
             if (report.equals("PASS")) {
-                var receipt = reads.requiredChecks((String) row.get("task_id"), id, List.of(commandId)).getFirst();
+                var receipt = TaskChecks.read(db.jdbc(), (String) row.get("task_id"), id, List.of(commandId)).getFirst();
                 if (receipt.status().equals("Not recorded")) missing++;
                 if (!receipt.status().equals("Check passed")) {
                     changes.add(new Change(id, (String) row.get("run_id"), receipt.status(), human));

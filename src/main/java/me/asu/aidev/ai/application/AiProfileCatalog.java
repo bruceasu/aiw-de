@@ -54,6 +54,17 @@ public class AiProfileCatalog {
     }
 
     /** Pi uses a provider-qualified runtime identity; never select another provider's model. */
+    public static boolean supportsWorkerRuntime(Profile p) {
+        if ("deepseek".equals(p.provider())) return "openai-agents".equals(p.runtime()) && !p.fast()
+                && List.of("none","low","high","max").contains(p.effort());
+        if (!"openai".equals(p.provider())) return false;
+        if ("codex-app-server".equals(p.runtime()) && p.fast()) return false;
+        if (List.of("openai-api", "openai-agents").contains(p.runtime())) return !p.fast()
+                && List.of("none", "minimal", "low", "medium", "high").contains(p.effort());
+        return List.of("codex-cli", "codex-sdk", "codex-app-server").contains(p.runtime())
+                && List.of("none", "minimal", "low", "medium", "high", "xhigh").contains(p.effort());
+    }
+
     public static boolean matches(Profile profile, String workerRuntime) {
         if ("pi-core".equals(profile.runtime())) {
             return Set.of("openai", "deepseek", "codex").contains(profile.provider()) && !profile.fast()

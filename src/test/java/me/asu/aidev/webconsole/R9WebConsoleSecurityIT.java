@@ -26,6 +26,7 @@ import me.asu.aidev.webconsole.security.WebConsoleSecurityInterceptor;
 import me.asu.aidev.webconsole.security.WebConsoleRole;
 import me.asu.aidev.webconsole.security.WebConsoleApiRoutes;
 import org.springframework.web.servlet.handler.MappedInterceptor;
+import org.springframework.web.servlet.resource.ResourceHttpRequestHandler;
 import org.springframework.web.util.ServletRequestPathUtils;
 import java.util.stream.Stream;
 import java.util.Arrays;
@@ -127,11 +128,15 @@ class R9WebConsoleSecurityIT {
             assertThat(response.getStatus()).isEqualTo(401);
             assertThat(response.getRedirectedUrl()).isNull();
         }
-        for (String path : new String[]{"/ui/login", "/ui/console.css", "/ui/console.js"}) {
+        for (String path : new String[]{"/ui/login", "/ui/modules/shared/console.css", "/ui/modules/shared/console.js",
+                "/ui/modules/i18n/i18n.js", "/ui/modules/i18n/locales/index.json", "/ui/modules/i18n/locales/zh-CN.json",
+                "/ui/vendor/archyne/index.html", "/ui/vendor/archyne/assets/editor.js"}) {
             var request = new MockHttpServletRequest("GET", path);
-            assertThat(gate.preHandle(request, new MockHttpServletResponse(), new Object())).isTrue();
+            assertThat(gate.preHandle(request, new MockHttpServletResponse(), new ResourceHttpRequestHandler())).isTrue();
             assertThat(request.getSession(false)).isNull();
         }
+        assertThat(gate.preHandle(new MockHttpServletRequest("GET", "/ui/modules/i18n/locales/zh-CN.json"),
+                new MockHttpServletResponse(), new Object())).isFalse();
         for (String path : new String[]{"/ui;v=1/workers", "/%75i/workers", "/ui/%77orkers"}) {
             var request = new MockHttpServletRequest("GET", path);request.setQueryString("view=current");
             ServletRequestPathUtils.parseAndCache(request);

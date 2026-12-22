@@ -4,10 +4,11 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="csrf-token" th:content="${csrfToken}">
   <title>任务 · AIW:DE</title>
-  <link rel="stylesheet" href="/ui/console.css?v=list-pagination-1"><link rel="stylesheet" href="/ui/appearance.css">
-  <link rel="stylesheet" href="/ui/tasks.css?v=24">
-  <script src="/ui/appearance.js"></script><script src="/ui/task-diagrams.js?v=preview-3" defer></script>
-  <script src="/ui/markdown-editor.js?v=1" defer></script><script src="/ui/tasks.js?v=manager-recovery" defer></script>
+  <link rel="stylesheet" href="/ui/modules/shared/console.css?v=list-pagination-1"><link rel="stylesheet" href="/ui/modules/shared/appearance.css">
+  <link rel="stylesheet" href="/ui/modules/tasks/tasks.css?v=diagram-1">
+  <link rel="stylesheet" href="/ui/modules/editor/task-diagrams.css?v=1">
+  <script src="/ui/modules/shared/appearance.js"></script><script src="/ui/modules/editor/task-diagrams.js?v=preview-5" defer></script>
+  <script src="/ui/modules/editor/markdown-editor.js?v=live-file-1" defer></script>
 </head>
 <body>
 <svg class="task-icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" th:fragment="taskIcons">
@@ -57,12 +58,6 @@
     <rect x="4" y="14" width="6" height="6" rx="1"/>
     <rect x="14" y="14" width="6" height="6" rx="1"/>
   </symbol>
-  <symbol id="task-icon-maximize" viewBox="0 0 24 24">
-    <path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>
-  </symbol>
-  <symbol id="task-icon-restore" viewBox="0 0 24 24">
-    <path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5"/>
-  </symbol>
 </svg>
 <div class="app">
   <nav th:replace="~{ui/fragments :: nav('tasks')}"></nav>
@@ -73,10 +68,7 @@
       <div class="task-layout">
         <form class="card task-compose" id="task-create" th:data-admin="${taskWorkspaceEnabled}"
               th:data-open-directory="${canOpenTaskDirectory}" hidden>
-          <div class="task-bar">
-            <h2>新建任务</h2>
-            <button type="button" class="btn ghost" id="task-close-compose">返回列表</button>
-          </div>
+          <p id="task-create-status" class="task-feedback" role="status" aria-live="polite"></p>
           <div class="task-form-section">
             <fieldset class="task-options" th:if="${taskWorkspaceEnabled}">
               <legend>执行方式</legend>
@@ -265,7 +257,10 @@
               </label>
             </section>
           </details>
-          <div class="task-submit"><button class="btn primary" type="submit" th:disabled="${taskRoleUnavailable}">创建任务</button></div>
+          <div class="task-submit form-actions">
+            <button class="btn primary" type="submit" th:disabled="${taskRoleUnavailable}">创建任务</button>
+            <button type="button" class="btn ghost" id="task-close-compose">取消</button>
+          </div>
         </form>
         <section class="card task-browser" aria-labelledby="task-list-title">
           <div class="task-bar">
@@ -288,7 +283,7 @@
             </div>
             <div class="task-list-actions">
               <button type="button" class="btn ghost" id="task-refresh">刷新</button>
-              <button type="button" class="btn primary" id="task-open-compose">新建任务</button>
+              <button type="button" class="btn primary" id="task-open-compose" aria-haspopup="dialog" aria-controls="task-create">新建任务</button>
             </div>
           </div>
           <div class="task-filters">
@@ -313,30 +308,20 @@
     </div>
   </main>
 </div>
-<dialog class="task-editor-help task-detail-dialog" aria-labelledby="task-heading" id="task-detail">
-  <header class="task-bar">
-    <div class="task-detail-heading">
-      <h2 id="task-heading">任务详情</h2>
-      <button class="task-toolbar-icon" id="task-retry-edit" type="button"
-              aria-label="编辑任务内容" title="编辑任务内容" aria-haspopup="dialog" hidden>
-        <svg aria-hidden="true"><use href="#task-icon-edit"/></svg>
-      </button>
-    </div>
-    <form method="dialog" class="task-list-actions">
-      <button class="task-toolbar-icon" id="task-detail-maximize" type="button"
-              aria-label="最大化任务详情" title="最大化任务详情" aria-pressed="false">
-        <svg aria-hidden="true"><use href="#task-icon-maximize"/></svg>
-      </button>
-      <button class="btn ghost" type="submit" autofocus>关闭</button>
-    </form>
-  </header>
+<section class="task-detail-window" id="task-detail" hidden>
   <p class="task-feedback" id="task-detail-status" role="status" aria-live="polite"></p>
   <div class="task-detail-tabs" role="tablist" aria-label="任务详情">
     <button class="btn ghost" type="button" id="task-overview-tab" role="tab" aria-selected="true" aria-controls="task-detail-preview">任务内容</button>
     <button class="btn ghost" type="button" id="task-events-tab" role="tab" aria-selected="false" aria-controls="task-events-panel" tabindex="-1">执行日志</button>
   </div>
   <section class="task-detail-preview" id="task-detail-preview" role="tabpanel" aria-labelledby="task-overview-tab" tabindex="0">
-    <p id="task-detail-state"></p>
+    <div class="task-detail-heading">
+      <p id="task-detail-state"></p>
+      <button class="task-toolbar-icon" id="task-retry-edit" type="button"
+              aria-label="编辑任务内容" title="编辑任务内容" aria-haspopup="dialog" hidden>
+        <svg aria-hidden="true"><use href="#task-icon-edit"/></svg>
+      </button>
+    </div>
     <section id="task-progress" class="task-progress" aria-label="当前执行进展" hidden></section>
     <div id="task-result"></div>
     <form id="task-control" hidden>
@@ -349,7 +334,7 @@
     <p class="help" id="task-events-status" role="status"></p>
     <ol class="task-event-list" id="task-events-list"></ol>
   </section>
-</dialog>
+</section>
 <dialog class="task-editor-help task-retry-dialog" id="task-retry-editor" aria-labelledby="task-retry-title">
   <form id="task-retry-form">
     <div class="task-bar">
@@ -407,4 +392,5 @@
   <p id="task-diagram-status" role="status" aria-live="polite"></p>
   <div id="task-diagram-frame"></div>
 </dialog>
+<script src="/ui/modules/tasks/tasks.js?v=editor-ui-2" defer></script>
 </body></html>

@@ -12,7 +12,6 @@ import me.asu.aidev.work.application.WorkTaskService;
 import me.asu.aidev.work.domain.WorkTask;
 import me.asu.aidev.work.domain.TaskType;
 import me.asu.aidev.ai.application.AiProfileCatalog;
-import me.asu.aidev.workflow.application.WorkflowRuns;
 import me.asu.aidev.work.domain.TaskMaterial;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -578,11 +577,19 @@ public class TeamMembers implements TaskClaimPolicy {
         get(actor,member);
         var nodes=new HashSet<>(db.jdbc().queryForList("SELECT DISTINCT t.node_key FROM worker_team_task t JOIN worker_team_assignment a ON a.run_id=t.run_id AND a.node_key=t.node_key JOIN work_task w ON w.id=t.task_id JOIN workflow_execution r ON r.id=t.run_id WHERE a.member_id=? AND t.run_id=? AND r.actor=? AND w.state IN ('COMPLETED','FAILED')",String.class,member,runId,actor));
         if(nodes.isEmpty())throw new IllegalArgumentException("Select an execution assigned to this member");
-        var run=db.decode(db.jdbc().queryForObject("SELECT run_json FROM workflow_execution WHERE id=? AND actor=?",String.class,runId,actor),WorkflowRuns.Run.class);
-        var events=run.events.stream().filter(e->nodes.contains(e.node())&&Set.of("RESULT","FAILED").contains(e.type())).toList();
-        if(events.isEmpty())throw new IllegalArgumentException("This member has no recorded result in that execution yet");
-        var latest=events.getLast();String content=latest.content();
-        return Map.of("sourceRun",runId,"state",run.state,"node",latest.node(),"type",latest.type(),"content",content.substring(0,Math.min(2000,content.length())),"truncated",content.length()>2000);
+        var run = db.decode(db.jdbc().queryForObject("SELECT run_json FROM workflow_execution WHERE id=? AND actor=?",
+                String.class, runId, actor), com.fasterxml.jackson.databind.JsonNode.class);
+        var events = run.path("events");
+        for (int i = events.size() - 1; i >= 0; i--) {
+            var event = events.get(i);
+            String node = event.path("node").asText(), type = event.path("type").asText();
+            if (nodes.contains(node) && Set.of("RESULT", "FAILED").contains(type)) {
+                String content = event.path("content").asText();
+                return Map.of("sourceRun", runId, "state", run.path("state").asText(), "node", node, "type", type,
+                        "content", content.substring(0, Math.min(2000, content.length())), "truncated", content.length() > 2000);
+            }
+        }
+        throw new IllegalArgumentException("This member has no recorded result in that execution yet");
     }
     public void bind(String run,String node,String task,Profile member) {
         bind(run,node,task,member,List.of());

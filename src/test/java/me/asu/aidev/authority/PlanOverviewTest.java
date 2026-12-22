@@ -7,8 +7,8 @@ import java.util.Map;
 import java.util.Set;
 import me.asu.aidev.work.domain.*;
 import me.asu.aidev.work.port.WorkTaskRepository;
-import me.asu.aidev.workflow.application.WorkflowPlanService;
-import me.asu.aidev.workflow.domain.*;
+import me.asu.aidev.work.history.HistoricalPlans;
+import me.asu.aidev.work.history.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -47,10 +47,10 @@ class PlanOverviewTest {
         doThrow(new SecurityException()).when(targets).plan("owner","other");
         doThrow(new SecurityException()).when(targets).task("owner","foreign-task");
         when(targets.task("owner","task-one")).thenReturn("one");
-        var plans=mock(WorkflowPlanService.class);
+        var plans=mock(HistoricalPlans.class);
         for(String id:List.of("one","two","other"))when(plans.get(id)).thenReturn(plan(id));
         when(tasks.findBySubject("flexible-plan","one")).thenReturn(List.of(task("task-one"),task("foreign-task")));
-        ObjectProvider<WorkflowPlanService> plansProvider=mock(ObjectProvider.class);when(plansProvider.getObject()).thenReturn(plans);
+        ObjectProvider<HistoricalPlans> plansProvider=mock(ObjectProvider.class);when(plansProvider.getObject()).thenReturn(plans);
         ObjectProvider<ActionAdmissionService> admissionProvider=mock(ObjectProvider.class);when(admissionProvider.getObject()).thenReturn(admission);
         ObjectProvider<WorkTaskRepository> taskProvider=mock(ObjectProvider.class);when(taskProvider.getObject()).thenReturn(tasks);
         controller=new BusinessPermissionController(repo,boundary,mock(AuthorityGrantService.class),permissions,

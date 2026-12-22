@@ -85,21 +85,6 @@ public class ExecutionGuard {
         boundary.lock();owner(input.ownerId());
         return confirmPolicy(input,boundary.human());
     }
-    @Transactional public Context confirmSecretaryWish(Policy input,me.asu.aidev.software.SecretaryWishWorkspace.ApprovedProject project) {
-        boundary.lock();
-        var agent=boundary.principal();
-        var saved=repo.jdbc().queryForObject("SELECT spec_json FROM flexible_workflow_plan WHERE id=?",String.class,input.planId());
-        var spec=repo.decode(saved,me.asu.aidev.workflow.domain.WorkflowPlanSpec.class);
-        if(!input.ownerId().equals(project.owner())||!input.ownerId().equals(agent.owner())||input.revision()!=1
-                ||!input.commands().equals(project.commands())||!input.automaticCommands().isEmpty()
-                ||!project.location().equals(spec.location())
-                ||input.rules().stream().anyMatch(rule->!rule.repositoryRef().equals("workspace")||!rule.pathPrefix().equals(".")||rule.tool()==Tool.SHELL)
-                ||repo.jdbc().queryForObject("SELECT COUNT(*) FROM plan_run_owner WHERE plan_id=? AND owner_id=?",Long.class,input.planId(),agent.owner())!=1)
-            throw new SecurityException("Current fixed project and confirmed Plan required.");
-        String actor=repo.actor(agent.owner());
-        repo.audit("PLAN:"+input.planId(),null,null,actor,"EXECUTION_POLICY_AGENT_PROJECT_CONFIRMED",agent.worker());
-        return confirmPolicy(input,actor);
-    }
     private Context confirmPolicy(Policy input,String actor) {
         if (input.commands().stream().anyMatch(command -> input.automaticCommands().contains(command.id())
                 && ToolApprovals.containsCredentialArgument(command)))
@@ -202,10 +187,26 @@ public class ExecutionGuard {
     }
 
     public void requireTaskCheckPasses(WorkTask task, String attempt) {
-        var ids = requiredTaskChecks(task);
-        if (ids.isEmpty() || TaskChecks.readTask(repo.jdbc(),task.id().value(),attempt,ids).stream()
-                .anyMatch(check -> !"Check passed".equals(check.status())))
+        boolean direct = WorkTaskService.direct(task);
+        var ids = direct ? requiredTaskChecks(task) : historicalChecks(task);
+        var checks = direct ? TaskChecks.readTask(repo.jdbc(),task.id().value(),attempt,ids)
+                : TaskChecks.read(repo.jdbc(),task.id().value(),attempt,ids);
+        if (ids.isEmpty() || checks.stream().anyMatch(check -> !"Check passed".equals(check.status())))
             throw new IllegalStateException("Required checks need passing command receipts from this attempt");
+    }
+
+    private List<String> historicalChecks(WorkTask task) {
+        var specifications = repo.jdbc().queryForList("SELECT run_json FROM workflow_execution WHERE id=?",String.class,task.subjectId());
+        if (specifications.isEmpty()) return List.of();
+        var spec = repo.decode(specifications.getFirst(),com.fasterxml.jackson.databind.JsonNode.class).path("spec");
+        String entry = spec.path("entry").asText();
+        for (var node : spec.path("nodes")) {
+            if (entry.isEmpty() || !entry.equals(node.path("key").asText())) continue;
+            var ids = new java.util.ArrayList<String>();
+            for (var check : node.path("requiredCheckIds")) if (check.isTextual()) ids.add(check.textValue());
+            return List.copyOf(ids);
+        }
+        return List.of();
     }
 
     public String taskSuccessor(TaskId task) {

@@ -1,0 +1,14 @@
+{
+  "en": {
+    "tag": "en",
+    "name": "English"
+  },
+  "zh": {
+    "tag": "zh-CN",
+    "name": "简体中文",
+    "aliases": [
+      "zh-Hans",
+      "zh-Hans-CN"
+    ]
+  }
+}

@@ -32,9 +32,12 @@ class PersonalPlanSelectionTest {
         service=new PersonalTaskPreparations(repo,mock(AuthorityBoundary.class),mock(ActionAdmissionService.class),
                 mock(ManagedPlanAdmission.class),options,mock(ExecutionConfigurations.class),factory,null,null,null,null);
     }
-    @Test void completedPlanIsRejectedBeforeFactoryOrTaskCreation() {
-        var input=new PersonalTaskPreparations.Input(UUID.randomUUID().toString(),"old","repo","a".repeat(40),"coder","model","Add robot");
-        assertThatThrownBy(() -> service.prepare(principal,input)).isInstanceOf(PersonalTaskPreparations.PlanNotDraft.class);
+    @Test void professionalTaskCreationEndpointIsRetired() throws Exception {
+        var mvc=org.springframework.test.web.servlet.setup.MockMvcBuilders
+                .standaloneSetup(new PersonalTaskPreparationController(repo,service)).build();
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/r1/authority/professional-tasks")
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().is4xxClientError());
         verifyNoInteractions(factory);
         assertThat(db.queryForObject("SELECT COUNT(*) FROM execution_preparation",Integer.class)).isZero();
     }

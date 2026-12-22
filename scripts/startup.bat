@@ -25,9 +25,23 @@ rem Serve editable files directly. Keep Flyway and generated resources on the no
 set "startup_jvm_arguments=%startup_jvm_arguments% -Dspring.thymeleaf.prefix=file:./src/main/resources/templates/ -Dspring.thymeleaf.cache=false"
 set "startup_jvm_arguments=%startup_jvm_arguments% -Dspring.web.resources.static-locations=file:./src/main/resources/static/,classpath:/META-INF/resources/,classpath:/resources/,classpath:/static/,classpath:/public/"
 set "startup_jvm_arguments=%startup_jvm_arguments% -Dspring.web.resources.cache.period=0"
+set "startup_jvm_arguments=%startup_jvm_arguments% -Daiwde.desktop.launcher-script=./scripts/desktop.py"
+
+rem --no-browser is the first launcher option; subsequent Maven arguments are passed verbatim.
+if not defined AIWDE_DESKTOP_OPEN_BROWSER set "AIWDE_DESKTOP_OPEN_BROWSER=true"
+set "startup_maven_arguments=%*"
+if "%~1"=="--no-browser" (
+    set "AIWDE_DESKTOP_OPEN_BROWSER=false"
+    set "startup_jvm_arguments=%startup_jvm_arguments% -Daiwde.desktop.open.browser=false"
+    if [%1]==["--no-browser"] (
+        set "startup_maven_arguments=%startup_maven_arguments:~14%"
+    ) else (
+        set "startup_maven_arguments=%startup_maven_arguments:~12%"
+    )
+)
 
 echo Starting Spring Boot with hot reload and JDWP at %DEBUG_ADDRESS% ^(suspend=%DEBUG_SUSPEND%^)
-call mvn -Pdev-hot-reload -Dmaven.test.skip=true clean spring-boot:run "-Dspring-boot.run.jvmArguments=%startup_jvm_arguments%" %*
+call mvn -Pdev-hot-reload -Dmaven.test.skip=true clean spring-boot:run "-Dspring-boot.run.jvmArguments=%startup_jvm_arguments%" %startup_maven_arguments%
 set "startup_exit_code=%ERRORLEVEL%"
 popd
 endlocal & exit /b %startup_exit_code%

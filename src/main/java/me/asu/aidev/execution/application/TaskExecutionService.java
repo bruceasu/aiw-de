@@ -14,7 +14,6 @@ import me.asu.aidev.execution.port.TaskConcurrencyBudget;
 import me.asu.aidev.knowledge.application.KnowledgeService;
 import me.asu.aidev.work.application.DependencyResolver;
 import me.asu.aidev.work.application.TaskWorkspaceReplacementService;
-import me.asu.aidev.workflow.application.WorkflowPlanService;
 import me.asu.aidev.work.application.TaskCompletionResult;
 import me.asu.aidev.work.domain.TaskId;
 import me.asu.aidev.work.domain.TaskState;
@@ -38,7 +37,6 @@ public class TaskExecutionService {
     private me.asu.aidev.execution.tools.SharedToolAccess sharedToolAccess;
     @Autowired private me.asu.aidev.execution.config.FactoryTaskProfiles factoryProfiles;
     @Autowired private me.asu.aidev.authority.AuthorityBoundary workerBoundary;
-    @Autowired private org.springframework.beans.factory.ObjectProvider<me.asu.aidev.workflow.application.WorkflowRuns> unifiedWorkflows;
     private me.asu.aidev.execution.run.NativeRunLifecycle nativeRuns;
     @Autowired public void setNativeRuns(me.asu.aidev.execution.run.NativeRunLifecycle runs) { this.nativeRuns=runs; }
     private org.springframework.beans.factory.ObjectProvider<me.asu.aidev.questions.NativeQuestions> nativeQuestions;
@@ -83,15 +81,6 @@ public class TaskExecutionService {
         if(managedPlans!=null) tasks.find(taskId).ifPresent(managedPlans::serializeTask);
     }
     private TaskWorkspaceReplacementService workspaceReplacements;
-    private WorkflowPlanService workflowPlans;
-    private me.asu.aidev.workflow.application.RecommendationTaskPolicy recommendationPolicy;
-    @Autowired
-    public void setRecommendationPolicy(me.asu.aidev.workflow.application.RecommendationTaskPolicy policy) { this.recommendationPolicy = policy; }
-
-    @Autowired
-    public void setWorkflowPlans(WorkflowPlanService workflowPlans) {
-        this.workflowPlans = workflowPlans;
-    }
 
     @Autowired
     public void setWorkspaceReplacements(TaskWorkspaceReplacementService workspaceReplacements) {
@@ -150,6 +139,8 @@ public class TaskExecutionService {
         if(workerBoundary!=null)workerBoundary.requireWorker(workerId.value(),false);
         if(nativeRuns!=null)nativeRuns.serialize(taskId.value());
         var task = tasks.find(taskId).orElseThrow(() -> new IllegalStateException("task not found: " + taskId.value()));
+        if(task.state()==TaskState.CLAIMED && me.asu.aidev.work.application.WorkTaskService.retired(task.subjectType()))
+            throw new IllegalStateException("Workflow execution retired");
         if(authorityPolicy!=null) authorityPolicy.beforeStart(task);
         if(guard!=null) { guard.serialize(taskId.value());guard.starting(taskId.value(),guardLease(workerId,leaseToken)); }
         assertExecutionAllowed(task);
@@ -182,11 +173,6 @@ public class TaskExecutionService {
             AiSelection selection = goalPolicy.select(task, worker.runtimeType(), profileId, profileVersion, selectionReason);
             if (selection != null && !attempts.attachAiSelection(leaseToken, workerId, selection))
                 throw new IllegalStateException("cannot attach frozen goal selection");
-        } else if (recommendationPolicy != null && recommendationPolicy.managed(task)) {
-            var worker = workers.find(workerId).orElseThrow(() -> new IllegalStateException("worker not found"));
-            AiSelection selection = recommendationPolicy.select(task, worker.runtimeType(), profileId, profileVersion, selectionReason);
-            if (selection != null && !attempts.attachAiSelection(leaseToken, workerId, selection))
-                throw new IllegalStateException("cannot attach frozen recommendation selection");
         } else if (aiProfiles.hasPolicy(task.type())) {
             var worker = workers.find(workerId).orElseThrow(() -> new IllegalStateException("worker not found"));
             AiSelection selection = aiProfiles.select(task.type(), worker.runtimeType(),
@@ -361,9 +347,6 @@ public class TaskExecutionService {
                 "worker:" + workerId.value(), "Worker acknowledged stop request", false, now);
         if (cancelled) return;
         if (workspaceReplacements != null) workspaceReplacements.afterStopAcknowledged(taskId, workerId, leaseToken);
-        if (workflowPlans != null) workflowPlans.afterStopAcknowledged(taskId, workerId.value(), leaseToken.value());
-        var router=unifiedWorkflows==null?null:unifiedWorkflows.getIfAvailable();
-        if(router!=null)router.stopped(taskId);
         if(nativeRuns!=null&&nativeRuns.managed(taskId.value(),attemptId.value()))nativeRuns.settled(attemptId.value());
     }
 
@@ -388,8 +371,6 @@ public class TaskExecutionService {
         var now = clock.instant();
         revokeAndRequeue(task, task.state(), now, actor, reason,
                 task.state() == TaskState.RUNNING ? "FORCED_REQUEUE" : "REQUEUED", warningConfirmed);
-        var workflow=unifiedWorkflows==null?null:unifiedWorkflows.getIfAvailable();
-        if(workflow!=null)workflow.interrupted(taskId,"An administrator revoked the original lease. Check existing results before explicitly choosing a retry; no work was automatically dispatched.");
     }
 
     private void revokeAndRequeue(me.asu.aidev.work.domain.WorkTask task, TaskState expectedState,
@@ -470,9 +451,7 @@ public class TaskExecutionService {
             if(completionReport==null)throw new IllegalStateException("Completion report required for mandatory checks");
             if(completionReport.verdict()==me.asu.aidev.execution.domain.CompletionVerdict.PASS) {
                 String attempt = guardLease(workerId,leaseToken).attemptId();
-                if (me.asu.aidev.work.application.WorkTaskService.direct(taskBeforeCompletion))
-                    guard.requireTaskCheckPasses(taskBeforeCompletion, attempt);
-                else unifiedWorkflows.getObject().requireCheckPasses(taskBeforeCompletion, attempt);
+                guard.requireTaskCheckPasses(taskBeforeCompletion, attempt);
             }
         }
         var taskType = taskBeforeCompletion.type();
@@ -501,7 +480,6 @@ public class TaskExecutionService {
             throw new IllegalStateException("execution attempt is not RUNNING");
         }
         if (workspaceReplacements != null) workspaceReplacements.conflictIfPending(taskId, "Worker completed before stop acknowledgement");
-        if (workflowPlans != null) workflowPlans.conflictPending(taskId);
         if (!workers.releaseCapacity(workerId, now)) {
             throw new IllegalStateException("worker capacity accounting underflow: " + workerId.value());
         }
@@ -569,7 +547,6 @@ public class TaskExecutionService {
             throw new IllegalStateException("execution attempt is not RUNNING");
         }
         if (workspaceReplacements != null) workspaceReplacements.conflictIfPending(taskId, "Worker failed before stop acknowledgement");
-        if (workflowPlans != null) workflowPlans.conflictPending(taskId);
         if (!workers.releaseCapacity(workerId, now)) {
             throw new IllegalStateException("worker capacity accounting underflow: " + workerId.value());
         }
@@ -661,11 +638,6 @@ public class TaskExecutionService {
         var now = clock.instant();
         int recovered = 0;
         for (var lease : tasks.findExpiredLeases(now, limit)) {
-            var workflow=unifiedWorkflows==null?null:unifiedWorkflows.getIfAvailable();
-            if(workflow!=null&&workflow.interrupted(lease.taskId(),"The Worker lease expired. Its process and external effects are not confirmed. Inspect the existing execution and request stop or reconcile it before choosing a retry.")) {
-                if(guard!=null)guard.retainExpired(lease.taskId().value(),attempts.findAttemptId(lease.token()).orElseThrow().value());
-                continue;
-            }
             if(nativeRuns!=null&&nativeRuns.managed(lease.taskId().value(),attempts.findAttemptId(lease.token()).orElseThrow().value()))continue;
             if(guard!=null && guard.retainExpired(lease.taskId().value(),attempts.findAttemptId(lease.token()).orElseThrow().value())) continue;
             if (!tasks.requeueExpired(lease.taskId(), lease.workerId(), lease.token(), now)) continue;

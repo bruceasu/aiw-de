@@ -31,7 +31,6 @@ public class GoalController {
     private String actor(HttpSession session) { security.requireOperator(session); return security.actor(session); }
     public record Revision(long revision, boolean confirmed) {}
     public record ManagerReview(long revision,String language,List<String> imageIds,List<GoalImages.Image> images) {}
-    public record WorkflowRequest(long revision,boolean restart) {}
     // Spring MVC uses Jackson 3. Expose plain JSON values instead of Jackson 2 tree beans.
     public record VersionResponse(String id, String goalId, long sourceRevision, Map<String,Object> snapshot,
                                   Map<String,Object> editor, long editorRevision, String recommendationId, String planId) {}
@@ -97,11 +96,6 @@ public class GoalController {
             @RequestBody GoalManagerChat.Send request,HttpSession session) {
         return managerChat.send(id,actor(session),request);
     }
-    @PostMapping("/api/r1/goals/{id}/project-directory") @ResponseBody public Object changeDirectory(@PathVariable String id,
-            @RequestBody GoalManagerChat.DirectoryChange request,HttpSession session) {
-        security.requireAdmin(session);
-        return managerChat.changeDirectory(id,actor(session),request);
-    }
     @GetMapping("/api/r1/goals/{id}/manager-reviews") @ResponseBody public Object reviewHistory(@PathVariable String id,
             @RequestParam(defaultValue="0") int page,HttpSession session) {
         return managerAdvice.history(actor(session),id,page);
@@ -136,12 +130,6 @@ public class GoalController {
     }
     @PostMapping("/api/r1/goals/{id}/formalize") @ResponseBody public Object formalize(@PathVariable String id, @RequestBody Revision request, HttpSession session) {
         return response(plans.formalize(id, actor(session), request.revision(), request.confirmed()));
-    }
-    @PostMapping("/api/r1/goals/versions/{id}/workflow") @ResponseBody public Object workflow(@PathVariable String id,@RequestBody WorkflowRequest request,HttpSession session) {
-        return plans.workflowDraft(id,actor(session),request.revision(),request.restart());
-    }
-    @PostMapping("/api/r1/goals/versions/{id}/workflow/read") @ResponseBody public Object workflow(@PathVariable String id,HttpSession session) {
-        return plans.readWorkflowDraft(id,actor(session));
     }
     @ExceptionHandler(SecurityException.class) public ResponseEntity<?> denied(SecurityException e) { return ResponseEntity.status(403).body(Map.of("error", e.getMessage())); }
     @ExceptionHandler(IllegalArgumentException.class) public ResponseEntity<?> invalid(IllegalArgumentException e) { return ResponseEntity.badRequest().body(Map.of("error", e.getMessage())); }

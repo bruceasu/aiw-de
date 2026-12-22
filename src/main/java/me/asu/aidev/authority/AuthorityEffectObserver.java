@@ -10,9 +10,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Component
 public class AuthorityEffectObserver {
     private final AuthorityRepository repo;private final AuthorityBoundary boundary;private final TransactionTemplate transaction;
-    private final AuthorityBudgets budgets;private final org.springframework.beans.factory.ObjectProvider<me.asu.aidev.workflow.application.WorkflowPlanService> plans;
+    private final AuthorityBudgets budgets;private final org.springframework.beans.factory.ObjectProvider<me.asu.aidev.work.history.HistoricalPlans> plans;
     public AuthorityEffectObserver(AuthorityRepository repo,AuthorityBoundary boundary,PlatformTransactionManager tx,AuthorityBudgets budgets,
-            org.springframework.beans.factory.ObjectProvider<me.asu.aidev.workflow.application.WorkflowPlanService> plans) {
+            org.springframework.beans.factory.ObjectProvider<me.asu.aidev.work.history.HistoricalPlans> plans) {
         this.repo=repo;this.boundary=boundary;transaction=new TransactionTemplate(tx);this.budgets=budgets;this.plans=plans;
     }
     @Scheduled(fixedDelayString="${aiwde.authority.observe-ms:5000}")
@@ -35,9 +35,9 @@ public class AuthorityEffectObserver {
                 if("CANCELLED".equals(row.get("task_state")) && !AuthorityRepository.flag(row.get("started"))) { budgets.settle(task,true);continue; }
                 if(!AuthorityRepository.flag(row.get("started")) || "UNKNOWN".equals(row.get("state"))) continue;
                 var plan=plans.getObject().get(String.valueOf(row.get("subject_id")));
-                var position=me.asu.aidev.workflow.domain.WorkflowTaskPosition.parse(plan,new me.asu.aidev.work.domain.TaskId(task)).orElseThrow();
+                var position=me.asu.aidev.work.history.WorkflowTaskPosition.parse(plan,new me.asu.aidev.work.domain.TaskId(task)).orElseThrow();
                 boolean reviewed=plans.getObject().steps(plan.id()).stream().filter(t->t.state()==me.asu.aidev.work.domain.TaskState.COMPLETED)
-                        .anyMatch(t->me.asu.aidev.workflow.domain.WorkflowTaskPosition.parse(plan,t.id()).filter(p->p.review() && p.step()==position.step() && p.round()==position.round()).isPresent());
+                        .anyMatch(t->me.asu.aidev.work.history.WorkflowTaskPosition.parse(plan,t.id()).filter(p->p.review() && p.step()==position.step() && p.round()==position.round()).isPresent());
                 if(reviewed) {
                     budgets.settle(task,false);
                     String owner=repo.jdbc().queryForObject("SELECT owner_id FROM authority_target WHERE target_key=?",String.class,row.get("target_key"));

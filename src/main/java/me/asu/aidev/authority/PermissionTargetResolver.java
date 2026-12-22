@@ -6,8 +6,8 @@ import org.springframework.stereotype.Component;
 import me.asu.aidev.approval.application.ApprovalService;
 import me.asu.aidev.approval.domain.ApprovalRequestId;
 import me.asu.aidev.questions.FormalQuestions;
-import me.asu.aidev.workflow.application.WorkflowPlanService;
-import me.asu.aidev.workflow.domain.WorkflowTaskPosition;
+import me.asu.aidev.work.history.HistoricalPlans;
+import me.asu.aidev.work.history.WorkflowTaskPosition;
 import me.asu.aidev.work.domain.TaskId;
 import me.asu.aidev.work.port.WorkTaskRepository;
 import static me.asu.aidev.authority.ActionPermissionContract.*;
@@ -16,11 +16,11 @@ import static me.asu.aidev.authority.ActionPermissionContract.*;
 @Component
 public class PermissionTargetResolver {
     private final AuthorityRepository repo;
-    private final ObjectProvider<WorkflowPlanService> plans;
+    private final ObjectProvider<HistoricalPlans> plans;
     private final ObjectProvider<WorkTaskRepository> tasks;
     private final ObjectProvider<ApprovalService> approvals;
     private final ObjectProvider<FormalQuestions> questions;
-    public PermissionTargetResolver(AuthorityRepository repo,ObjectProvider<WorkflowPlanService> plans,ObjectProvider<WorkTaskRepository> tasks,
+    public PermissionTargetResolver(AuthorityRepository repo,ObjectProvider<HistoricalPlans> plans,ObjectProvider<WorkTaskRepository> tasks,
             ObjectProvider<ApprovalService> approvals,ObjectProvider<FormalQuestions> questions) {
         this.repo=repo;this.plans=plans;this.tasks=tasks;this.approvals=approvals;this.questions=questions;
     }

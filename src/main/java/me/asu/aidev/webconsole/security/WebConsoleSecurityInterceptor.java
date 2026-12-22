@@ -12,13 +12,27 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.util.ServletRequestPathUtils;
 import org.springframework.web.util.UriUtils;
 import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.resource.ResourceHttpRequestHandler;
 
 @Component
 public class WebConsoleSecurityInterceptor implements HandlerInterceptor {
+    private static final java.util.Set<String> LOGIN_ASSETS = java.util.Set.of(
+            "/ui/modules/shared/console.css", "/ui/modules/shared/console.js",
+            "/ui/modules/shared/appearance.css", "/ui/modules/shared/appearance.js",
+            "/ui/modules/desktop/preferences.js", "/ui/modules/i18n/i18n.js");
+    private static final java.util.regex.Pattern LOCALE_ASSET = java.util.regex.Pattern.compile(
+            "/ui/modules/i18n/locales/[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\\.json");
+    private static final java.util.regex.Pattern ARCHYNE_ASSET = java.util.regex.Pattern.compile(
+            "/ui/vendor/archyne/(?:assets/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\\.[A-Za-z0-9]+"
+                    + "|index\\.html|logo\\.(?:svg|png)|LICENSE|NOTICE|README\\.md|THIRD-PARTY-NOTICES\\.md)");
     private me.asu.aidev.authority.AuthorityBoundary delegation;
     @org.springframework.beans.factory.annotation.Autowired
     public void setAuthorityBoundary(me.asu.aidev.authority.AuthorityBoundary boundary) { this.delegation=boundary; }
     private final WebConsoleSecurityService security;
+    @org.springframework.beans.factory.annotation.Value("${aiwde.local-desktop.root:}")
+    private String desktopRoot = "";
+    @org.springframework.beans.factory.annotation.Value("${aiwde.local-desktop.terminal-enabled:false}")
+    private boolean desktopTerminal;
 
     public WebConsoleSecurityInterceptor(WebConsoleSecurityService security) {
         this.security = security;
@@ -47,7 +61,10 @@ public class WebConsoleSecurityInterceptor implements HandlerInterceptor {
         if(!security.localOnly()&&!request.isSecure()&&!WebConsoleSecurityService.loopback(request.getRemoteAddr())){
             response.sendError(403,"Remote console access requires HTTPS");return false;
         }
-        if (path.equals("/ui/login") || path.equals("/ui/console.css") || path.equals("/ui/console.js")) return true;
+        if (path.equals("/ui/login")) return true;
+        if (handler instanceof ResourceHttpRequestHandler
+                && (LOGIN_ASSETS.contains(path) || LOCALE_ASSET.matcher(path).matches() || ARCHYNE_ASSET.matcher(path).matches())
+                && (HttpMethod.GET.matches(request.getMethod()) || HttpMethod.HEAD.matches(request.getMethod()))) return true;
         boolean page = path.equals("/ui") || path.startsWith("/ui/");
         // MVC registration owns scope; raw URI aliases must never open an early pass.
         HttpSession session = request.getSession(true);
@@ -80,6 +97,9 @@ public class WebConsoleSecurityInterceptor implements HandlerInterceptor {
         request.setAttribute("canOperate", role.canOperate());
         request.setAttribute("canApprove", role.canApprove());
         request.setAttribute("canAdmin", role.canAdmin());
+        boolean localDesktop = role.canAdmin() && !desktopRoot.isBlank() && security.localRequest(request);
+        request.setAttribute("desktopFilesEnabled", localDesktop);
+        request.setAttribute("desktopTerminalEnabled", localDesktop && desktopTerminal);
         request.setAttribute("csrfToken", security.ensureCsrf(session));
         return true;
     }

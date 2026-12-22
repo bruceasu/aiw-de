@@ -18,7 +18,7 @@ public class WebConsoleWebMvcConfiguration implements WebMvcConfigurer {
     @Override
     public void addCorsMappings(CorsRegistry registry) {
         // The sandbox gives the frame an opaque origin. Only public diagram modules accept it.
-        registry.addMapping("/archyne/assets/**").allowedOrigins("null").allowedMethods("GET", "HEAD");
+        registry.addMapping("/ui/vendor/archyne/assets/**").allowedOrigins("null").allowedMethods("GET", "HEAD");
     }
 
     @Override

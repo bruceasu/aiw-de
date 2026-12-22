@@ -16,13 +16,6 @@ public class PersonalWorkPlanController {
     private AuthorityBoundary.Principal principal(HttpServletRequest request) {
         return (AuthorityBoundary.Principal) request.getAttribute("authorityPrincipal");
     }
-    @PostMapping
-    public Object create(HttpServletRequest request, @RequestBody String raw) {
-        if (raw.getBytes(StandardCharsets.UTF_8).length > 32768) throw new IllegalArgumentException("Personal work envelope limit");
-        var input = repo.decode(raw, PersonalWorkPlans.Input.class);
-        if (input == null) throw new IllegalArgumentException("Personal work required");
-        return plans.create(principal(request), request.getHeader("X-AIW-Agent-Boot"), input);
-    }
     @GetMapping("/{id}")
     public Object read(HttpServletRequest request, @PathVariable String id) {
         return plans.read(principal(request), request.getHeader("X-AIW-Agent-Boot"), id);

@@ -6,7 +6,7 @@ import java.util.List;
 import me.asu.aidev.output.application.TaskOutputService;
 import me.asu.aidev.output.domain.TaskOutputBundle;
 import me.asu.aidev.webconsole.security.WebConsoleSecurityService;
-import me.asu.aidev.workflow.domain.WorkflowPlan;
+import me.asu.aidev.work.history.WorkflowPlan;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -46,11 +46,6 @@ public class TaskOutputController {
 
     public record PublicationRequest(String reviewTaskId, String targetPath, String reason) {}
 
-    @PostMapping("/files/{fileId}/publication-plans")
-    public WorkflowPlan publication(@PathVariable String fileId, @RequestBody PublicationRequest request, HttpSession session) {
-        security.requireOperator(session);
-        return outputs.publication(fileId, request.reviewTaskId(), request.targetPath(), request.reason(), security.actor(session));
-    }
 
     private void requireRead(HttpSession session) {
         if (!security.authenticated(session)) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED);

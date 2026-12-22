@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN" xmlns:th="http://www.thymeleaf.org"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="csrf-token" th:content="${csrfToken}"><meta name="question-can-operate" th:content="${questionCanOperate}"><meta name="question-can-approve" th:content="${questionCanApprove}"><meta name="question-accounting-enforced" th:content="${questionAccountingEnforced}">
-<title>Pending work · AIW:DE</title><link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css"><script src="/ui/appearance.js"></script><link rel="stylesheet" href="/ui/questions.css?v=module-windows-1"><script src="/ui/pending-inbox.js?v=list-1" defer></script><script src="/ui/questions.js?v=module-windows-1" defer></script><script src="/ui/question-controls.js?v=account-1" defer></script></head>
+<title>Pending work · AIW:DE</title><link rel="stylesheet" href="/ui/modules/shared/console.css"><link rel="stylesheet" href="/ui/modules/shared/appearance.css"><script src="/ui/modules/shared/appearance.js"></script><link rel="stylesheet" href="/ui/modules/discussions/questions.css?v=module-windows-1"><script src="/ui/modules/discussions/pending-inbox.js?v=list-1" defer></script><script src="/ui/modules/discussions/questions.js?v=module-windows-1" defer></script><script src="/ui/modules/discussions/question-controls.js?v=account-1" defer></script></head>
 <body><div class="app question-page"><nav th:replace="~{ui/fragments :: nav('questions')}"></nav><main class="main">
 <header th:replace="~{ui/fragments :: topbar('Pending work','Review requests and open the exact execution record.')}"></header>
 <div class="content question-content">
@@ -43,4 +43,4 @@
 <p class="footer-note">刷新保留本页未提交的回答草稿。浏览器关闭后的草稿恢复不在本页提供；问题与已提交回答以平台正式记录为准。</p>
 </div></details></div></main></div>
 <dialog id="question-confirm-dialog" class="workspace-confirm" aria-labelledby="question-confirm-title"><div class="workspace-confirm__top">人工操作确认</div><div class="workspace-confirm__body"><h2 id="question-confirm-title"></h2><p id="question-confirm-description"></p></div><div class="workspace-confirm__target"><span>本次操作对象</span><strong id="question-confirm-target"></strong></div><div class="workspace-confirm__footer"><button id="question-confirm-dismiss" type="button" class="btn ghost">返回</button><button id="question-confirm-submit" type="button" class="btn warn-btn">确认操作</button></div></dialog>
-<script src="/ui/console.js"></script></body></html>
+<script src="/ui/modules/shared/console.js"></script></body></html>

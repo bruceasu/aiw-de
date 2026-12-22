@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="csrf-token" th:content="${csrfToken}">
-  <title>客户业务 · AIW:DE</title><link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css">
-  <link rel="stylesheet" href="/ui/client-work.css"><script src="/ui/appearance.js"></script>
+  <title>客户业务 · AIW:DE</title><link rel="stylesheet" href="/ui/modules/shared/console.css"><link rel="stylesheet" href="/ui/modules/shared/appearance.css">
+  <link rel="stylesheet" href="/ui/modules/client/client-work.css?v=winbox-1"><script src="/ui/modules/shared/appearance.js"></script>
 </head>
 <body><div class="app">
   <nav th:replace="~{ui/fragments :: nav('client-work')}"></nav>
@@ -15,14 +15,11 @@
         <button type="button" class="btn primary" id="business-create">新建委托</button>
         <button type="button" class="btn ghost" id="business-list">跟进清单</button>
       </div>
-      <dialog id="client-work-dialog" class="workspace-confirm" aria-labelledby="business-heading" data-i18n-skip>
-        <div class="business-heading">
-          <h2 id="business-heading" tabindex="-1"></h2><button type="button" class="btn ghost" id="business-close">关闭</button>
-        </div>
+      <section id="client-work-window" data-i18n-skip hidden>
         <p class="help" role="status" id="business-status"></p>
         <fieldset id="business-content"></fieldset>
-      </dialog>
+      </section>
     </div>
   </main>
-</div><script src="/ui/console.js" defer></script><script src="/ui/client-work.js" defer></script></body>
+</div><script src="/ui/modules/shared/console.js" defer></script><script src="/ui/modules/client/client-work.js?v=console-locales-3" defer></script></body>
 </html>

@@ -1,17 +1,11 @@
 <!DOCTYPE html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org"><body>
-<nav class="desktop-shell" th:fragment="nav(active)" aria-label="Control Plane" th:attr="data-desktop-area=${active},data-desktop-user=${consolePrincipal}">
-  <link rel="stylesheet" href="/ui/desktop.css?v=operations-3">
+<nav class="desktop-shell" th:fragment="nav(active)" aria-label="Control Plane" th:attr="data-desktop-area=${active},data-desktop-user=${consolePrincipal},data-desktop-csrf=${desktopFilesEnabled ? csrfToken : null},data-system-terminal=${desktopTerminalEnabled}">
+  <link rel="stylesheet" href="/ui/vendor/winbox-0.2.82/winbox.min.css">
+  <link rel="stylesheet" href="/ui/modules/desktop/desktop.css?v=quake-1">
   <div class="desktop-menu-bar">
-  <a class="desktop-brand" href="/ui" aria-label="System overview" th:attr="aria-label=${canOperate ? 'Operations' : 'System overview'}" data-i18n-skip><span>AIW</span><strong>Control Plane</strong></a>
-  <div class="desktop-dock" role="group" aria-label="Main navigation">
-    <a data-console-icon="desktop" href="/ui" th:attr="aria-current=${active == 'desktop' ? 'page' : null}" th:text="${canOperate ? 'Operations' : 'System overview'}">System overview</a>
-    <a th:if="${canOperate or canApprove}" data-console-icon="questions" href="/ui/questions" th:attr="aria-current=${active == 'questions' ? 'page' : null}">Pending work</a>
-    <a th:if="${canOperate}" data-console-icon="goals" href="/ui/issues" th:attr="aria-current=${active == 'issues' ? 'page' : null}">Issues</a>
-    <a th:if="${canOperate}" data-console-icon="tasks" href="/ui/tasks" th:attr="aria-current=${active == 'tasks' ? 'page' : null}">Tasks</a>
-    <a data-console-icon="workers" href="/ui/workers" th:attr="aria-current=${active == 'workers' ? 'page' : null}">Employees</a>
-  </div>
-  <details class="desktop-menu" data-desktop-menu><summary>All pages</summary>
+  <details class="desktop-menu" data-desktop-menu>
+  <summary class="desktop-brand" aria-label="All applications"><span>AIW</span><strong>Control Plane</strong></summary>
   <div class="desktop-menu-items">
   <div class="desktop-menu-group" role="group" aria-label="Day-to-day work"><span>Day-to-day work</span>
   <a th:classappend="${active == 'desktop' ? 'active' : ''}" data-console-icon="desktop" href="/ui" th:text="${canOperate ? 'Operations' : 'System overview'}">System overview</a>
@@ -21,6 +15,9 @@
   <a th:if="${canOperate}" th:classappend="${active == 'tasks' ? 'active' : ''}" data-console-icon="tasks" href="/ui/tasks">Tasks</a>
   <a th:if="${canOperate}" th:classappend="${active == 'schedules' ? 'active' : ''}" data-console-icon="tasks" href="/ui/schedules">定时任务</a>
   <a th:if="${canOperate}" th:classappend="${active == 'discussions' ? 'active' : ''}" data-console-icon="questions" href="/ui/discussions">Discussions</a>
+  <button th:if="${desktopFilesEnabled}" type="button" data-local-files data-console-icon="tasks">desktop.files</button>
+  <button th:if="${desktopFilesEnabled}" type="button" data-local-editor data-console-icon="tasks">desktop.editor</button>
+  <button th:if="${desktopFilesEnabled}" type="button" data-local-terminal data-console-icon="tools">desktop.terminal</button>
   </div>
   <div class="desktop-menu-group" role="group" aria-label="Team and capabilities"><span>Team and capabilities</span>
   <a th:classappend="${active == 'workers' ? 'active' : ''}" data-console-icon="workers" href="/ui/workers">Employees</a>
@@ -33,7 +30,6 @@
   <a th:classappend="${active == 'authority' ? 'active' : ''}" data-console-icon="authority" href="/ui/authority">Agent 权限</a>
   <a th:classappend="${active == 'system' ? 'active' : ''}" data-console-icon="system" href="/ui/system">System</a>
   </div>
-  <div class="desktop-window-tray" data-desktop-windows role="group" aria-label="Minimized windows" hidden></div>
   <div class="desktop-account">
     <a th:if="${consoleAuthEnabled and canOperate}" class="btn ghost small-btn" href="/ui/telegram">Telegram</a>
     <span th:text="${consoleAuthEnabled ? consoleRole : 'Local access'}">Local access</span>
@@ -44,14 +40,52 @@
     </form>
   </div>
   </div></details>
+  <a href="/ui" class="desktop-home btn ghost" data-desktop-home aria-label="Return to desktop" aria-keyshortcuts="Alt+Shift+H" title="Return to desktop (Alt+Shift+H)">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M3 4h18v13H3zM8 21h8m-4-4v4"/>
+    </svg>
+  </a>
+  <div class="desktop-taskbar" role="group" aria-label="Open applications and windows">
+    <div data-desktop-apps class="desktop-taskbar-items"></div>
+    <div data-desktop-windows class="desktop-taskbar-items"></div>
+  </div>
   <div class="desktop-indicators">
-    <button class="sidebar-preferences" type="button" data-preferences-open aria-label="Personalization" aria-haspopup="dialog" aria-controls="console-preferences"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg><span>Personalization</span></button>
     <div class="sidebar-clock" data-clock-container data-i18n-skip><time data-sidebar-clock>--:--:--</time><span data-sidebar-date></span></div>
+    <button type="button" class="desktop-fullscreen btn ghost" data-desktop-fullscreen aria-label="Toggle full screen" aria-keyshortcuts="Alt+Shift+F" title="Toggle full screen (Alt+Shift+F)">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M8 3H3v5m13-5h5v5m0 8v5h-5M3 16v5h5"/>
+      </svg>
+    </button>
+    <button class="desktop-exit btn ghost" type="button" data-desktop-exit aria-label="Exit desktop" title="Exit desktop">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
+        <path d="M12 2v10M6.34 5.34a8 8 0 1 0 11.32 0"/>
+      </svg>
+    </button>
   </div>
   </div>
-    <dialog id="console-preferences" class="workspace-confirm console-confirm preferences-panel" data-preferences-dialog aria-labelledby="console-preferences-title">
-    <div class="workspace-confirm__top"><span>Personalization</span></div>
-    <div class="workspace-confirm__body"><h2 id="console-preferences-title">Your console, your way</h2><p>Changes apply immediately and are saved in this browser.</p>
+  <div class="desktop-launcher-layer" data-desktop-dock>
+    <button type="button" class="desktop-dock-toggle" data-dock-toggle aria-label="Show Dock" title="Show Dock" aria-expanded="false" aria-controls="desktop-launcher" hidden>⌃</button>
+    <nav class="desktop-launcher" id="desktop-launcher" data-dock-links aria-label="Quick launch">
+      <a href="/ui" data-desktop-home data-console-icon="desktop">Desktop</a>
+      <a th:if="${canOperate}" href="/ui/tasks" data-console-icon="tasks">Tasks</a>
+      <a th:if="${canOperate}" href="/ui/issues" data-console-icon="goals">Issues</a>
+      <a th:if="${canOperate}" href="/ui/client-work" data-console-icon="goals">Client work</a>
+      <a th:if="${canOperate or canApprove}" href="/ui/questions" data-console-icon="questions">Pending work</a>
+      <a href="/ui/workers" data-console-icon="workers">Employees</a>
+      <a th:if="${canOperate}" href="/ui/schedules" data-console-icon="tasks">Scheduled tasks</a>
+      <button th:if="${desktopFilesEnabled}" type="button" data-local-files data-console-icon="tasks">desktop.files</button>
+      <button th:if="${desktopFilesEnabled}" type="button" data-local-editor data-console-icon="tasks">desktop.editor</button>
+      <button th:if="${desktopFilesEnabled}" type="button" data-local-terminal data-console-icon="tools">desktop.terminal</button>
+      <button type="button" data-console-icon="preferences" data-preferences-open aria-haspopup="dialog" aria-controls="console-preferences">Personalization</button>
+    </nav>
+  </div>
+  <dialog class="desktop-exit-dialog" data-desktop-exited aria-labelledby="desktop-exited-title">
+    <h2 id="desktop-exited-title">Close the browser window</h2>
+    <p>Use your browser’s window close command.</p>
+    <button type="button" class="btn ghost" data-desktop-return>Cancel</button>
+  </dialog>
+  <section id="console-preferences" data-preferences-dialog hidden>
+    <div class="workspace-confirm__body"><p>Changes apply immediately and are saved in this browser.</p>
       <section class="preference-group"><h3>Appearance</h3><label class="field"><span>Window background opacity</span><div class="preference-range"><input type="range" min="55" max="100" step="0.1" value="61.8" data-preference-opacity aria-label="Window background opacity"><output data-preference-opacity-value data-i18n-skip>61.8%</output></div></label><p class="help">One setting for all floating windows. Default: 61.8%.</p></section>
       <section class="preference-group"><h3>Language</h3><label class="field" for="console-locale">Display language<select id="console-locale" aria-label="Language" data-i18n-skip><option value="en">English</option><option value="zh">简体中文</option></select></label></section>
       <section class="preference-group"><h3>Date and time</h3><label class="preference-check"><input type="checkbox" data-preference="showTime" checked><span>Show time in the top bar</span></label><label class="preference-check"><input type="checkbox" data-preference="showDate" checked><span>Show date and time zone in the top bar</span></label></section>
@@ -59,14 +93,27 @@
       <p class="help" data-preferences-status role="status" aria-live="polite"></p>
     </div>
     <div class="workspace-confirm__footer"><button class="btn ghost" type="button" data-preferences-reset>Restore defaults</button><button class="btn primary" type="button" data-preferences-close>Done</button></div>
-  </dialog>
-  <script src="/ui/preferences.js?v=zh-en-1" defer></script>
-  <script src="/ui/image-input.js"></script>
-  <script src="/ui/console-translations.js?v=operations-3" defer></script>
-  <script src="/ui/i18n.js?v=desktop-clock-1" defer></script>
-  <script src="/ui/desktop.js?v=console-navigation-3" defer></script>
-  <script src="/ui/desktop-windows.js?v=console-navigation-3" defer></script>
+  </section>
+  <th:block th:replace="~{ui/fragments :: localeScripts}"></th:block>
+  <script src="/ui/modules/shared/image-input.js"></script>
+  <script src="/ui/modules/desktop/desktop.js?v=console-locales-3" defer></script>
+  <script src="/ui/vendor/winbox-0.2.82/winbox.min.js" defer></script>
+  <script src="/ui/modules/desktop/desktop-windows.js?v=quake-1" defer></script>
+  <th:block th:if="${desktopFilesEnabled}">
+    <link rel="stylesheet" href="/ui/modules/desktop/local-desktop.css?v=editor-ui-2">
+    <link rel="stylesheet" href="/ui/modules/editor/file-editor.css?v=editor-ui-3">
+    <script src="/ui/modules/desktop/local-desktop.js?v=editor-ui-3" defer></script>
+    <th:block th:replace="~{ui/editor-windows :: editorTools}"></th:block>
+    <th:block th:if="${active != 'tasks' and active != 'issues'}">
+      <link rel="stylesheet" href="/ui/modules/editor/task-diagrams.css?v=1">
+      <th:block th:replace="~{ui/tasks :: taskDiagram}"></th:block>
+    </th:block>
+  </th:block>
 </nav>
+<th:block th:fragment="localeScripts">
+  <script src="/ui/modules/i18n/i18n.js?v=message-json-6" defer></script>
+  <script src="/ui/modules/desktop/preferences.js?v=message-json-1" defer></script>
+</th:block>
 <header class="module-header" th:fragment="topbar(title, subtitle)">
   <h1 th:text="${title}">Title</h1>
   <p th:if="${!#strings.isEmpty(subtitle)}" th:text="${subtitle}"></p>

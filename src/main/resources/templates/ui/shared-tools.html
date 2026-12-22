@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="csrf-token" th:content="${csrfToken}"><title>工具目录</title>
-  <link rel="stylesheet" href="/ui/console.css"><link rel="stylesheet" href="/ui/appearance.css">
-  <link rel="stylesheet" href="/ui/tasks.css?v=19"><link rel="stylesheet" href="/ui/shared-tools.css?v=1">
-  <script src="/ui/appearance.js"></script><script src="/ui/shared-tools.js?v=catalog-1" defer></script>
+  <link rel="stylesheet" href="/ui/modules/shared/console.css"><link rel="stylesheet" href="/ui/modules/shared/appearance.css">
+  <link rel="stylesheet" href="/ui/modules/tasks/tasks.css?v=19"><link rel="stylesheet" href="/ui/modules/tools/shared-tools.css?v=1">
+  <script src="/ui/modules/shared/appearance.js"></script><script src="/ui/modules/tools/shared-tools.js?v=winbox-1" defer></script>
 </head>
 <body>
 <div class="app">
@@ -17,7 +17,7 @@
       <section class="card console-list" aria-labelledby="tool-list-heading">
         <div class="task-bar">
           <h2 id="tool-list-heading">工具列表</h2>
-          <button class="btn primary" type="button" id="new-tool" th:if="${canAdmin}">登记工具</button>
+          <button class="btn primary" type="button" id="new-tool" aria-haspopup="dialog" aria-controls="tool-edit" th:if="${canAdmin}">登记工具</button>
         </div>
         <form id="tool-search" class="tool-filters">
           <label class="field">关键字<input name="q" type="search" maxlength="120" placeholder="名称、标识或操作"></label>
@@ -49,13 +49,9 @@
         <p id="tool-detail-description"></p>
         <pre id="tool-detail-schema" class="code"></pre>
       </dialog>
-      <dialog id="tool-editor" class="task-editor-help task-detail-dialog" th:if="${canAdmin}" aria-labelledby="tool-editor-title">
-        <div class="task-bar">
-          <h2 id="tool-editor-title">登记工具</h2>
-          <button class="btn ghost" id="tool-cancel" type="button">关闭</button>
-        </div>
-        <p id="tool-editor-status" class="help" role="status"></p>
+      <section id="tool-editor" th:if="${canAdmin}" hidden>
         <form id="tool-edit">
+          <p id="tool-editor-status" class="task-feedback" role="status"></p>
           <label class="field">工具标识<input name="id" maxlength="64" pattern="[a-z][a-z0-9._\-]{0,63}" required></label>
           <label class="field">名称<input name="title" maxlength="160" required></label>
           <label class="field">说明<textarea name="description" rows="3" maxlength="2000"></textarea></label>
@@ -67,8 +63,11 @@
           </select></label>
           <label class="field">入参结构（JSON）<textarea name="inputSchema" rows="6" maxlength="8192" required></textarea></label>
           <label class="field"><span><input name="enabled" type="checkbox"> 启用检索</span></label>
-          <div class="form-actions"><button class="btn primary" type="submit">保存</button></div>
+          <div class="form-actions">
+            <button class="btn primary" type="submit">保存</button>
+            <button class="btn ghost" id="tool-cancel" type="button">取消</button>
+          </div>
         </form>
-      </dialog>
+      </section>
 </body>
 </html>

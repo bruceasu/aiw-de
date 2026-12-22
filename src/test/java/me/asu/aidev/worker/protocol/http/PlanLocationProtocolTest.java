@@ -17,8 +17,7 @@ import me.asu.aidev.work.application.TaskCompletionResult;
 import me.asu.aidev.work.domain.*;
 import me.asu.aidev.worker.application.WorkerService;
 import me.asu.aidev.worker.domain.*;
-import me.asu.aidev.workflow.application.PlanLocations;
-import me.asu.aidev.workflow.application.WorkflowRuns;
+import me.asu.aidev.execution.application.ExecutionLocations;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -31,8 +30,7 @@ class PlanLocationProtocolTest {
     private final TaskClaimService claims = mock(TaskClaimService.class);
     private final TaskExecutionService executions = mock(TaskExecutionService.class);
     private final ExecutionAttemptRepository attempts = mock(ExecutionAttemptRepository.class);
-    private final PlanLocations locations = mock(PlanLocations.class);
-    private final WorkflowRuns workflows = mock(WorkflowRuns.class);
+    private final ExecutionLocations locations = mock(ExecutionLocations.class);
     private final TaskHandoffs handoffs = mock(TaskHandoffs.class);
     private final WorkerId worker = new WorkerId("worker-1");
     private final TaskId taskId = new TaskId("task-1");
@@ -45,10 +43,7 @@ class PlanLocationProtocolTest {
         controller = new WorkerProtocolV1Controller(workers, claims, executions, attempts, mock(AiProfileCatalog.class));
         ReflectionTestUtils.setField(controller, "locations", locations);
         ReflectionTestUtils.setField(controller, "handoffs", handoffs);
-        when(workflows.sources(any())).thenReturn(List.of());
-        var provider = mock(org.springframework.beans.factory.ObjectProvider.class);
-        when(provider.getObject()).thenReturn(workflows);
-        ReflectionTestUtils.setField(controller, "workflowRuns", provider);
+        ReflectionTestUtils.setField(controller, "guard", mock(me.asu.aidev.execution.guard.ExecutionGuard.class));
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -62,7 +57,11 @@ class PlanLocationProtocolTest {
         String png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jk1sAAAAASUVORK5CYII=";
         var picture = new GoalImages.Image("receipt","image/png",GoalAttachments.hash(java.util.Base64.getDecoder().decode(png)),png);
         var expectedImages = includePicture ? List.of(picture) : List.<GoalImages.Image>of();
-        when(workflows.images(task)).thenReturn(expectedImages);
+        var questionImages=mock(me.asu.aidev.questions.QuestionImages.class);
+        when(questionImages.forTask(task)).thenReturn(expectedImages);
+        var provider=mock(org.springframework.beans.factory.ObjectProvider.class);
+        when(provider.getObject()).thenReturn(questionImages);
+        ReflectionTestUtils.setField(controller,"questionImages",provider);
         var input = new TaskInput(new TaskId("source-task"), TaskType.EXTERNAL_WORK, null, null,
                 null, null, List.of(), CompletionVerdict.PASS, "Source result", "source-attempt");
         var claim = new ClaimedTask(task, new TaskLease(taskId, worker, lease, now, now.plusSeconds(60), now),

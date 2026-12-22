@@ -11,7 +11,7 @@ import me.asu.aidev.work.application.*;
 import me.asu.aidev.work.domain.*;
 import me.asu.aidev.work.port.*;
 import me.asu.aidev.worker.port.WorkerRepository;
-import me.asu.aidev.workflow.application.PlanLocations;
+import me.asu.aidev.execution.application.ExecutionLocations;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
@@ -53,7 +53,7 @@ class NativeQuestionsTest {
         question=new Question(LOCATION_PROTOCOL,"question","owner",new Source(SourceKind.NATIVE_PLAN_TASK,"plan",1,original.id().value(),null),"attempt","gap",Kind.PROFESSIONAL,"Which target?","",List.of(),"",1,State.ANSWERED,2,new Answer("Use target A","human","CONSOLE","message",2,false,null),checkpoint,null,null,null);
         when(questions.get("question")).thenReturn(question);
         jdbc.update("INSERT INTO formal_question_slot VALUES(?,?,?,NULL)",original.id().value(),"question",repo.encode(checkpoint));
-        nativeQuestions=new NativeQuestions(repo,boundary,guard,owners,mock(NativeRunLifecycle.class),tasks,mock(WorkerRepository.class),mock(TaskHandoffs.class),mock(PlanLocations.class),dependencies,provider(questions),provider(service),provider(mock(TaskExecutionService.class)));
+        nativeQuestions=new NativeQuestions(repo,boundary,guard,owners,mock(NativeRunLifecycle.class),tasks,mock(WorkerRepository.class),mock(TaskHandoffs.class),mock(ExecutionLocations.class),dependencies,provider(questions),provider(service),provider(mock(TaskExecutionService.class)));
     }
     @Test void nonGitCheckpointIsValidButCannotMasqueradeAsLegacyGit() {
         assertThat(question.checkpoint().locationBased()).isTrue();assertThat(question.checkpoint().resultRevision()).isNull();

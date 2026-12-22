@@ -281,6 +281,7 @@ public class JdbcWorkTaskRepository implements WorkTaskRepository {
                   ) active
                     ON active.subject_type=wt.subject_type AND active.subject_id=wt.subject_id
                  WHERE wt.state='READY' AND wt.lease_token IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM external_workflow_receipt r WHERE r.run_id=wt.subject_id)
                 """, (rs, rowNum) -> new ReadyTaskCandidate(mapTask(rs), rs.getInt("active_subject_leases")));
     }
 
