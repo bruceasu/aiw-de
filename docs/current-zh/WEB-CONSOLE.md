@@ -207,9 +207,9 @@ Mission Control 入口仅向有操作权限的用户显示。窗口默认隐藏�
 
 文件管理器使用双面板。将文件或目录拖到目标面板的空白处，或直接拖到目录上，即可移动。按住 `Ctrl`（macOS 用 `Option`）拖动即可复制，目录复制包含子目录和文件。快捷键显示在按钮名称旁，例如「移动 (F6)」。`F2` 重命名，`F4` 编辑，`F5` 复制到另一面板，`F6` 移动到另一面板，`F7` 建目录，`F8` 删除文件或空目录。
 
-从应用菜单或 Dock 单独打开「文本编辑器」，也可以在文件管理器中双击文件或按 `F4`。工具栏提供新建、打开和保存。另存为、比较磁盘版本、重新载入、文字工具和宏等操作放在「菜单」里。`Ctrl+S` 保存，`Ctrl+Shift+S` 另存，`Ctrl+Shift+P` 打开命令面板，`Ctrl+E` 快速打开最近文件，`Ctrl+G` 跳到指定行列。
+从应用菜单或 Dock 单独打开「文本编辑器」，也可以在文件管理器中双击文件或按 `F4`。顶部菜单栏包含「文件」「编辑」「视图」「工具」。在「文件」里新建、打开、保存、另存为、重新载入或比较磁盘版本。`Ctrl+S` 保存，`Ctrl+Shift+S` 另存，`Ctrl+Shift+P` 打开命令面板，`Ctrl+E` 快速打开最近文件，`Ctrl+G` 跳到指定行列。
 
-打开或另存文件时可在弹窗中浏览虚拟目录。编辑器右侧显示 Markdown 大纲。Markdown 使用任务中同一套 Cherry 编辑器，格式按钮与编辑、分栏、预览切换在编辑区上方。Mermaid 模板和画布可从「菜单」打开。文字工具可格式化 JSON、XML 和 SQL，以及转换 Unicode、HTML、CSS 和 URL 编码，也可录制、命名和重播宏。UTF-8 文件上限为 2 MiB。写入前会核对文件版本，外部修改时保留当前草稿并提示冲突。另存同名文件时会提示冲突。
+打开或另存文件时可在弹窗中浏览虚拟目录。编辑器右侧显示 Markdown 大纲。Markdown 使用任务中同一套 Cherry 编辑器，格式按钮与编辑、分栏、预览切换在编辑区上方。「工具」菜单提供 Mermaid 模板和画布、文字工具及宏。文字工具可格式化 JSON、XML 和 SQL，以及转换 Unicode、HTML、CSS 和 URL 编码。UTF-8 文件上限为 2 MiB。写入前会核对文件版本，外部修改时保留当前草稿并提示冲突。另存同名文件时会提示冲突。
 
 本机管理员可从应用菜单或 Dock 打开 xterm.js 终端。Browser JavaScript 分页提供 `help`、`echo`、`date`、`json`、`clear` 和 `exit`。`Ctrl` + 反引号切换 Quake 下拉终端。它在顶栏下全宽展开，使用无边框和图标按钮，隐藏后保留会话。开启 `AIW_DESKTOP_TERMINAL_ENABLED=true` 后，系统 Shell 在当前目录启动，并在原生 Shell 的 PATH 加入 `/opt` 下的程序目录和 `bin`。Windows 可选择已安装的 PowerShell、CMD、WSL、Git Bash 或 MSYS2。文件管理器可直接运行 `.java`、`.sh`、`.ps1`、`.bat`／`.cmd`、`.py`、`.mjs`／`.js`／`.cjs`，由本机解释器执行，Java 脚本需要 PATH 上的 `ajava`。
 

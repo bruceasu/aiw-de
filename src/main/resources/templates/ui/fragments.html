@@ -101,8 +101,8 @@
   <script src="/ui/modules/desktop/desktop-windows.js?v=quake-1" defer></script>
   <th:block th:if="${desktopFilesEnabled}">
     <link rel="stylesheet" href="/ui/modules/desktop/local-desktop.css?v=editor-ui-2">
-    <link rel="stylesheet" href="/ui/modules/editor/file-editor.css?v=editor-ui-3">
-    <script src="/ui/modules/desktop/local-desktop.js?v=editor-ui-3" defer></script>
+    <link rel="stylesheet" href="/ui/modules/editor/file-editor.css?v=editor-ui-4">
+    <script src="/ui/modules/desktop/local-desktop.js?v=editor-ui-4" defer></script>
     <th:block th:replace="~{ui/editor-windows :: editorTools}"></th:block>
     <th:block th:if="${active != 'tasks' and active != 'issues'}">
       <link rel="stylesheet" href="/ui/modules/editor/task-diagrams.css?v=1">
@@ -111,7 +111,7 @@
   </th:block>
 </nav>
 <th:block th:fragment="localeScripts">
-  <script src="/ui/modules/i18n/i18n.js?v=message-json-6" defer></script>
+  <script src="/ui/modules/i18n/i18n.js?v=message-json-7" defer></script>
   <script src="/ui/modules/desktop/preferences.js?v=message-json-1" defer></script>
 </th:block>
 <header class="module-header" th:fragment="topbar(title, subtitle)">

@@ -494,7 +494,6 @@
       dialog.showModal();
     }
 
-    const saveButton = button('common.save', () => save(), 'Control+S');
     const paletteButton = button('editor.palette.commands', () => {}, 'Control+Shift+P');
     const quickButton = button('editor.palette.quick-open', () => {}, 'Control+E');
     const optionSelect = (name, options, onChange) => {
@@ -533,7 +532,7 @@
       'editor.zoomIn':() => adjustZoom(10), 'editor.zoomOut':() => adjustZoom(-10), 'editor.zoomReset':() => adjustZoom(100 - zoom),
       'editor.shortcuts':showShortcuts
     };
-    const shortcuts = {'editor.newFile':'N','editor.openFile':'O','editor.saveAs':'Shift+S','editor.goToLine':'G'};
+    const shortcuts = {'editor.newFile':'N','editor.openFile':'O','common.save':'S','editor.saveAs':'Shift+S','editor.goToLine':'G'};
     const action = key => {
       const shortcut = shortcuts[key];
       const control = button(key,() => {
@@ -542,6 +541,8 @@
       if (shortcut) control.append(node('kbd','',`Ctrl+${shortcut}`));
       return control;
     };
+    const saveButton = action('common.save');
+    saveButton.disabled = true;
     const macroActions = [];
     for (const [id,label] of [['open-text-tools','editor.macro.text-tools'],['macro-record','editor.record'],['macro-stop','editor.stopRecord'],
       ['macro-play-last','editor.replayLast'],['macro-manage','editor.macros']]) {
@@ -549,46 +550,55 @@
       control.id = id;
       macroActions.push(control);
     }
-    const menu = node('details','local-editor-actions');
-    const menuItems = div('local-editor-action-menu');
-    const groups = [
-      [quickButton,'editor.saveAs','editor.reload','desktop.closeTab'],
-      ['editor.undo','editor.redo','editor.palette.search','editor.goToLine',paletteButton,'editor.compare'],
-      ['editor.markdownEdit','editor.rawSource','editor.outline','editor.zoomIn','editor.zoomOut','editor.zoomReset'],
-      [templatePicker,'editor.diagram',macroActions[0],...macroActions.slice(1),'editor.shortcuts']
-    ];
-    for (const [index,group] of groups.entries()) {
-      if (index) menuItems.append(node('hr'));
-      for (const item of group) menuItems.append(typeof item === 'string' ? action(item) : item);
+    const menuBar = node('nav','local-editor-menubar');
+    menuBar.setAttribute('aria-label','editor.menu');
+    const menus = {
+      'editor.menu.file':['editor.newFile','editor.openFile',quickButton,saveButton,'editor.saveAs','editor.reload','editor.compare','desktop.closeTab'],
+      'editor.menu.edit':['editor.undo','editor.redo','editor.palette.search','editor.goToLine'],
+      'editor.menu.view':['editor.markdownEdit','editor.rawSource','editor.outline','editor.zoomIn','editor.zoomOut','editor.zoomReset'],
+      'editor.menu.tools':[paletteButton,templatePicker,'editor.diagram',...macroActions,'editor.shortcuts']
+    };
+    for (const [label,items] of Object.entries(menus)) {
+      const menu = node('details','local-editor-menu');
+      menu.setAttribute('name','local-editor-menubar');
+      const menuItems = div('local-editor-menu-items');
+      for (const item of items) menuItems.append(typeof item === 'string' ? action(item) : item);
+      menu.append(node('summary','btn ghost',label),menuItems);
+      menuBar.append(menu);
     }
-    const menuButton = node('summary','btn ghost','editor.menu');
-    menu.append(menuButton,menuItems);
-    function dismissMenu() {
+    function dismissMenu(restoreFocus = false) {
+      const menu = menuBar.querySelector('details[open]');
+      if (!menu) return false;
       menu.open = false;
-      menuButton.focus();
+      if (restoreFocus) menu.querySelector('summary').focus();
+      return true;
     }
-    menuItems.addEventListener('click',event => { if (event.target.closest('button')) dismissMenu(); });
+    menuBar.addEventListener('click',event => {
+      if (event.target.closest('details[open] button')) dismissMenu(true);
+    },true);
     templatePicker.addEventListener('change',async () => {
       const choice = templatePicker.value;
       templatePicker.value = '';
       if (!choice || current?.mode !== 'markdown') return;
-      dismissMenu();
+      dismissMenu(true);
       try {
         const file = current;
         await loadCanvas();
         if (current === file) insertTemplate(window.aiwTaskDiagram.templates[choice]);
       } catch (error) { failure(status,error); }
     });
-    menu.addEventListener('toggle',() => {
+    menuBar.addEventListener('toggle',() => {
       templatePicker.disabled = current?.mode !== 'markdown';
+    },true);
+    menuBar.addEventListener('focusout',event => {
+      if (!menuBar.contains(event.relatedTarget)) dismissMenu();
     });
     document.addEventListener('pointerdown',event => {
-      if (menu.open && !menu.contains(event.target)) menu.open = false;
+      if (!menuBar.contains(event.target)) dismissMenu();
     });
-    bar.append(raw('strong','ASU Editor','local-editor-brand'),action('editor.newFile'),action('editor.openFile'),saveButton,menu);
+    bar.append(raw('strong','ASU Editor','local-editor-brand'),menuBar);
     panel.addEventListener('keydown',event => {
-      if (event.key === 'Escape' && menu.open) {
-        dismissMenu();
+      if (event.key === 'Escape' && dismissMenu(true)) {
         event.preventDefault();
         event.stopPropagation();
         return;
@@ -663,7 +673,7 @@
           markdown.hidden = true;
           navigation++;
           panel.hidden = true;
-          menu.open = false;
+          dismissMenu();
           documents.clear();
           current = null;
         }

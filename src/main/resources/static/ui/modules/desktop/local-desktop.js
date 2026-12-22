@@ -332,7 +332,7 @@
   let editor, editorModule;
   async function openEditor(path) {
     if (path?.startsWith('/proc/')) return;
-    editorModule ||= script('/ui/modules/editor/file-editor.js?v=editor-ui-3').catch(error => {
+    editorModule ||= script('/ui/modules/editor/file-editor.js?v=editor-ui-4').catch(error => {
       editorModule = null;
       throw error;
     });
