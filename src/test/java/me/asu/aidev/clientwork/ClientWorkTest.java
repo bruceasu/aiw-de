@@ -69,6 +69,5 @@ class ClientWorkTest {
         assertThat(delivery.quality().getFirst().currentReplyId()).isEqualTo(3);
         assertThat(delivery.balance().remaining()).isEqualTo("60");
         assertThat(delivery.entries().getLast().kind()).isEqualTo("SUPPORT");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM goal_draft",Integer.class)).isZero();
     }
 }

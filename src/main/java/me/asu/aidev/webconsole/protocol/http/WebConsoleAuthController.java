@@ -22,7 +22,7 @@ public class WebConsoleAuthController {
     public String loginPage(@RequestParam(required = false) String next, HttpSession session, Model model,HttpServletRequest request) {
         security.localLogin(request,session);
         String target = safeNext(next);
-        if (security.signedIn(session) && (!"/ui/telegram".equals(target) || security.explicitlySignedIn(session)))
+        if (security.signedIn(session))
             return "redirect:" + (target == null ? "/ui" : target);
         model.addAttribute("loginConfigured", security.loginConfigured());
         model.addAttribute("next", target);

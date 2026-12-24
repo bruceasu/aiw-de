@@ -232,7 +232,7 @@
     const label=node('label',null,'field'),select=node('select');
     select.name='task';
     select.append(new Option(msg("clientWork.no-linked-task"),''));
-    for(const task of tasks.filter(task=>task.subjectType==='user-task'||task.subjectType==='goal-task')){
+    for(const task of tasks.filter(task=>task.subjectType==='user-task')){
       const title=task.instruction?.split('\n',1)[0]||task.id.value;
       select.append(new Option(title.slice(0,120)+' · '+task.state,task.id.value));
     }

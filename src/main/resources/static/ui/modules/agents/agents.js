@@ -64,7 +64,7 @@ document.querySelectorAll("[data-approve-agent]").forEach(form => form.addEventL
     await post(`/agents/${encodeURIComponent(form.closest("[data-agent-id]").dataset.agentId)}/approve-pairing`, {
       generation: Number(value.generation), agentBoot: value.agentBoot
     });
-    show("秘书身份已确认，当前进程已启用；具体业务动作仍需单独授权。重启后仍需重新启用。");
+    show("秘书已配对，并可代表当前账号办理业务。");
     window.location.reload();
   } catch (error) { show(error.message, true); button.disabled = false; }
 }));
@@ -134,7 +134,7 @@ document.querySelectorAll("[data-revoke-agent]").forEach(button => button.addEve
   const agentId = card?.dataset.agentId;
   if (!agentId) return;
   if (typeof window.aiwConfirm !== "function") { show("确认弹窗尚未就绪，请刷新页面后重试。", true); return; }
-  if (!await window.aiwConfirm("当前会话将失效，身份及授权历史会保留；重新连接必须重新配对。", {
+  if (!await window.aiwConfirm("秘书的配对凭据将立即失效。重新连接需要重新配对。", {
     title: "撤销 Agent 凭据", target: agentId, acceptLabel: "确认撤销", danger: true
   })) return;
   button.disabled = true;

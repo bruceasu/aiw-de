@@ -28,7 +28,7 @@ class ExecutionRunsTest {
     @BeforeEach void setup() throws java.io.IOException {
         var datasource=new DriverManagerDataSource("jdbc:sqlite:"+temp.resolve("runs.db"));
         jdbc=new JdbcTemplate(datasource);
-        jdbc.execute("CREATE TABLE authority_lock(id INTEGER,version INTEGER)");jdbc.update("INSERT INTO authority_lock VALUES(1,0)");
+        jdbc.execute("CREATE TABLE authority_metadata(id INTEGER,human_auth_required BOOLEAN)");jdbc.update("INSERT INTO authority_metadata VALUES(1,FALSE)");
         jdbc.execute("CREATE TABLE authority_owner(id TEXT PRIMARY KEY,actor TEXT)");jdbc.update("INSERT INTO authority_owner VALUES('owner','human')");
         jdbc.execute("CREATE TABLE work_task(id TEXT PRIMARY KEY,state TEXT,lease_token TEXT,lease_expires_at_epoch_ms BIGINT,instruction_revision INTEGER)");
         jdbc.update("INSERT INTO work_task VALUES('task','RUNNING','lease',?,1)",System.currentTimeMillis()+60000);
@@ -42,7 +42,7 @@ class ExecutionRunsTest {
         repo=new AuthorityRepository(jdbc);boundary=new AuthorityBoundary(repo);boundary.human("human");
         guard=mock(ExecutionGuard.class);workbench=mock(ExecutionWorkbench.class);tasks=mock(TaskExecutionService.class);
         when(guard.managed("task")).thenReturn(true);
-        when(guard.context("task")).thenReturn(new ExecutionGuard.Context("guard","instance","task","plan","owner",1,"config","input",null,null,null,List.of()));
+        when(guard.context("task")).thenReturn(new ExecutionGuard.Context("guard","instance","task","plan","owner",1,"config","input",null,null,null));
         @SuppressWarnings("unchecked") ObjectProvider<TaskExecutionService> provider=mock(ObjectProvider.class);when(provider.getObject()).thenReturn(tasks);
         runs=new ExecutionRuns(repo,boundary,guard,workbench,provider);
         jdbc.update("""

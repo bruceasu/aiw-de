@@ -1,118 +1,160 @@
 package me.asu.aidev.authority;
 
-import jakarta.servlet.http.*;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
-import java.util.*;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.util.Set;
 import me.asu.aidev.webconsole.security.WebConsoleApiRoutes;
 import me.asu.aidev.webconsole.security.WebConsoleSecurityService;
+import me.asu.aidev.webconsole.security.WebConsoleSecurityService.ActingSecretary;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.HandlerInterceptor;
-import org.springframework.web.servlet.config.annotation.*;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
-/** Closed routing: browser authority and machine authority never authenticate each other. */
 @Configuration
 public class AuthorityHttpConfiguration implements WebMvcConfigurer {
-    private final AuthorityBoundary boundary;private final WebConsoleSecurityService security;private final AgentTransportSecurity agentTransport;
-    public AuthorityHttpConfiguration(AuthorityBoundary boundary,WebConsoleSecurityService security,AgentTransportSecurity agentTransport) { this.boundary=boundary;this.security=security;this.agentTransport=agentTransport; }
-    private boolean leaseMachine(String path) {
-        // The earlier Worker interceptor owns this dedicated protocol, including self drain/offline.
-        return path.startsWith("/api/r1/worker-protocol/");
+    private static final String ROOT = "/api/r1/authority";
+    private static final Set<String> READ_METHODS = Set.of("GET","HEAD","OPTIONS");
+    private static final Set<String> MACHINE_READS = Set.of("/connection-state","/identity","/action-permissions","/messages");
+    private final AuthorityBoundary boundary;
+    private final WebConsoleSecurityService security;
+    private final AgentTransportSecurity transport;
+    private final AuthorityGrantService grants;
+    private final AuthorityRepository repo;
+
+    public AuthorityHttpConfiguration(AuthorityBoundary boundary, WebConsoleSecurityService security,
+                                      AgentTransportSecurity transport, AuthorityGrantService grants, AuthorityRepository repo) {
+        this.boundary=boundary;
+        this.security=security;
+        this.transport=transport;
+        this.grants=grants;
+        this.repo=repo;
     }
-    private boolean agentMachine(String method,String path) {
-        if(method.equals("POST") && path.equals("/tasks")) return true;
-        if(method.equals("GET") && (path.matches("/tasks/task-[0-9a-f-]{36}")
-                || path.matches("/tasks/by-request/[0-9a-f-]{36}"))) return true;
-        if(method.equals("GET")&&path.matches("/goal-proposals/[0-9a-f-]{36}/(progress|assignment)"))return true;
-        if(method.equals("POST")&&path.matches("/goal-proposals/[0-9a-f-]{36}/(review|answer|attachment-chunks)"))return true;
-        if(method.equals("GET")&&(Set.of("/discussions","/discussions/topics").contains(path)
-                ||path.matches("/discussions/[0-9a-f-]{36}")))return true;
-        if(method.equals("POST")&&path.matches("/discussions/[0-9a-f-]{36}/replies"))return true;
-        if(method.equals("GET")&&path.matches("/task-delegations/[0-9a-f-]{36}"))return true;
-        return method.equals("GET") && (Set.of("/professional-tasks/options","/professional-tasks/diagnostics","/connection-state","/identity","/state","/target-state","/grants","/management-state","/questions","/permission-questions","/action-permissions","/plan-overview","/messages").contains(path) || path.matches("/professional-tasks/[0-9a-f-]{36}") || path.matches("/permission-actions/[0-9a-f-]{36}") || path.matches("/receipts/[^/]+")||path.matches("/goal-proposals/[0-9a-f-]{36}")||path.matches("/personal-plans/[0-9a-f-]{36}"))
-                || method.equals("POST") && (Set.of("/sessions","/actions","/restrictions","/question-replies","/goal-proposals","/permission-actions/prepare","/agents/certificate-rotation/request").contains(path) || path.matches("/messages/[0-9a-f-]{36}/ack"));
+
+    private static boolean machineRoute(String method,String operation) {
+        return method.equals("GET") && (MACHINE_READS.contains(operation) || operation.matches("/tasks/(task-|by-request/)[0-9a-f-]{36}"))
+                || method.equals("POST") && (Set.of("/sessions","/tasks","/agents/certificate-rotation/request").contains(operation)
+                || operation.matches("/messages/[0-9a-f-]{36}/ack"));
     }
-    private boolean humanRoute(String method,String path) {
-        if(method.equals("GET") && (path.matches("/agents/[^/]+/messages/dead") || path.matches("/agents/[^/]+/certificate-rotations")
-                || path.matches("/execution-tasks/[^/]+/recovery"))) return true;
-        return method.equals("POST") && (Set.of("/owners/bind","/agents/invitations","/grants","/execution-policies","/execution-budgets/increment","/execution-effects/reconcile","/execution-meters/reconcile").contains(path)
-                || path.equals("/agents/invitations")
-                || path.matches("/execution-policies/[^/]+/(pause|resume|revoke)") || path.matches("/execution-contexts/[^/]+/bind")
-                || path.matches("/execution-tasks/[^/]+/stopped")
-                || path.matches("/execution-configurations/(assets|candidates|propose|state|reconcile-plan)")
-                || path.matches("/execution-runs/(bind|read|command|receipt)")
-                || path.matches("/execution-tool-approvals/(read|decide)")
-                || path.equals("/action-permissions") || path.equals("/action-permissions/batch") || path.equals("/action-permissions/state")
-                || Set.of("/agent-factory/state","/agent-factory/settings","/agent-factory/profiles","/agent-factory/profiles/rename",
-                        "/agent-factory/profiles/delete","/agent-factory/profile-recommendation").contains(path)
-                || path.matches("/action-permissions/[^/]+/revoke")
-                || path.matches("/questions/(read|reply|budget|control|progress|telegram|inbox)")
-                || path.matches("/agents/[^/]+/(approve-pairing|enable|disable)") || path.matches("/agents/[^/]+/credential/revoke") || path.matches("/agents/[^/]+/certificate-rotations/[^/]+/(approve|reject)") || path.matches("/grants/[^/]+/revoke")
-                || path.matches("/targets/[^/]+/(takeover|return)") || path.matches("/restrictions/[^/]+/revoke")
-                || path.matches("/budgets/[^/]+/supplement") || path.matches("/effects/[^/]+/reconcile")
-                || path.matches("/agents/[^/]+/messages/[^/]+/retry"));
+
+    private static boolean accountRoute(String method,String operation) {
+        if(method.equals("GET")) return operation.matches("/agents/[^/]+/(messages/dead|certificate-rotations)")
+                || operation.matches("/execution-tasks/[^/]+/recovery");
+        return method.equals("POST") && (Set.of("/owners/bind","/agents/invitations",
+                    "/execution-effects/reconcile").contains(operation)
+                || operation.matches("/agents/[^/]+/(approve-pairing|enable|disable|credential/revoke|certificate-rotations/[^/]+/(approve|reject)|messages/[^/]+/retry)")
+                || operation.matches("/execution-policies/[^/]+/(pause|resume|revoke)")
+                || operation.matches("/execution-tasks/[^/]+/stopped")
+                || operation.matches("/execution-configurations/(assets|candidates|propose|state|reconcile-plan)")
+                || operation.matches("/execution-runs/(read|command|receipt)")
+                || operation.matches("/execution-tool-approvals/(read|decide)")
+                || operation.matches("/agent-factory/(state|manager-runtime|catalog-context|models)")
+                || operation.matches("/questions/(read|reply|inbox)"));
     }
+
+    private AuthorityBoundary.Principal authenticate(HttpServletRequest request, boolean handshake) {
+        String authorization=request.getHeader("Authorization");
+        if(authorization==null || !authorization.startsWith("Bearer ")) throw new SecurityException("Secretary credential required");
+        String agent=request.getHeader("X-AIW-Agent");
+        var principal=boundary.authenticate(agent,authorization.substring(7));
+        transport.authenticate(request,agent,handshake);
+        return principal;
+    }
+
+    private boolean machine(HttpServletRequest request,HttpServletResponse response,String operation) throws java.io.IOException {
+        boolean session=operation.equals("/sessions");
+        AuthorityBoundary.Principal principal;
+        try {
+            principal=authenticate(request,session || operation.equals("/agents/certificate-rotation/request"));
+            if(!session && !boundary.processBoot(principal.worker(),request.getHeader("X-AIW-Agent-Boot")))
+                throw new SecurityException("Current Secretary process required");
+        } catch(SecurityException failure) {
+            response.sendError(401,"Invalid Secretary credential or process session");
+            return false;
+        }
+        String state=boundary.agentApprovalState(principal.worker());
+        if(!"APPROVED".equals(state) && !("PENDING".equals(state) && (session || operation.equals("/connection-state")))) {
+            response.sendError(403,"Secretary pairing approval required");
+            return false;
+        }
+        request.setAttribute("authorityPrincipal",principal);
+        return true;
+    }
+
+    private boolean delegatedAccount(HttpServletRequest request,HttpServletResponse response) throws java.io.IOException {
+        AuthorityBoundary.Principal principal;
+        try {
+            principal=authenticate(request,false);
+            if(!boundary.processBoot(principal.worker(),request.getHeader("X-AIW-Agent-Boot")))
+                throw new SecurityException("Current Secretary process required");
+        } catch(SecurityException failure) {
+            response.sendError(401,"Invalid Secretary credential or process session");
+            return false;
+        }
+        try {
+            String actor=grants.enabledActor(principal);
+            request.setAttribute(ActingSecretary.class.getName(),new ActingSecretary(actor,principal.worker()));
+            boundary.human(actor);
+            return true;
+        } catch(SecurityException failure) {
+            response.sendError(403,"Secretary pairing is disabled or its account has changed");
+            return false;
+        }
+    }
+
+    private boolean browserAccount(HttpServletRequest request,HttpServletResponse response) throws java.io.IOException {
+        if(!security.localOnly()&&!request.isSecure()&&!WebConsoleSecurityService.loopback(request.getRemoteAddr())) {
+            response.sendError(403,"Remote console access requires HTTPS");return false;
+        }
+        var session=request.getSession(true);
+        security.localLogin(request,session);
+        if(!security.signedIn(session)) {
+            response.sendError(401,"Configured account authentication required");return false;
+        }
+        if(!READ_METHODS.contains(request.getMethod())) {
+            String csrf=request.getHeader("X-CSRF-Token");
+            if(csrf==null) csrf=request.getParameter("_csrf");
+            if(!security.validCsrf(session,csrf)) {
+                response.sendError(403,"Current browser CSRF token required");return false;
+            }
+        }
+        boundary.human(security.actor(session));
+        return true;
+    }
+
     @Override public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new HandlerInterceptor() {
             @Override public boolean preHandle(HttpServletRequest request,HttpServletResponse response,Object handler) throws Exception {
-                String path=me.asu.aidev.webconsole.security.WebConsoleApiRoutes.path(request);String method=request.getMethod();
-                if(path.startsWith("/api/r1/authority/")) {
-                    String operation=path.substring("/api/r1/authority".length());
-                    if(method.equals("POST") && operation.equals("/agents/pair")) return true;
-                    if(method.equals("POST") && operation.equals("/agents/local/register")) return true;
-                    if(agentMachine(method,operation)) {
-                        String authorization=request.getHeader("Authorization");String agent=request.getHeader("X-AIW-Agent");
-                        if(authorization==null || !authorization.startsWith("Bearer ")) { response.sendError(401,"Dedicated Agent credential required");return false; }
-                        boolean rotationRequest=method.equals("POST") && operation.equals("/agents/certificate-rotation/request");
-                        try {
-                            request.setAttribute("authorityPrincipal",boundary.authenticate(agent,authorization.substring(7)));
-                            agentTransport.authenticate(request,agent,rotationRequest || operation.equals("/sessions"));
-                        }
-                        catch(SecurityException error) { response.sendError(401,"Invalid Agent identity");return false; }
-                        String approvalState=boundary.agentApprovalState(agent);
-                        if(!Set.of("PENDING","APPROVED").contains(approvalState)) {
-                            response.sendError(403,"Agent identity requires a fresh human-approved pairing");return false;
-                        }
-                        if("PENDING".equals(approvalState) && !Set.of("/sessions","/connection-state").contains(operation)) {
-                            response.sendError(403,"Agent pairing approval pending");return false;
-                        }
-                        if(!operation.equals("/sessions") && !boundary.processBoot(agent,request.getHeader("X-AIW-Agent-Boot"))) { response.sendError(401,"Current Agent process session required");return false; }
-                        return true;
+                String path=WebConsoleApiRoutes.path(request),method=request.getMethod();
+                if(path.startsWith(ROOT+"/")) {
+                    String operation=path.substring(ROOT.length());
+                    if(method.equals("POST") && Set.of("/agents/pair","/agents/local/register").contains(operation)) return true;
+                    if(machineRoute(method,operation)) return machine(request,response,operation);
+                    if(!accountRoute(method,operation)) {
+                        response.sendError(404,"Authority route not found");
+                        return false;
                     }
-                    if(!humanRoute(method,operation)) { response.sendError(403,"Authority route not allowed");return false; }
-                } else {
-                    if(leaseMachine(path)) return true;
-                    if(!Set.of("/ui/authority","/ui/agents","/ui/delegation","/ui/agent-factory","/ui/configurations","/ui/questions").contains(path) && Set.of("GET","HEAD","OPTIONS").contains(method)) return true;
+                    if(request.getHeader("X-AIW-Agent")==null) return browserAccount(request,response);
+                    // Pairing and credential management require the user's account authentication.
+                    if(operation.startsWith("/agents/")) {
+                        response.sendError(403,"Direct account authentication required for pairing management");
+                        return false;
+                    }
+                    return delegatedAccount(request,response);
                 }
-                if(!security.localOnly()&&!request.isSecure()&&!me.asu.aidev.webconsole.security.WebConsoleSecurityService.loopback(request.getRemoteAddr())){response.sendError(403,"Remote console access requires HTTPS");return false;}
-                security.localLogin(request,request.getSession(true));
-                var session=request.getSession(false);
-                if(!security.signedIn(session)) {
-                    if(path.startsWith("/ui/") && method.equals("GET")) {
-                        String target=path+(request.getQueryString()==null?"":"?"+request.getQueryString());
-                        response.sendRedirect(request.getContextPath()+"/ui/login?next="+URLEncoder.encode(target,StandardCharsets.UTF_8));
-                    } else response.sendError(401,"Configured human authentication required");
-                    return false;
-                }
-                if(!Set.of("GET","HEAD").contains(method)) {
-                    String csrf=request.getHeader("X-CSRF-Token");if(csrf==null) csrf=request.getParameter("_csrf");
-                    if(!security.validCsrf(session,csrf)) { response.sendError(403,"Current human CSRF token required");return false; }
-                    try {
-                        if(path.equals("/api/r1/authority/execution-configurations/candidates") && "model-price-snapshot".equals(request.getParameter("kind"))) security.requireAdmin(session);
-                        else
-                        if(path.equals("/api/r1/authority/execution-tool-approvals/decide") || path.matches("/api/r1/approvals/[^/]+/decision") || path.matches("/api/r1/authority/execution-(effects|meters)/reconcile") || path.matches("/api/r1/authority/execution-tasks/[^/]+/stopped") || path.equals("/api/r1/authority/execution-budgets/increment")) security.requireApprover(session);
-                        else if(path.equals("/api/r1/authority/execution-tool-approvals/read")) {
-                            if(!security.role(session).canOperate() && !security.role(session).canApprove())throw new SecurityException("Operation or approval role required");
-                        }
-                        else if(path.startsWith("/api/r1/authority/questions/")) { /* The decoded question kind selects the exact current role in its service. */ }
-                        else if(path.startsWith("/api/r1/authority/execution-")) security.requireOperator(session);
-                        else if(path.contains("deletion") || path.contains("delete")) security.requireAdmin(session);
-                        else if(!path.startsWith("/api/r1/authority/")) security.requireOperator(session);
-                    } catch(SecurityException error) { response.sendError(403,"Current action role required");return false; }
-                }
-                boundary.human(security.actor(session));return true;
+                return request.getHeader("X-AIW-Agent")==null || delegatedAccount(request,response);
             }
-            @Override public void afterCompletion(HttpServletRequest request,HttpServletResponse response,Object handler,Exception error) { boundary.human(null); }
-        }).addPathPatterns("/api/r1/**","/api/tasks","/api/tasks/**","/ui/authority","/ui/agents","/ui/delegation","/ui/configurations","/ui/questions").order(10);
+
+            @Override public void afterCompletion(HttpServletRequest request,HttpServletResponse response,Object handler,Exception error) {
+                boundary.human(null);
+                Object actor=request.getAttribute(ActingSecretary.class.getName());
+                String path=WebConsoleApiRoutes.path(request);
+                if(actor instanceof ActingSecretary secretary && !READ_METHODS.contains(request.getMethod())
+                        && !path.matches(".*/(read|state|progress|inbox|models|catalog-context|receipt|recovery)$"))
+                    repo.auditAsSecretary(secretary.actor(),secretary.agentId(),path.substring(0,Math.min(1024,path.length())),
+                            null,"SECRETARY_API_REQUEST",request.getMethod()+" "+response.getStatus());
+            }
+        }).addPathPatterns("/api/r1/**","/api/tasks","/api/tasks/**","/api/skills","/api/skills/**",
+                "/api/client-work","/api/client-work/**").excludePathPatterns("/api/r1/worker-protocol/**").order(-150);
     }
 }

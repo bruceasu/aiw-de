@@ -57,10 +57,10 @@ class ManagerModelTest(unittest.TestCase):
         self.assertIsNone(request.credential_provider)
         self.assertFalse(Path(request.workspace).exists())
 
-    def test_manager_preserves_the_configured_deepseek_protocol_for_wish_review(self):
+    def test_manager_preserves_the_configured_deepseek_protocol_for_skill_review(self):
         script = Path(__file__).resolve().parents[3] / "src/main/python/platform_adapters" / "manager_model.py"
         for protocol in ("responses", "chat-completions"):
-            request = {"requestId": "local-test", "mode": "wish", "language": "Chinese",
+            request = {"requestId": "local-test", "mode": "skill", "language": "Chinese",
                        "draft": {"body": "Document review"},
                        "settings": {"provider": "openai-agents", "apiProvider": "deepseek",
                                     "apiProtocol": protocol}}

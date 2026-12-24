@@ -28,29 +28,22 @@ class MemberReviewsTest {
     private final MemberReviews reviews = new MemberReviews(db, boundary, members);
 
     @BeforeEach void setup() {
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V1__initial_schema.sql"),
-                new ClassPathResource("db/migration/V4__task_member_assignment.sql")).execute(data);
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V1__initial_schema.sql")).execute(data);
         jdbc.execute("PRAGMA foreign_keys=ON");
         jdbc.update("INSERT INTO worker(id,runtime_type,max_concurrency,status,registered_at_epoch_ms,last_heartbeat_at_epoch_ms,updated_at_epoch_ms) VALUES('worker','python',1,'ACTIVE',1,1,1)");
-        var profile = members.save(OWNER, new TeamMembers.Save(MEMBER, 0, "Checker", "Review", List.of(), "", null));
-        jdbc.update("""
-                INSERT INTO workflow_execution(id,actor,version,state,run_json,updated_ms,request_id,request_digest)
-                VALUES('run',?,1,'COMPLETED','{"location":"project"}',1,'request','digest')
-                """, OWNER);
-        members.freeze("run", "step", profile);
+        members.save(OWNER, new TeamMembers.Save(MEMBER, 0, "Checker", "Review", List.of(), "", null));
         task("original");
         attempt("original", "failed", 1, "FAILED", null);
         attempt("original", "pass", 2, "COMPLETED", "PASS");
-        jdbc.update("INSERT INTO worker_team_experience VALUES('original',?,?,'run','Unconfirmed suggestion',1)", OWNER, MEMBER);
     }
     @AfterEach void close() { data.destroy(); }
 
     private void task(String task) {
         jdbc.update("""
                 INSERT INTO work_task(id,task_type,state,subject_type,subject_id,priority,created_at_epoch_ms,updated_at_epoch_ms)
-                VALUES(?,'EXTERNAL_WORK','COMPLETED','workflow','run',1,1,1)
-                """,task);
-        jdbc.update("INSERT INTO worker_team_task VALUES(?,'run','step')",task);
+                VALUES(?,'EXTERNAL_WORK','COMPLETED','user-task',?,1,1,1)
+                """,task,OWNER);
+        members.assignDirect(task,OWNER,members.get(OWNER,MEMBER));
     }
     private void attempt(String task, String id, int number, String state, String report) {
         jdbc.update("""
@@ -92,8 +85,8 @@ class MemberReviewsTest {
 
     @Test void skillReferenceBelongsToTheSuccessfulReportAndNeverRestoresItself() {
         jdbc.update("""
-                INSERT INTO worker_team_skill_revision(member_id,skill_ref,version,content,content_hash,reason,source_task_id,source_run_id,created_ms)
-                VALUES(?,'reviewer',1,'private skill','digest','lesson','original','run',1)
+                INSERT INTO worker_team_skill_revision(member_id,skill_ref,version,content,content_hash,reason,source_task_id,created_ms)
+                VALUES(?,'reviewer',1,'private skill','digest','lesson','original',1)
                 """,MEMBER);
         assertThat(row("failed").changedSkill()).isNull();
         assertThat(row("pass").changedSkill()).isEqualTo("reviewer");
@@ -124,10 +117,10 @@ class MemberReviewsTest {
         assertThatThrownBy(()->reviews.page("another",MEMBER,"ALL",0)).isInstanceOf(NoSuchElementException.class);
         assertThatThrownBy(()->reviews.decide("another",MEMBER,decision)).isInstanceOf(NoSuchElementException.class);
         assertThatThrownBy(()->reviews.trial("another",MEMBER,"test")).isInstanceOf(NoSuchElementException.class);
-        jdbc.update("UPDATE workflow_execution SET actor='different'");
+        jdbc.update("UPDATE work_task SET subject_id='different'");
         assertThat(reviews.page(OWNER,MEMBER,"ALL",0).cases()).isEmpty();
         assertThatThrownBy(()->reviews.decide(OWNER,MEMBER,decision)).isInstanceOf(NoSuchElementException.class);
-        jdbc.update("UPDATE workflow_execution SET actor=?",OWNER);
+        jdbc.update("UPDATE work_task SET subject_id=?",OWNER);
         jdbc.update("UPDATE execution_attempt SET completion_summary='corrected' WHERE id='pass'");
         assertThatThrownBy(()->reviews.decide(OWNER,MEMBER,decision)).hasMessageContaining("evidence changed");
         jdbc.update("UPDATE worker_team_member SET state='ARCHIVED'");
@@ -135,24 +128,8 @@ class MemberReviewsTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM worker_team_review",Integer.class)).isZero();
     }
 
-    @Test void regradingAFalsePassOnlyChangesFutureAutomaticRecall() {
-        var member=members.get(OWNER,MEMBER);
-        var before=members.relevantLessons(member,"project","issue",List.of());
-        assertThat(before).containsExactly("original");
-        var original=rate("pass","REPAIR_REQUIRED");
-        assertThat(rate("pass","REPAIR_REQUIRED")).isEqualTo(original);
-        assertThat(members.relevantLessons(member,"project","issue",List.of())).isEmpty();
-        assertThat(members.materials(member,before).getFirst().content()).contains("Unconfirmed suggestion");
-        assertThatThrownBy(()->rate("pass","PASS")).hasMessageContaining("Review changed");
-        reviews.decide(OWNER,MEMBER,decision("pass","PASS",1));
-        assertThat(reviews.history(OWNER,MEMBER,"pass")).extracting(MemberReviews.Review::revision).containsExactly(2,1);
-        assertThat(members.relevantLessons(member,"project","issue",List.of())).containsExactly("original");
-        assertThat(reviews.page(OWNER,MEMBER,"ALL",0).counts()).isEqualTo(new MemberReviews.Counts(1,0,0,0,1));
-        assertThatThrownBy(()->reviews.decide(OWNER,MEMBER,decision("pass","REPAIR_REQUIRED",0))).isInstanceOf(IllegalStateException.class);
-    }
-
     private TeamMembers.Profile adopt(long revision, String lesson, int sourceRevision) {
-        var exp=new TeamMembers.Experience("run",lesson,new TeamMembers.ReviewSource("failed",sourceRevision));
+        var exp=new TeamMembers.Experience("original",lesson,new TeamMembers.ReviewSource("failed",sourceRevision));
         var settings=new TeamMembers.Settings(null,null,null,null,List.of(exp));
         return members.save(OWNER,new TeamMembers.Save(MEMBER,revision,"Checker","Review",List.of(),"",settings));
     }
@@ -164,13 +141,12 @@ class MemberReviewsTest {
         assertThatThrownBy(()->adopt(1,label.lesson(),2)).hasMessageContaining("lesson changed");
         var updated=adopt(1,label.lesson(),1);
         assertThat(updated.revision()).isEqualTo(2);
-        assertThat(members.materials(updated,List.of()).getFirst().content()).contains("Attempt: failed","Review revision: 1",label.lesson())
+        assertThat(members.materials(updated).getFirst().content()).contains("Attempt: failed","Review revision: 1",label.lesson())
                 .doesNotContain(label.rationale(),"private-failed");
-        assertThat(members.assigned("run","step").settings().experience()).isEmpty();
+        assertThat(members.directAssignment("original").settings().experience()).isEmpty();
         reviews.decide(OWNER,MEMBER,new MemberReviews.Decision("failed",row("failed").evidenceDigest(),1,"FAILED","Revised","Use a different check"));
         assertThat(adopt(2,label.lesson(),1).settings().experience()).isEqualTo(updated.settings().experience());
         assertThat(adopt(3,"Use a different check",2).settings().experience().getFirst().review().revision()).isEqualTo(2);
-        assertThat(db.encode(new TeamMembers.Experience("run","legacy"))).doesNotContain("review");
     }
 
     @Test void receiptTrialUsesTheSameCasesAndRejectsAReceiptFromAnotherAttempt() {

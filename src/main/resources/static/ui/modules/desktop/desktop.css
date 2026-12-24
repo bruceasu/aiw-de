@@ -140,7 +140,6 @@ button.desktop-task { border: 1px solid var(--line); }
 .console-task-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .console-task-status .btn { margin-inline-start: auto; }
 .console-action-list { display: grid; gap: 8px; }
-.module-workspace:has(>[data-jenkins-settings][hidden])>.console-list { grid-column: 1 / -1; }
 .module-stack .table-wrap { overflow-wrap: anywhere; }
 .agent-paired-section tr[data-console-state] th { border-inline-start: 3px solid var(--line); }
 .agent-paired-section tr[data-console-state="ACTIVE"] th { border-inline-start-color: var(--ok); }
@@ -370,9 +369,9 @@ button.desktop-task { border: 1px solid var(--line); }
   padding: clamp(12px, 3vw, 26px); color: var(--text); background: var(--panel); touch-action: pan-y;
   background: color-mix(in srgb, var(--panel) calc(var(--plan-window-alpha, 1) * 100%), transparent);
 }
+.winbox.aiw-window .desktop-window-content:has(> #factory-profile-detail) { background: var(--panel); }
 .desktop-window-content>.card { border:0; box-shadow:none; padding:0; margin:0; background:none; }
 .desktop-window-content [data-wf-task]>h2 { display:none; }
-.desktop-window-content #factory-profile-detail>summary { display:none; }
 .desktop-window-content :is(#tool-editor,#tool-detail,#agent-invitation-editor)>h2 { display:none; }
 .desktop-window-content :is([data-wf-window-status], #tool-editor-status):empty { display:none; }
 @media (max-width: 760px) {

@@ -12,8 +12,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class WorkerService {
-    @Autowired private org.springframework.beans.factory.ObjectProvider<me.asu.aidev.modelauth.ModelConnections> modelConnections;
-    @Autowired private WorkerRegistrationService registrations;
     @Autowired private me.asu.aidev.execution.config.FactoryWorkerRegistry factoryRegistrations;
     private me.asu.aidev.execution.config.ExecutionConfigurations configurations;
     @Autowired public void setExecutionConfigurations(me.asu.aidev.execution.config.ExecutionConfigurations configurations) { this.configurations=configurations; }
@@ -36,7 +34,6 @@ public class WorkerService {
     @Transactional
     public Worker register(RegisterWorkerCommand command) {
         if(delegation!=null)delegation.requireWorker(command.workerId().value(),false);
-        if(modelConnections!=null)modelConnections.getObject().validateRegistration(command);
         if (delegation != null) {
             delegation.registered(command.workerId().value());
         }
@@ -44,8 +41,6 @@ public class WorkerService {
         Worker worker = new Worker(command.workerId(), command.runtimeType(), command.capabilities(),
                 command.maxConcurrency(), 0, WorkerStatus.ACTIVE, now, now, now);
         workers.register(worker);
-        if(registrations!=null) registrations.registered(worker.id().value());
-        if(factoryRegistrations!=null) factoryRegistrations.registered(worker.id().value());
         if(configurations!=null) configurations.invalidateWorker(worker.id().value());
         return workers.find(command.workerId()).orElseThrow();
     }
@@ -62,7 +57,7 @@ public class WorkerService {
     @Transactional
     public void drain(WorkerId workerId) {
         if(delegation!=null)delegation.requireWorker(workerId.value(),false);
-        if (delegation != null) delegation.changing("WORKER:" + workerId.value());
+        if (delegation != null) delegation.requireHumanMutation();
         if (!workers.changeStatus(workerId, WorkerStatus.DRAINING, clock.instant())) {
             throw new IllegalStateException("worker not found: " + workerId.value());
         }
@@ -71,7 +66,7 @@ public class WorkerService {
     @Transactional
     public void offline(WorkerId workerId) {
         if(delegation!=null)delegation.requireWorker(workerId.value(),false);
-        if (delegation != null) delegation.changing("WORKER:" + workerId.value());
+        if (delegation != null) delegation.requireHumanMutation();
         if (!workers.changeStatus(workerId, WorkerStatus.OFFLINE, clock.instant())) {
             throw new IllegalStateException("worker not found: " + workerId.value());
         }

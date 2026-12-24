@@ -9,7 +9,6 @@ import static me.asu.aidev.execution.run.RunContract.*;
 @RestController
 public class ExecutionRunController {
     private final AuthorityRepository repo;private final ExecutionRuns runs;
-    @org.springframework.beans.factory.annotation.Autowired private NativePlanOwners nativeOwners;
     public ExecutionRunController(AuthorityRepository repo,ExecutionRuns runs) { this.repo=repo;this.runs=runs; }
     private <T>T read(String raw,Class<T> type) {
         if(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>65536)throw new IllegalArgumentException("Run envelope exceeds limit");

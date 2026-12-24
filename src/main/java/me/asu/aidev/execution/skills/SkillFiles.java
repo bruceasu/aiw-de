@@ -41,29 +41,8 @@ public class SkillFiles {
     public void created(WorkTask task) {
         if(task.type()!=TaskType.EXTERNAL_WORK) return;
         var names=index.profiles().get(task.skillRef());
-        if(names==null) {
-            // Configured tasks are completed by bindTask in this same preparation transaction.
-            if(!task.requiredCapabilities().contains(ConfigurationContract.CAPABILITY)) throw new IllegalArgumentException("Unregistered platform Skill profile");
-            return;
-        }
+        if(names==null) throw new IllegalArgumentException("Unregistered platform Skill profile");
         store(task.id().value(),new Frozen(names.stream().map(builtin::get).toList()),false);
-    }
-    public void configured(String task,ConfigurationContract.Content content) {
-        var c=content.candidate();var packages=new ArrayList<Bundle>();
-        for(var a:content.assets()) if(a.kind().equals("skill")) {
-            var b=builtin.get(a.ref());
-            if(b!=null && b.assetVersion().equals(a.version()) && b.assetDigest().equals(a.digest())) packages.add(b);
-            else {
-                if(!Objects.equals(a.ownerId(),c.ownerId()) || !Objects.equals(a.repositoryRef(),c.repositoryRef())) throw new SecurityException("Skill scope differs from configuration");
-                List<File> files=List.of(file("SKILL.md",a.content().getBytes(StandardCharsets.UTF_8)));
-                if(a.content().stripLeading().startsWith("{")) {
-                    try { var document=repo.decode(a.content(),Document.class);files=document.files(); }
-                    catch(IllegalArgumentException invalid) { throw new IllegalArgumentException("Invalid explicit Skill file-set document",invalid); }
-                }
-                packages.add(bundle(a.ref(),"platform-asset",c.ownerId(),c.repositoryRef(),a.version(),a.digest(),files));
-            }
-        }
-        store(task,new Frozen(packages),true);
     }
     private void store(String task,Frozen frozen,boolean replaceDefault) {
         if(frozen.packages().isEmpty() || frozen.packages().size()>16 || frozen.packages().stream().map(Bundle::ref).distinct().count()!=frozen.packages().size()

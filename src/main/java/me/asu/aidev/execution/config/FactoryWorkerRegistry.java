@@ -32,27 +32,25 @@ public class FactoryWorkerRegistry {
     }
     public void remember(String id,String key) {
         jdbc.update("""
-                INSERT INTO factory_worker_registration VALUES(?,?,NULL)
-                ON CONFLICT(worker_id) DO UPDATE SET compatibility_key=excluded.compatibility_key,retired_at_epoch_ms=NULL
+                INSERT INTO factory_worker_registration(worker_id,compatibility_key) VALUES(?,?)
+                ON CONFLICT(worker_id) DO UPDATE SET compatibility_key=excluded.compatibility_key
                 """,id,key);
-    }
-    public void registered(String id) {
-        jdbc.update("UPDATE factory_worker_registration SET retired_at_epoch_ms=NULL WHERE worker_id=?",id);
     }
     public void heartbeat(String id) {
         jdbc.update("""
-                UPDATE factory_worker_registration SET retired_at_epoch_ms=NULL WHERE worker_id=?
-                 AND EXISTS (SELECT 1 FROM worker w WHERE w.id=? AND w.status='ACTIVE')
-                """,id,id);
+                UPDATE worker SET retired_at_epoch_ms=NULL
+                 WHERE id=? AND retired_by IS NULL AND retired_at_epoch_ms IS NOT NULL AND status='ACTIVE'
+                   AND EXISTS (SELECT 1 FROM factory_worker_registration f WHERE f.worker_id=worker.id)
+                """,id);
     }
     public boolean online(String id) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM worker WHERE id=? AND status='ACTIVE' AND last_heartbeat_at_epoch_ms>=?",
+        return jdbc.queryForObject("SELECT COUNT(*) FROM worker WHERE id=? AND status='ACTIVE' AND retired_at_epoch_ms IS NULL AND last_heartbeat_at_epoch_ms>=?",
                 Long.class,id,Instant.now().minus(WorkerLiveness.HEARTBEAT_WINDOW).toEpochMilli())>0;
     }
     public List<String> liveWorkers() {
         return jdbc.queryForList("""
                 SELECT w.id FROM worker w JOIN factory_worker_registration f ON f.worker_id=w.id
-                 WHERE f.retired_at_epoch_ms IS NULL AND w.status IN ('ACTIVE','DRAINING')
+                 WHERE w.retired_at_epoch_ms IS NULL AND w.status IN ('ACTIVE','DRAINING')
                    AND w.last_heartbeat_at_epoch_ms>=?
                 """,String.class,Instant.now().minus(WorkerLiveness.HEARTBEAT_WINDOW).toEpochMilli());
     }
@@ -135,9 +133,8 @@ public class FactoryWorkerRegistry {
                     SELECT t.id FROM work_task t WHERE t.state='READY'
                       AND (? OR t.skill_ref=? OR (? AND t.skill_ref='workspace-work'))
                       AND (? OR t.repository_ref=? OR t.repository_ref IS NULL)
-                      AND NOT EXISTS (SELECT 1 FROM worker_team_task mt
-                        JOIN worker_team_assignment ma ON ma.run_id=mt.run_id AND ma.node_key=mt.node_key
-                        JOIN worker_team_member tm ON tm.id=ma.member_id WHERE mt.task_id=t.id AND tm.state<>'ACTIVE')
+                      AND NOT EXISTS (SELECT 1 FROM task_member_assignment mt
+                         JOIN worker_team_member tm ON tm.id=mt.member_id WHERE mt.task_id=t.id AND tm.state<>'ACTIVE')
                     """,String.class,skill==null,skill,alsoWorkspace,skill==null,repository);
             if(queued.stream().anyMatch(compatible))return false;
             return jdbc.update("""
@@ -179,21 +176,13 @@ public class FactoryWorkerRegistry {
     public void retireUnavailable() {
         long now=Instant.now().toEpochMilli();
         long since=Instant.now().minus(WorkerLiveness.HEARTBEAT_WINDOW).toEpochMilli();
-        transaction.executeWithoutResult(status -> {
-            jdbc.update("""
-                    UPDATE worker SET updated_at_epoch_ms=updated_at_epoch_ms
-                     WHERE EXISTS (SELECT 1 FROM factory_worker_registration f WHERE f.worker_id=worker.id)
-                       AND (status='OFFLINE' OR last_heartbeat_at_epoch_ms<?) AND active_leases=0
-                       AND NOT EXISTS (SELECT 1 FROM work_task t WHERE t.current_worker_id=worker.id AND t.state IN ('CLAIMED','RUNNING'))
-                       AND NOT EXISTS (SELECT 1 FROM execution_attempt a WHERE a.worker_id=worker.id AND a.state IN ('CLAIMED','RUNNING'))
-                    """,since);
-            jdbc.update("""
-                    UPDATE factory_worker_registration SET retired_at_epoch_ms=?
-                     WHERE retired_at_epoch_ms IS NULL AND EXISTS
-                       (SELECT 1 FROM worker w WHERE w.id=worker_id AND (w.status='OFFLINE' OR w.last_heartbeat_at_epoch_ms<?) AND w.active_leases=0)
-                       AND NOT EXISTS (SELECT 1 FROM work_task t WHERE t.current_worker_id=worker_id AND t.state IN ('CLAIMED','RUNNING'))
-                       AND NOT EXISTS (SELECT 1 FROM execution_attempt a WHERE a.worker_id=factory_worker_registration.worker_id AND a.state IN ('CLAIMED','RUNNING'))
-                    """,now,since);
-        });
+        jdbc.update("""
+                UPDATE worker SET retired_at_epoch_ms=?
+                 WHERE retired_at_epoch_ms IS NULL
+                   AND EXISTS (SELECT 1 FROM factory_worker_registration f WHERE f.worker_id=worker.id)
+                   AND (status='OFFLINE' OR last_heartbeat_at_epoch_ms<?) AND active_leases=0
+                   AND NOT EXISTS (SELECT 1 FROM work_task t WHERE t.current_worker_id=worker.id AND t.state IN ('CLAIMED','RUNNING'))
+                   AND NOT EXISTS (SELECT 1 FROM execution_attempt a WHERE a.worker_id=worker.id AND a.state IN ('CLAIMED','RUNNING'))
+                """,now,since);
     }
 }

@@ -55,7 +55,7 @@ public class AgentTransportSecurity {
     /** Rotation requests still need a CA-trusted certificate, but its pin is pending human approval. */
     public String authenticate(HttpServletRequest request, String agentId, boolean rotationRequest) {
         List<java.util.Map<String, Object>> rows = repo.jdbc().queryForList(
-                "SELECT connection_profile,client_cert_sha256 FROM authority_identity WHERE worker_id=? AND identity_kind='AGENT'", agentId);
+                "SELECT connection_profile,client_cert_sha256 FROM authority_identity WHERE worker_id=? AND status<>'REVOKED'", agentId);
         if (rows.size() != 1) throw new SecurityException("Unknown Agent transport identity");
         var row = rows.getFirst();
         if ("LOCAL".equals(row.get("connection_profile"))) {

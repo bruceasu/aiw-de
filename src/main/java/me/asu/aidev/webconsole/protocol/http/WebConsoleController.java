@@ -1,11 +1,8 @@
 package me.asu.aidev.webconsole.protocol.http;
 
-import me.asu.aidev.webconsole.application.WebConsoleQueryService;
-import me.asu.aidev.webconsole.application.WebConsoleMissionQueryService;
-import me.asu.aidev.webconsole.security.WebConsoleSecurityService;
-import me.asu.aidev.workspace.application.ManagedWorkspaceService;
-import me.asu.aidev.work.application.TaskWorkspaceReplacementService;
-import jakarta.servlet.http.HttpSession;
+import me.asu.aidev.fleet.application.FleetDashboardService;
+import me.asu.aidev.fleet.application.FleetAdmissionBudgetService;
+import me.asu.aidev.webconsole.domain.WebConsoleFleetDetail;
 import java.util.NoSuchElementException;
 import me.asu.aidev.webconsole.domain.WorkerIdentity;
 import me.asu.aidev.fleet.domain.FleetDashboard;
@@ -13,39 +10,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Controller;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
 
 /** R9 Web Console query controller. Mutation handlers live in WebConsoleActionController. */
 @Controller
 @RequestMapping
 public class WebConsoleController {
-    private final WebConsoleQueryService console;
-    private final WebConsoleSecurityService security;
-    private final WebConsoleMissionQueryService missions;
-    private ManagedWorkspaceService managedWorkspaces;
-    private TaskWorkspaceReplacementService workspaceReplacements;
+    private final FleetDashboardService dashboards;
+    private final FleetAdmissionBudgetService scheduling;
 
-    @Autowired
-    public void setManagedWorkspaces(ManagedWorkspaceService managedWorkspaces) {
-        this.managedWorkspaces = managedWorkspaces;
-    }
-
-    @Autowired
-    public void setWorkspaceReplacements(TaskWorkspaceReplacementService workspaceReplacements) {
-        this.workspaceReplacements = workspaceReplacements;
-    }
-
-    public WebConsoleController(WebConsoleQueryService console, WebConsoleSecurityService security,
-                                WebConsoleMissionQueryService missions) {
-        this.console = console;
-        this.security = security;
-        this.missions = missions;
+    public WebConsoleController(FleetDashboardService dashboards, FleetAdmissionBudgetService scheduling) {
+        this.dashboards = dashboards;
+        this.scheduling = scheduling;
     }
 
     @GetMapping("/")
@@ -53,41 +32,16 @@ public class WebConsoleController {
 
     @GetMapping("/ui")
     public String dashboard(Model model) {
-        model.addAttribute("fleet", console.fleet());
+        model.addAttribute("fleet", dashboards.dashboard(100));
         return "ui/desktop";
-    }
-
-    @GetMapping({"/ui/runs", "/ui/plans"})
-    public String runs(@RequestParam(defaultValue = "current") String view, Model model) {
-        return "redirect:/ui/tasks";
-    }
-
-    @GetMapping({"/ui/runs/new", "/ui/plans/new"})
-    public String newRun(HttpSession session, Model model) {
-        security.requireOperator(session);
-        return "redirect:/ui/tasks/new";
-    }
-
-    @GetMapping({"/ui/runs/{runId}", "/ui/plans/{runId}"})
-    public String run(@PathVariable String runId, org.springframework.web.servlet.mvc.support.RedirectAttributes redirect) {
-        redirect.addAttribute("execution", runId);
-        return "redirect:/ui/tasks";
-    }
-
-    @GetMapping("/ui/plans/{runId}/tasks/{taskId}")
-    public String planTask(@PathVariable String runId, @PathVariable String taskId,
-                           org.springframework.web.servlet.mvc.support.RedirectAttributes redirect) {
-        redirect.addAttribute("execution", runId);
-        redirect.addAttribute("task", taskId);
-        return "redirect:/ui/tasks";
     }
 
     @GetMapping("/ui/workers")
     public String workers(Model model) {
         model.addAttribute("page", "workers");
-        var fleet = console.fleet();
+        var fleet = dashboards.dashboard(100);
         model.addAttribute("fleet", fleet);
-        model.addAttribute("fleetDetail", console.fleetDetail(fleet));
+        model.addAttribute("fleetDetail", WebConsoleFleetDetail.from(fleet));
         model.addAttribute("workerIdentities", identities(fleet.workers().workers()));
         return "ui/workers";
     }
@@ -105,8 +59,8 @@ public class WebConsoleController {
     @GetMapping("/ui/system")
     public String system(Model model) {
         model.addAttribute("page", "system");
-        model.addAttribute("fleet", console.fleet());
-        model.addAttribute("fleetSchedulingEvents", console.fleetSchedulingEvents(50));
+        model.addAttribute("fleet", dashboards.dashboard(100));
+        model.addAttribute("fleetSchedulingEvents", scheduling.recentEvents(50));
         return "ui/system";
     }
 

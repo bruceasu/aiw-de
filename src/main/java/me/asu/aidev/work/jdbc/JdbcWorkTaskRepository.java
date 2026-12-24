@@ -26,27 +26,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class JdbcWorkTaskRepository implements WorkTaskRepository {
-    private static final String VISIBLE = """
-            ((t.subject_type='user-task' AND t.subject_id=?)
-                OR (t.subject_type='goal-task' AND EXISTS (
-                    SELECT 1 FROM goal_draft g WHERE g.id=t.subject_id AND g.actor=?))
-                OR (t.subject_type='flexible-plan'
-                    AND NOT EXISTS (
-                        SELECT 1 FROM workflow_execution r JOIN web_console_plan_archive a ON a.plan_id=r.id
-                         WHERE r.id=t.subject_id AND r.definition_id IS NULL AND a.delete_after_epoch_ms<=?)
-                    AND (
-                        EXISTS (SELECT 1 FROM plan_run_owner p JOIN authority_owner o ON o.id=p.owner_id
-                                 WHERE p.plan_id=t.subject_id AND o.actor=?)
-                        OR EXISTS (SELECT 1 FROM workflow_execution r WHERE r.id=t.subject_id AND r.actor=?
-                                   AND NOT EXISTS (SELECT 1 FROM plan_run_owner p WHERE p.plan_id=r.id)))))
-            """;
-    // An expired lease or an acknowledged stop cannot prove that an external action did not happen.
-    private static final String RUNNING_EVENT = """
-            state='RUNNING' AND task_type='EXTERNAL_WORK' AND (subject_type IN ('user-task','goal-task') OR EXISTS (
-                SELECT 1 FROM external_workflow_receipt r
-                WHERE r.run_id=work_task.subject_id AND r.workflow_id=work_task.subject_type
-            ))
-            """;
+    private static final String VISIBLE = "t.subject_type='user-task' AND t.subject_id=?";
+    // Losing a lease cannot establish whether an external action happened.
+    private static final String RUNNING_EVENT = "state='RUNNING' AND task_type='EXTERNAL_WORK' AND subject_type='user-task'";
     private final JdbcTemplate jdbc;
     private final DataSource dataSource;
     private final WorkDatabaseDialect dialect;
@@ -105,15 +87,15 @@ public class JdbcWorkTaskRepository implements WorkTaskRepository {
         String order=" ORDER BY t.updated_at_epoch_ms DESC,t.id";
         if(execution==null)
             return jdbc.query("SELECT t.* FROM work_task t WHERE "+VISIBLE+order,
-                    (row,index)->mapTask(row),actor,actor,System.currentTimeMillis(),actor,actor);
-        return jdbc.query("SELECT t.* FROM work_task t WHERE t.subject_type='flexible-plan' AND t.subject_id=? AND "+VISIBLE+order,
-                (row,index)->mapTask(row),execution,actor,actor,System.currentTimeMillis(),actor,actor);
+                    (row,index)->mapTask(row),actor);
+        return jdbc.query("SELECT t.* FROM work_task t WHERE EXISTS (SELECT 1 FROM execution_context x WHERE x.task_id=t.id AND x.plan_id=?) AND "+VISIBLE+order,
+                (row,index)->mapTask(row),execution,actor);
     }
 
     @Override
     public boolean visible(TaskId id,String actor) {
         return !jdbc.queryForList("SELECT t.id FROM work_task t WHERE t.id=? AND "+VISIBLE,
-                String.class,id.value(),actor,actor,System.currentTimeMillis(),actor,actor).isEmpty();
+                String.class,id.value(),actor).isEmpty();
     }
 
     @Override
@@ -281,7 +263,6 @@ public class JdbcWorkTaskRepository implements WorkTaskRepository {
                   ) active
                     ON active.subject_type=wt.subject_type AND active.subject_id=wt.subject_id
                  WHERE wt.state='READY' AND wt.lease_token IS NULL
-                   AND NOT EXISTS (SELECT 1 FROM external_workflow_receipt r WHERE r.run_id=wt.subject_id)
                 """, (rs, rowNum) -> new ReadyTaskCandidate(mapTask(rs), rs.getInt("active_subject_leases")));
     }
 
@@ -396,10 +377,7 @@ public class JdbcWorkTaskRepository implements WorkTaskRepository {
                    AND lease_token IS NOT NULL AND lease_expires_at_epoch_ms<=?
                    AND (EXISTS (SELECT 1 FROM execution_context x WHERE x.task_id=work_task.id) OR subject_type='workflow-recommendation' OR NOT EXISTS (SELECT 1 FROM execution_attempt ea
                                     WHERE ea.lease_token=work_task.lease_token
-                                      AND ea.stop_requested_at_epoch_ms IS NOT NULL)
-                        OR EXISTS (SELECT 1 FROM work_task_workspace_replacement r
-                                    WHERE r.source_task_id=work_task.id AND r.status='PENDING_STOP'
-                                      AND r.lease_token=work_task.lease_token))
+                                      AND ea.stop_requested_at_epoch_ms IS NOT NULL))
                  ORDER BY lease_expires_at_epoch_ms,id
                  LIMIT ?
                 """, (rs, rowNum) -> new ExpiredLease(
@@ -411,7 +389,7 @@ public class JdbcWorkTaskRepository implements WorkTaskRepository {
 
     @Override
     public boolean requeueExpired(TaskId taskId, WorkerId workerId, LeaseToken leaseToken, Instant updatedAt) {
-        boolean changed = jdbc.update("""
+        return jdbc.update("""
                 UPDATE work_task
                    SET state=CASE
                            WHEN subject_type='workflow-recommendation' THEN 'FAILED'
@@ -424,19 +402,14 @@ public class JdbcWorkTaskRepository implements WorkTaskRepository {
                    AND current_worker_id=? AND lease_token=? AND lease_expires_at_epoch_ms<=?
                    AND (subject_type='workflow-recommendation' OR NOT EXISTS (SELECT 1 FROM execution_attempt ea
                                     WHERE ea.lease_token=work_task.lease_token
-                                      AND ea.stop_requested_at_epoch_ms IS NOT NULL)
-                        OR EXISTS (SELECT 1 FROM work_task_workspace_replacement r
-                                    WHERE r.source_task_id=work_task.id AND r.status='PENDING_STOP'
-                                      AND r.lease_token=work_task.lease_token))
+                                      AND ea.stop_requested_at_epoch_ms IS NOT NULL))
                 """.formatted(RUNNING_EVENT), updatedAt.toEpochMilli(), taskId.value(), workerId.value(), leaseToken.value(),
                 updatedAt.toEpochMilli()) == 1;
-        if (changed) conflictPendingReplacement(taskId, "Worker lease expired before stop acknowledgement", updatedAt);
-        return changed;
     }
 
     @Override
     public boolean requeueOwnedForPause(TaskId taskId, WorkerId workerId, LeaseToken leaseToken, Instant updatedAt) {
-        boolean changed = jdbc.update("""
+        return jdbc.update("""
                 UPDATE work_task
                    SET state='READY', current_worker_id=NULL, lease_token=NULL,
                        lease_acquired_at_epoch_ms=NULL, lease_expires_at_epoch_ms=NULL, lease_heartbeat_at_epoch_ms=NULL,
@@ -444,13 +417,11 @@ public class JdbcWorkTaskRepository implements WorkTaskRepository {
                  WHERE id=? AND state IN ('CLAIMED','RUNNING')
                    AND current_worker_id=? AND lease_token=?
                 """, updatedAt.toEpochMilli(), taskId.value(), workerId.value(), leaseToken.value()) == 1;
-        if (changed) conflictPendingReplacement(taskId, "Run was paused before Worker stop acknowledgement", updatedAt);
-        return changed;
     }
 
     @Override
     public boolean cancelOwned(TaskId taskId, WorkerId workerId, LeaseToken leaseToken, Instant updatedAt) {
-        boolean changed = jdbc.update("""
+        return jdbc.update("""
                 UPDATE work_task
                    SET state='CANCELLED', current_worker_id=NULL, lease_token=NULL,
                        lease_acquired_at_epoch_ms=NULL, lease_expires_at_epoch_ms=NULL, lease_heartbeat_at_epoch_ms=NULL,
@@ -458,16 +429,6 @@ public class JdbcWorkTaskRepository implements WorkTaskRepository {
                  WHERE id=? AND state IN ('CLAIMED','RUNNING')
                    AND current_worker_id=? AND lease_token=?
                 """, updatedAt.toEpochMilli(), taskId.value(), workerId.value(), leaseToken.value()) == 1;
-        if (changed) conflictPendingReplacement(taskId, "Run was cancelled before Worker stop acknowledgement", updatedAt);
-        return changed;
-    }
-
-    private void conflictPendingReplacement(TaskId taskId, String reason, Instant at) {
-        jdbc.update("""
-                UPDATE work_task_workspace_replacement
-                   SET status='CONFLICT', conflict_reason=?, resolved_at_epoch_ms=?
-                 WHERE source_task_id=? AND status='PENDING_STOP'
-                """, reason, at.toEpochMilli(), taskId.value());
     }
 
     @Override

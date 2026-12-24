@@ -14,7 +14,7 @@
 - `GET /api/r1/authority/tasks/{taskId}` 查询原 Agent 创建的任务，完成后读取 `summary`。用返回的 `taskPath` 带用户打开 Plane 详情。
 - 提交超时或断线时，先用 `GET /api/r1/authority/tasks/by-request/{requestId}` 核对。需要重送时，沿用原 ID 和内容。
 
-当前 Agent 接口只接受上述创建字段并提供查询。目标关联、角色选择、前置任务、工作区、工具、预算、取消及重试均由用户通过 Plane 操作。部署未报告此能力时，由秘书准备草稿，再交用户在「任务」页提交。Worker Bearer Token 用于 Worker 协议。避免记录凭据、会话 Cookie、CSRF Token 及聊天原文。
+当前 Agent 接口只接受上述创建字段并提供查询。目标关联、角色选择、前置任务、工作区、工具、取消及重试均由用户通过 Plane 操作。部署未报告此能力时，由秘书准备草稿，再交用户在「任务」页提交。Worker Bearer Token 用于 Worker 协议。避免记录凭据、会话 Cookie、CSRF Token 及聊天原文。
 
 ## Plane 同源界面建立与查询
 
@@ -52,4 +52,4 @@
 - 主动跟进期间可轮询详情。通知用任务 ID、Attempt ID 和所报告的状态去重。给用户短摘要及 Plane 详情链接。交接路径和哈希用于标识成果，文件仍须从受授权的交付位置读取。
 - 取消及重试请求体为 `{"version":12,"reason":"Requested by the owner."}`。遇到 `409` 先刷新详情再由用户决定。遇到 `401` 重新登录，`403` 核对操作员权限或 CSRF，`404` 核对任务归属。对 `400` 提示修正输入。
 
-普通 Task 可承接文字任务、角色和交接。需要写代码、运行命令、申请共享工具或消耗受强制预算约束的工作，当前须在 Plane 对应的受控入口提交。此规格只使用 Task 和 Attempt ID，秘书程序无需读取工作流图、节点或执行契约。
+普通 Task 可承接文字任务、角色和交接。需要写代码或运行命令的工作，当前须在 Plane 对应的受控入口提交。此规格只使用 Task 和 Attempt ID，秘书程序无需读取工作流图、节点或执行契约。

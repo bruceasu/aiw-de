@@ -1,7 +1,5 @@
 package me.asu.aidev.webconsole;
 
-import me.asu.aidev.autonomous.application.AutonomousRequirementService;
-import me.asu.aidev.autonomous.application.StartAutonomousRequirementCommand;
 import me.asu.aidev.work.domain.TaskPriority;
 import java.net.URI;
 import java.net.CookieManager;
@@ -26,7 +24,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("sqlite")
 class R9S1WebConsoleIT {
-    private static final String BASE = "9999999999999999999999999999999999999999";
     private static final Path DB;
     static {
         try {
@@ -48,7 +45,6 @@ class R9S1WebConsoleIT {
     }
 
     @LocalServerPort int port;
-    @Autowired AutonomousRequirementService autonomous;
 
     private final HttpClient http = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL))
             .connectTimeout(Duration.ofSeconds(3)).followRedirects(HttpClient.Redirect.NORMAL).build();
@@ -60,22 +56,16 @@ class R9S1WebConsoleIT {
                 .POST(HttpRequest.BodyPublishers.ofString("username=console-viewer&password=test-console-secret")).build(),
                 HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(response.uri().getPath()).isEqualTo("/ui/plans");
+        assertThat(response.uri().getPath()).isEqualTo("/ui");
     }
 
     @Test
-    void consoleRendersDashboardRunsRunDetailWorkersApprovalsAndSystem() throws Exception {
-        var run = autonomous.start(new StartAutonomousRequirementCommand(
-                "r9s1-console",
-                "Render the first read-only Web Console from existing Control Plane projections.",
-                "repo-main", BASE, Set.of("java", "maven"), TaskPriority.HIGH));
-
+    void consoleRendersDashboardWorkersQuestionsAndSystem() throws Exception {
         assertHtml("/ui", "AIW:DE", "Dashboard");
-        assertHtml("/ui/runs", "Autonomous Runs", run.runId());
-        assertHtml("/ui/runs/" + run.runId(), "Autonomous run authority", "REQUIREMENT_ANALYSIS");
-        assertHtml("/ui/workers", "Worker Fleet", "Registered runtimes");
-        assertHtml("/ui/approvals", "Approvals", "Human approval inbox");
-        assertHtml("/ui/system", "System", "Control Plane, scheduling authority");
+        assertHtml("/ui/workers", "Total Workers", "Active work");
+        assertHtml("/ui/approvals", "data-pending-inbox");
+        assertHtml("/ui/system", "System", "Fleet Scheduling Audit");
+        assertThat(get("/ui/runs").statusCode()).isEqualTo(404);
 
         HttpResponse<String> root = get("/");
         assertThat(root.statusCode()).isEqualTo(200);

@@ -37,8 +37,6 @@ public class ModelPriceCollectorProcess {
     }
     public record Response(String protocol, String state, Observation observation, String contentBase64,
                            String sourceUrl, Long observedMs, String collectorVersion, String collectorSha256, String reason) {}
-    public record Collected(Observation observation, String sampleBase64) {}
-    public record PageSnapshot(String sourceUrl, long observedMs, String contentSha256, String contentBase64) {}
     public record SourceChange(String provider, String sourceUrl, long observedMs, String collectorVersion, String collectorSha256, String reason,
                                String fingerprint, String contentSha256, String contentBase64) {
         public SourceChange(String sourceUrl, long observedMs, String collectorVersion, String reason,
@@ -86,14 +84,14 @@ public class ModelPriceCollectorProcess {
 
     /** Fetching and source-specific parsing live in the installed Python collector. */
     public Observation collectDeepSeek() {
-        return collectDetails("deepseek").observation();
+        return collect("deepseek");
     }
 
     public Observation collectOpenAI() {
-        return collectDetails("openai").observation();
+        return collect("openai");
     }
 
-    public Collected collectDetails(String provider) {
+    public Observation collect(String provider) {
         if (!List.of("deepseek", "openai").contains(provider)) throw new IllegalArgumentException("PRICE_PROVIDER_INVALID");
         long started = System.currentTimeMillis();
         Response response = invoke(Map.of("protocol", "aiw.price-collector-request.v1", "provider", provider));
@@ -117,60 +115,7 @@ public class ModelPriceCollectorProcess {
         long observed = response.observation().observedMs();
         if (observed < started - 30_000 || observed > System.currentTimeMillis() + 30_000)
             throw new IllegalStateException("PRICE_COLLECTOR_RESPONSE_INVALID");
-        return new Collected(validate(response, content, observed, provider), response.contentBase64());
-    }
-
-    /** Fetches an official page URL named by the repair worker without running its candidate code. */
-    public PageSnapshot fetchLatestPage(String provider, String sourceUrl) {
-        if (!List.of("deepseek", "openai").contains(provider) || !official(sourceUrl, provider))
-            throw new IllegalArgumentException("PRICE_SOURCE_URL_INVALID");
-        long started = System.currentTimeMillis();
-        Response response = invoke(Map.of("protocol", "aiw.price-page-fetch-request.v1",
-                "provider", provider, "sourceUrl", sourceUrl));
-        if (!"PAGE".equals(response.state())) throw new IllegalStateException("PRICE_PAGE_RESPONSE_INVALID");
-        byte[] content;
-        try { content = Base64.getDecoder().decode(response.contentBase64()); }
-        catch (IllegalArgumentException | NullPointerException failure) { throw new IllegalStateException("PRICE_PAGE_RESPONSE_INVALID"); }
-        Long observed = response.observedMs();
-        if (content.length == 0 || content.length > MAX_CONTENT || observed == null
-                || observed < started - 30_000 || observed > System.currentTimeMillis() + 30_000
-                || !sourceUrl.equals(response.sourceUrl()) || !official(response.sourceUrl(), provider))
-            throw new IllegalStateException("PRICE_PAGE_RESPONSE_INVALID");
-        return new PageSnapshot(sourceUrl, observed, hash(content), response.contentBase64());
-    }
-
-    /** Runs an owner-approved candidate once against the exact public page snapshot the owner reviewed. */
-    public Collected parseApprovedCandidate(String provider, byte[] module, byte[] content,
-                                            long observedMs, String sourceUrl) {
-        if (!List.of("openai", "deepseek").contains(provider) || module == null || module.length == 0 || module.length > 1_000_000
-                || content == null || content.length == 0 || content.length > MAX_CONTENT || observedMs <= 0
-                || !official(sourceUrl, provider)) throw new IllegalArgumentException("PRICE_CANDIDATE_INVALID");
-        Path temporary;
-        try {
-            temporary = java.nio.file.Files.createTempDirectory("aiw-price-candidate-");
-            java.nio.file.Files.copy(runner, temporary.resolve("runner.py"));
-            java.nio.file.Files.write(temporary.resolve(provider + ".py"), module,
-                    java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE);
-        } catch (java.io.IOException failure) {
-            throw new IllegalStateException("PRICE_CANDIDATE_UNAVAILABLE");
-        }
-        try {
-            var isolated = new ModelPriceCollectorProcess(repo, python, temporary.toString(), deepseekHost, openaiHost);
-            Response response = isolated.invoke(Map.of("protocol", "aiw.price-parser-request.v1", "provider", provider,
-                    "observedMs", observedMs, "contentBase64", Base64.getEncoder().encodeToString(content), "sourceUrl", sourceUrl));
-            Observation observation = isolated.validate(response, content, observedMs, provider);
-            if (!sourceUrl.equals(observation.sourceUrl()) || !hash(module).equals(observation.collectorSha256()))
-                throw new IllegalStateException("PRICE_CANDIDATE_RESPONSE_INVALID");
-            return new Collected(observation, Base64.getEncoder().encodeToString(content));
-        } finally {
-            try {
-                java.nio.file.Files.deleteIfExists(temporary.resolve(provider + ".py"));
-                java.nio.file.Files.deleteIfExists(temporary.resolve("runner.py"));
-                java.nio.file.Files.deleteIfExists(temporary);
-            } catch (java.io.IOException cleanupFailure) {
-                // The directory has a generated name and contains only the submitted module and runner.
-            }
-        }
+        return validate(response, content, observed, provider);
     }
 
     private Response invoke(Map<String,Object> request) {
@@ -249,10 +194,6 @@ public class ModelPriceCollectorProcess {
                     && (source.getPort() == -1 || source.getPort() == 443)
                     && source.getUserInfo() == null && source.getFragment() == null;
         } catch (IllegalArgumentException | NullPointerException failure) { return false; }
-    }
-
-    public boolean isOfficialSourceUrl(String value, String provider) {
-        return List.of("deepseek", "openai").contains(provider) && official(value, provider);
     }
 
     private static String hash(byte[] content) {

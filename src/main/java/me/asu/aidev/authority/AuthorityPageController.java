@@ -1,7 +1,6 @@
 package me.asu.aidev.authority;
 
 import java.util.*;
-import me.asu.aidev.execution.guard.ExecutionAccounting;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
@@ -20,19 +19,18 @@ public class AuthorityPageController {
         if(!operate&&!approve)return org.springframework.http.ResponseEntity.status(403).body(Map.of("error","Operation or approval role required"));
         var items=new ArrayList<PendingItem>();
         items.addAll(repo.jdbc().query("""
-            SELECT q.id,q.plan_id,q.state,q.payload_json,q.updated_ms FROM formal_question q
-              JOIN authority_owner o ON o.id=q.owner_id WHERE o.actor=? AND q.state IN ('OPEN','ANSWERED')
-             ORDER BY CASE WHEN q.state='OPEN' THEN 0 ELSE 1 END,q.updated_ms DESC,q.id LIMIT 100
+            SELECT q.id,q.state,q.payload_json,q.updated_ms FROM formal_question q
+              JOIN authority_owner o ON o.id=q.owner_id WHERE o.actor=?
+             ORDER BY CASE q.state WHEN 'OPEN' THEN 0 WHEN 'ANSWERED' THEN 1 ELSE 2 END,q.updated_ms DESC,q.id LIMIT 100
             """,(rs,i)->{
                 var q=repo.decode(rs.getString("payload_json"),me.asu.aidev.questions.QuestionContract.Question.class);
-                boolean authorization=q.kind()==me.asu.aidev.questions.QuestionContract.Kind.AUTHORIZATION;
-                return new PendingItem(rs.getString("id"),authorization?"AUTHORIZATION":"QUESTION",rs.getString("state"),preview(q.question()),
-                        "/ui/questions?planId="+url(rs.getString("plan_id"))+"&questionId="+url(rs.getString("id")),rs.getLong("updated_ms"),rs.getString("state").equals("OPEN"),authorization?approve:operate);
+                return new PendingItem(rs.getString("id"),"QUESTION",rs.getString("state"),preview(q.question()),
+                        "/ui/questions?questionId="+url(rs.getString("id")),rs.getLong("updated_ms"),rs.getString("state").equals("OPEN"),operate);
             },actor));
         for(var item:toolApprovals.inbox()) {
             var a=item.approval();
             items.add(new PendingItem(a.id(),"TOOL_APPROVAL",a.state(),a.binding().action().name(),
-                    "/ui/configurations?view=workbench&planId="+url(item.planId())+"&approvalId="+url(a.id()),item.createdAt(),a.state().equals("PENDING")&&a.quiescent(),approve));
+                    "/ui/configurations?view=command-approval&planId="+url(item.planId())+"&approvalId="+url(a.id()),item.createdAt(),a.state().equals("PENDING")&&a.quiescent(),approve));
         }
         items.sort(Comparator.comparing(PendingItem::needsHuman).reversed().thenComparing(Comparator.comparingLong(PendingItem::recordedAt).reversed()).thenComparing(PendingItem::id));
         return Map.of("items",items,"perSourceLimit",100,"observedAt",System.currentTimeMillis());
@@ -42,16 +40,7 @@ public class AuthorityPageController {
         String actor=Objects.requireNonNull(boundary.human(),"Authenticated human required");
         boolean operate=!consoleSecurity.currentDelegationAuthority(actor,"A19_ANSWER").isEmpty(),approve=!consoleSecurity.currentDelegationAuthority(actor,"A18_BUDGET").isEmpty();
         if(!operate&&!approve) throw new SecurityException("Current operation or approval role required");
-        model.addAttribute("questionCanOperate",operate);model.addAttribute("questionCanApprove",approve);
-        var ids=repo.jdbc().queryForList("SELECT p.plan_id FROM execution_policy p JOIN authority_owner o ON o.id=p.owner_id WHERE o.actor=? UNION SELECT p.plan_id FROM plan_run_owner p JOIN authority_owner o ON o.id=p.owner_id WHERE o.actor=? ORDER BY plan_id",String.class,actor,actor);
-        Map<String,String> titles=new HashMap<>();
-        plans.list().stream().filter(p->actor.equals(p.createdBy())).forEach(p->{
-            String goal=p.spec().goal().strip().split("\\R",2)[0];
-            titles.put(p.id(),goal.length()>80?goal.substring(0,80)+"…":goal);
-        });
-        model.addAttribute("questionPlans",ids);
-        model.addAttribute("questionPlanChoices",ids.stream().map(id->Map.of("id",id,"title",titles.getOrDefault(id,id))).toList());
-        model.addAttribute("questionAccountingEnforced",accounting.enforced());
+        model.addAttribute("questionCanOperate",operate);
         return "ui/questions";
     }
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.config.ExecutionConfigurations configurations;
@@ -82,14 +71,15 @@ public class AuthorityPageController {
         return template;
     }
     private final AuthorityRepository repo;private final AuthorityBoundary boundary;
-    private final me.asu.aidev.work.history.HistoricalPlans plans;
-    private final ExecutionAccounting accounting;
-    @org.springframework.beans.factory.annotation.Value("${aiwde.manager.automatic-diagnosis:true}")
-    private boolean managerAutomaticDiagnosis = true;
-    public AuthorityPageController(AuthorityRepository repo,AuthorityBoundary boundary,me.asu.aidev.work.history.HistoricalPlans plans,ExecutionAccounting accounting) { this.repo=repo;this.boundary=boundary;this.plans=plans;this.accounting=accounting; }
-    @GetMapping("/ui/agent-factory") public String agentFactory(@RequestParam(defaultValue="") String view) {
+    public AuthorityPageController(AuthorityRepository repo,AuthorityBoundary boundary) { this.repo=repo;this.boundary=boundary; }
+    @GetMapping("/ui/agent-factory")
+    public String agentFactory(@RequestParam Map<String,String> query,
+                               org.springframework.web.servlet.mvc.support.RedirectAttributes redirect) {
         Objects.requireNonNull(boundary.human(),"Authenticated human required");
-        return "models".equals(view) ? "ui/model-settings" : "ui/agent-factory";
+        if(!"models".equals(query.get("view"))) return "redirect:/ui/workers#team-members-title";
+        for(String key : List.of("runtime","model","effort"))
+            if(query.containsKey(key)) redirect.addAttribute(key,query.get(key));
+        return "redirect:/ui/workers#factory-runtime";
     }
     @GetMapping("/ui/authority") public String authorityPage(Model model) {
         return page(model);
@@ -97,27 +87,34 @@ public class AuthorityPageController {
     /** Keep the existing plan-management bookmark. */
     @GetMapping("/ui/delegation") public String delegation() {
         Objects.requireNonNull(boundary.human(),"Authenticated human required");
-        return "redirect:/ui/authority#authority-plans";
+        return "redirect:/ui/agents";
     }
     public String page(Model model) {
         String actor=Objects.requireNonNull(boundary.human(),"Authenticated human required");
-        var owners=repo.jdbc().queryForList("SELECT id FROM authority_owner WHERE actor=?",String.class,actor);
-        model.addAttribute("managerAutomaticDiagnosis",managerAutomaticDiagnosis);
-        model.addAttribute("accountingMode",accounting.mode());
-        model.addAttribute("accountingEnforced",accounting.enforced());
-        model.addAttribute("drafts", "[]");
-        model.addAttribute("delegates",repo.jdbc().queryForList("""
-                SELECT i.worker_id,i.owner_id FROM authority_identity i JOIN authority_owner o ON o.id=i.owner_id
-                 WHERE o.actor=? AND i.identity_kind='AGENT' AND i.approval_state='APPROVED' ORDER BY i.worker_id
+        model.addAttribute("audit",repo.encode(repo.recentAudit(actor)));
+        model.addAttribute("executionPolicies",repo.jdbc().queryForList("""
+                SELECT p.plan_id,p.revision,p.paused,p.revoked,COALESCE(NULLIF(t.instruction,''),p.plan_id) AS title
+                  FROM execution_policy p JOIN authority_owner o ON o.id=p.owner_id
+                  LEFT JOIN work_task t ON t.id=p.plan_id
+                 WHERE o.actor=? ORDER BY p.confirmed_ms DESC LIMIT 100
                 """,actor));
-        model.addAttribute("grants",repo.encode(repo.grants().stream().filter(g->owners.contains(g.owner())).toList()));
-        model.addAttribute("targets",repo.encode(repo.jdbc().queryForList("SELECT target_key,generation,paused,restriction_revision FROM authority_target WHERE owner_id IN (SELECT id FROM authority_owner WHERE actor=?)",actor)));
-        model.addAttribute("receipts",repo.encode(repo.jdbc().queryForList("SELECT request_id,state,result_json,updated_ms FROM authority_receipt WHERE owner_id IN (SELECT id FROM authority_owner WHERE actor=?) ORDER BY updated_ms DESC LIMIT 100",actor)));
-        model.addAttribute("executionPolicies",repo.encode(repo.jdbc().queryForList("SELECT plan_id,revision,generation,revoked,paused,policy_json FROM execution_policy WHERE owner_id IN (SELECT id FROM authority_owner WHERE actor=?)",actor)));
-        model.addAttribute("executionBudgets",repo.encode(repo.jdbc().queryForList("SELECT b.* FROM execution_budget b JOIN execution_policy p ON p.plan_id=b.plan_id JOIN authority_owner o ON o.id=p.owner_id WHERE o.actor=? ORDER BY b.plan_id,b.dimension,b.loop_id",actor)));
-        model.addAttribute("executionEffects",repo.encode(repo.jdbc().queryForList("SELECT e.operation_id,e.task_id,e.attempt_id,e.tool_id,e.resource,e.state,e.result_digest,e.evidence_ref FROM execution_operation e JOIN execution_policy p ON p.plan_id=e.plan_id JOIN authority_owner o ON o.id=p.owner_id WHERE o.actor=? ORDER BY e.started_ms DESC LIMIT 100",actor)));
-        model.addAttribute("executionMeters",repo.encode(repo.jdbc().queryForList("SELECT m.attempt_id,m.task_id,m.settled,m.elapsed_ms,m.cost_micros,m.usage_unknown,m.time_unknown,m.price_json FROM execution_meter m JOIN execution_policy p ON p.plan_id=m.plan_id JOIN authority_owner o ON o.id=p.owner_id WHERE o.actor=? ORDER BY m.started_ms DESC LIMIT 100",actor)));
-        model.addAttribute("executionDeliveries",repo.encode(repo.jdbc().queryForList("SELECT d.task_id,d.attempt_id,d.digest,d.delivery_json,x.input_digest,x.config_digest FROM execution_delivery d JOIN execution_context x ON x.task_id=d.task_id JOIN execution_policy p ON p.plan_id=x.plan_id JOIN authority_owner o ON o.id=p.owner_id WHERE o.actor=? ORDER BY d.created_ms DESC LIMIT 100",actor)));
+        var effects=repo.jdbc().queryForList("""
+                SELECT e.operation_id,e.task_id,e.attempt_id,e.tool_id,e.state,
+                       COALESCE(NULLIF(t.instruction,''),e.task_id) AS title
+                  FROM execution_operation e JOIN execution_policy p ON p.plan_id=e.plan_id
+                  JOIN work_task t ON t.id=e.task_id JOIN authority_owner o ON o.id=p.owner_id
+                 WHERE o.actor=? AND e.state IN ('STARTED','UNKNOWN') ORDER BY e.started_ms DESC LIMIT 100
+                """,actor);
+        model.addAttribute("executionEffects",repo.encode(effects));
+        model.addAttribute("unknownOperations",effects.stream().filter(e->"UNKNOWN".equals(e.get("state"))).toList());
+        model.addAttribute("executionMeters",repo.encode(repo.jdbc().queryForList("""
+                SELECT m.attempt_id,m.task_id,m.usage_unknown,m.time_unknown,
+                       m.settled AND p.price_unit IS NOT NULL AND m.cost_micros IS NULL AS cost_unknown
+                  FROM execution_meter m JOIN execution_policy p ON p.plan_id=m.plan_id JOIN authority_owner o ON o.id=p.owner_id
+                 WHERE o.actor=? AND (m.usage_unknown OR m.time_unknown
+                        OR (m.settled AND p.price_unit IS NOT NULL AND m.cost_micros IS NULL))
+                 ORDER BY m.started_ms DESC LIMIT 100
+                """,actor)));
         model.addAttribute("stopCandidates",stopCandidates(actor,null));
         return "ui/authority";
     }
@@ -158,25 +155,21 @@ public class AuthorityPageController {
 
     private List<Map<String,Object>> stopCandidates(String actor,String task) {
         return repo.jdbc().query("""
-                SELECT t.id AS task_id,a.id AS attempt_id,COALESCE(ep.plan_id,t.subject_id) AS plan_id,a.attempt_no,a.worker_id,
-                       COALESCE(json_extract(wf.run_json,'$.spec.title'),json_extract(p.spec_json,'$.title'),t.instruction,t.id) AS plan_title,
-                       t.subject_type IN ('user-task','goal-task') AS direct_task,
-                       t.lease_acquired_at_epoch_ms AS claimed_at,wf.id IS NOT NULL AS workflow,
+                SELECT t.id AS task_id,a.id AS attempt_id,ep.plan_id AS plan_id,a.attempt_no,a.worker_id,
+                       COALESCE(t.instruction,t.id) AS plan_title,
+                       t.subject_type = 'user-task' AS direct_task,
+                       t.lease_acquired_at_epoch_ms AS claimed_at,FALSE AS workflow,
                        CASE WHEN f.worker_id IS NOT NULL AND w.status='OFFLINE'
                                  AND w.registered_at_epoch_ms<=t.lease_acquired_at_epoch_ms THEN 1 ELSE 0 END AS local_exit
                   FROM work_task t JOIN execution_attempt a ON a.task_id=t.id AND a.lease_token=t.lease_token
-                  LEFT JOIN flexible_workflow_plan p ON p.id=t.subject_id AND t.subject_type='flexible-plan'
-                  LEFT JOIN workflow_execution wf ON wf.id=p.id
                   LEFT JOIN execution_context x ON x.task_id=t.id
                   LEFT JOIN execution_policy ep ON ep.plan_id=x.plan_id
-                  LEFT JOIN plan_run_owner n ON n.plan_id=p.id
-                  JOIN authority_owner o ON o.id=COALESCE(ep.owner_id,n.owner_id)
+                  JOIN authority_owner o ON o.id=ep.owner_id
                   LEFT JOIN worker w ON w.id=a.worker_id
                   LEFT JOIN factory_worker_registration f ON f.worker_id=w.id
                  WHERE o.actor=? AND (a.state='RUNNING' OR (a.state='CLAIMED' AND x.task_id IS NOT NULL))
-                   AND (p.id IS NOT NULL OR (t.subject_type IN ('user-task','goal-task') AND x.task_id=t.id))
+                   AND t.subject_type = 'user-task'
                    AND t.state IN ('CLAIMED','RUNNING','YIELDING') AND (t.lease_expires_at_epoch_ms<=? OR a.stop_requested_at_epoch_ms IS NOT NULL)
-                   AND (x.task_id IS NOT NULL OR EXISTS (SELECT 1 FROM execution_run_session s WHERE s.attempt_id=a.id))
                    AND (? IS NULL OR t.id=?)
                  ORDER BY t.lease_expires_at_epoch_ms DESC,t.id LIMIT 100
                 """,(rs,i)->{

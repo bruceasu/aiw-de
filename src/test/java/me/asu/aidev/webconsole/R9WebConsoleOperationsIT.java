@@ -1,6 +1,5 @@
 package me.asu.aidev.webconsole;
 
-import me.asu.aidev.autonomous.application.AutonomousRunService;
 import me.asu.aidev.worker.application.RegisterWorkerCommand;
 import me.asu.aidev.worker.application.WorkerService;
 import me.asu.aidev.worker.domain.WorkerId;
@@ -32,7 +31,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("sqlite")
 class R9WebConsoleOperationsIT {
-    private static final String BASE = "8888888888888888888888888888888888888888";
     private static final Path DB;
     static {
         try {
@@ -55,7 +53,6 @@ class R9WebConsoleOperationsIT {
     }
 
     @LocalServerPort int port;
-    @Autowired AutonomousRunService runs;
     @Autowired WorkerService workers;
 
     private final CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
@@ -69,43 +66,13 @@ class R9WebConsoleOperationsIT {
     void signIn() throws Exception {
         var response = post("/ui/login", form(Map.of("username", "console-admin", "password", "test-console-secret")));
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(response.uri().getPath()).isEqualTo("/ui/plans");
+        assertThat(response.uri().getPath()).isEqualTo("/ui");
     }
 
     @Test
-    void browserConsoleCreatesRunControlsSchedulingAndManagesWorkerWithoutBypassingAuthority() throws Exception {
-        HttpResponse<String> createPage = get("/ui/runs/new");
-        String csrf = csrf(createPage.body());
-        HttpResponse<String> created = post("/ui/runs", form(Map.of(
-                "_csrf", csrf,
-                "requestId", "r9-console-ops",
-                "requirement", "Create a small endpoint and verify it.",
-                "repositoryRef", "repo-main",
-                "baseRevision", BASE,
-                "capabilities", "java,maven",
-                "priority", "HIGH",
-                "maxParallelism", "2")));
-        assertThat(created.statusCode()).isEqualTo(200);
-        assertThat(created.uri().getPath()).isEqualTo("/ui/runs/AR-r9-console-ops");
-        assertThat(runs.find("AR-r9-console-ops").orElseThrow().maxParallelism()).isEqualTo(2);
-
-        csrf = csrf(created.body());
-        HttpResponse<String> paused = post("/ui/runs/AR-r9-console-ops/pause", form(Map.of(
-                "_csrf", csrf, "reason", "operator inspection")));
-        assertThat(paused.body()).contains("PAUSED");
-
-        csrf = csrf(paused.body());
-        HttpResponse<String> resumed = post("/ui/runs/AR-r9-console-ops/resume", form(Map.of(
-                "_csrf", csrf, "reason", "inspection complete")));
-        assertThat(resumed.body()).contains("RUNNING");
-
-        csrf = csrf(resumed.body());
-        post("/ui/runs/AR-r9-console-ops/scheduling", form(Map.of(
-                "_csrf", csrf, "maxParallelism", "1", "reason", "limit test")));
-        assertThat(runs.find("AR-r9-console-ops").orElseThrow().maxParallelism()).isEqualTo(1);
-
+    void browserConsoleControlsFleetSchedulingAndManagesWorker() throws Exception {
         HttpResponse<String> system = get("/ui/system");
-        csrf = csrf(system.body());
+        String csrf = csrf(system.body());
         HttpResponse<String> fleetUpdated = post("/ui/system/fleet-scheduling", form(Map.of(
                 "_csrf", csrf, "maxParallelism", "2", "reason", "web console integration test")));
         assertThat(fleetUpdated.statusCode()).isEqualTo(200);

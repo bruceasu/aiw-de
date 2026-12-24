@@ -1,7 +1,6 @@
 package me.asu.aidev.worker.protocol.http;
 
 import me.asu.aidev.ai.application.AiProfileCatalog;
-import me.asu.aidev.autonomous.application.WorkspaceRegistry;
 import me.asu.aidev.execution.application.TaskClaimService;
 import me.asu.aidev.execution.application.TaskExecutionService;
 import me.asu.aidev.execution.domain.ClaimedTask;
@@ -10,14 +9,11 @@ import me.asu.aidev.execution.domain.CompletionVerdict;
 import me.asu.aidev.execution.domain.LeaseToken;
 import me.asu.aidev.execution.domain.WorkspaceResult;
 import me.asu.aidev.execution.port.ExecutionAttemptRepository;
-import me.asu.aidev.execution.tools.SharedToolCatalog;
 import me.asu.aidev.work.application.TaskCompletionResult;
 import me.asu.aidev.work.domain.TaskId;
 import me.asu.aidev.worker.application.RegisterWorkerCommand;
 import me.asu.aidev.worker.application.WorkerService;
 import me.asu.aidev.worker.domain.WorkerId;
-import me.asu.aidev.worker.domain.WorkerLiveness;
-import me.asu.aidev.worker.domain.WorkerStatus;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -40,27 +36,15 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/r1/worker-protocol/v1")
 public class WorkerProtocolV1Controller {
-    @Autowired private me.asu.aidev.execution.config.FactoryTaskProfiles factoryProfiles;
     @Autowired private me.asu.aidev.execution.application.ExecutionLocations locations;
     @Autowired private me.asu.aidev.execution.application.TaskHandoffs handoffs;
-    @Autowired private me.asu.aidev.execution.pricing.ModelPriceRepairResults priceRepairResults;
     @Autowired private me.asu.aidev.worker.application.TeamMembers teamMembers;
     @Autowired private me.asu.aidev.execution.guard.ExecutionGuard guard;
     private me.asu.aidev.execution.skills.SkillFiles skillFiles;
     @Autowired public void setSkillFiles(me.asu.aidev.execution.skills.SkillFiles value) { skillFiles=value; }
-    private me.asu.aidev.execution.config.ExecutionConfigurations configurations;
-    @Autowired public void setExecutionConfigurations(me.asu.aidev.execution.config.ExecutionConfigurations configurations) { this.configurations=configurations; }
-    private me.asu.aidev.authority.AuthorityTaskPolicy delegationPolicy;
-    @Autowired
-    public void setDelegationPolicy(me.asu.aidev.authority.AuthorityTaskPolicy policy) { this.delegationPolicy=policy; }
-    private me.asu.aidev.goal.application.GoalTaskPolicy goalPolicy;
-    @Autowired
-    public void setGoalPolicy(me.asu.aidev.goal.application.GoalTaskPolicy policy) { this.goalPolicy = policy; }
     private final WorkerService workers;
     @Autowired private me.asu.aidev.authority.AuthorityRepository authorityRepository;
     @Autowired private me.asu.aidev.authority.AuthorityBoundary authorityBoundary;
-    @Autowired private SharedToolCatalog sharedTools;
-    @Autowired private me.asu.aidev.execution.tools.SharedToolAccess sharedToolAccess;
     @Autowired private org.springframework.beans.factory.ObjectProvider<me.asu.aidev.questions.NativeQuestions> nativeQuestions;
     @Autowired private org.springframework.beans.factory.ObjectProvider<me.asu.aidev.questions.QuestionImages> questionImages;
     @Autowired private me.asu.aidev.execution.run.ExecutionRuns executionRuns;
@@ -68,19 +52,11 @@ public class WorkerProtocolV1Controller {
     private final TaskExecutionService executions;
     private final ExecutionAttemptRepository attempts;
     private final AiProfileCatalog aiProfiles;
-    @Autowired
-
-    private WorkspaceRegistry workspaceRegistry;
     private me.asu.aidev.output.application.TaskOutputService outputs;
 
     @Autowired
     public void setTaskOutputService(me.asu.aidev.output.application.TaskOutputService outputs) {
         this.outputs = outputs;
-    }
-
-    @Autowired
-    public void setWorkspaceRegistry(WorkspaceRegistry workspaceRegistry) {
-        this.workspaceRegistry = workspaceRegistry;
     }
 
     public WorkerProtocolV1Controller(WorkerService workers,
@@ -112,39 +88,6 @@ public class WorkerProtocolV1Controller {
         } catch (java.util.NoSuchElementException missing) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Worker must register");
         }
-    }
-
-    public record ToolSearch(String query,SharedToolCatalog.Kind kind,String after,Integer limit) {}
-
-    @PostMapping("/workers/{workerId}/tool-catalog/search")
-    public SharedToolCatalog.Page searchToolCatalog(@PathVariable String workerId,
-            @RequestHeader(value="Authorization",required=false) String bearer,@RequestBody ToolSearch request) {
-        if(bearer==null)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Worker credential required for tool discovery");
-        try {authorityBoundary.requireWorker(workerId,true);}
-        catch(SecurityException mismatch) {throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Worker identity mismatch");}
-        var worker=workers.get(new WorkerId(workerId));
-        if(WorkerLiveness.observedStatus(worker.status(),worker.lastHeartbeatAt(),Instant.now())!=WorkerStatus.ACTIVE)
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"An active Worker is required for tool discovery");
-        return sharedTools.search(request.query(),request.kind(),SharedToolCatalog.State.ENABLED,request.after(),
-                request.limit()==null?25:request.limit());
-    }
-
-    @PostMapping("/tasks/{taskId}/shared-tools/discover")
-    public List<SharedToolCatalog.Item> discoverTaskTools(@PathVariable String taskId,
-            @RequestHeader(value="Authorization",required=false) String bearer,
-            @RequestBody me.asu.aidev.execution.guard.GuardContract.Lease lease) {
-        if(bearer==null)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Worker credential required for task tool discovery");
-        try {return sharedToolAccess.discover(taskId,lease);}
-        catch(SecurityException denied) {throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Task tool discovery denied");}
-    }
-
-    @PostMapping("/tasks/{taskId}/shared-tools/invoke")
-    public me.asu.aidev.execution.tools.SharedToolAccess.Result invokeTaskTool(@PathVariable String taskId,
-            @RequestHeader(value="Authorization",required=false) String bearer,
-            @RequestBody me.asu.aidev.execution.tools.SharedToolAccess.Call call) {
-        if(bearer==null)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Worker credential required for tool invocation");
-        try {return sharedToolAccess.invoke(taskId,call);}
-        catch(SecurityException denied) {throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Task tool invocation denied");}
     }
 
     @PostMapping("/workers/{workerId}/drain")
@@ -214,8 +157,6 @@ public class WorkerProtocolV1Controller {
         if(request.report()==null) throw new IllegalArgumentException("Completion report required");
         if(executions.replayedGuardedCompletion(new TaskId(taskId),new WorkerId(required(request.workerId(),"workerId")),new LeaseToken(required(request.leaseToken(),"leaseToken")),workspaceResult,report))
         { handoffs.verifyReplay(request.leaseToken(),request.handoff()); return new CompletionResponse(taskId,List.of(),List.of()); }
-        if (report.verdict() == CompletionVerdict.PASS && priceRepairResults != null)
-            priceRepairResults.requireSubmittedIfRepair(taskId, request.workerId(), request.leaseToken());
         handoffs.record(taskId,request.workerId(),request.leaseToken(),request.handoff());
         TaskCompletionResult result = executions.complete(
                 new TaskId(taskId), new WorkerId(required(request.workerId(), "workerId")),
@@ -243,38 +184,30 @@ public class WorkerProtocolV1Controller {
         boolean direct = me.asu.aidev.work.application.WorkTaskService.direct(task);
         String scope = direct ? locations.directScope(task) : task.subjectId();
         String subject = me.asu.aidev.work.application.WorkTaskService.USER_TASK.equals(task.subjectType()) ? scope : task.subjectId();
-        var fixed=factoryProfiles==null?null:factoryProfiles.read(task);
         var assignedDirectory=direct&&"workspace-work".equals(task.skillRef())?locations.taskLocation(task):null;
         return new ClaimedTaskResponse(task.id().value(),task.type().name(),task.subjectType(),subject,
                 task.requiredCapabilities(),task.skillRef(),task.instruction(),task.instructionRevision(),task.priority().value(),
                 claimed.attemptId().value(),claimed.attemptNo(),lease.token().value(),lease.acquiredAt(),lease.expiresAt(),
-                scope,me.asu.aidev.execution.pricing.ModelPriceRepairDispatch.SUBJECT.equals(task.subjectType()) ? null : locations.forTask(task),"aiw.handoff.v1",
+                scope,locations.forTask(task),"aiw.handoff.v1",
                 claimed.inputs().stream().map(input->new TaskInputResponse(input.taskId().value(),input.taskType().name(),
                     input.completionVerdict()==null?null:input.completionVerdict().name(),input.completionSummary(),input.attemptId(),handoffs.input(input.attemptId()))).toList(),
-                fixed!=null?factoryProfiles.guidance(fixed)
-                    :configurations!=null && configurations.managed(task.id().value())?configurations.binding(task.id().value()).guidance()
-                    :goalPolicy!=null && goalPolicy.managed(task)?goalPolicy.guidance(task,runtimeType)
-                    :direct?aiProfiles.guidance(task.type(),runtimeType,attempts.findPreviousAiAttempt(task.id(),claimed.attemptNo()).orElse(null))
+                direct?aiProfiles.guidance(task.type(),runtimeType,attempts.findPreviousAiAttempt(task.id(),claimed.attemptNo()).orElse(null))
                     :delegatedGuidance(task,runtimeType,claimed.attemptNo()),
                 null,
-                configurations==null?null:configurations.payload(task.id().value(),claimed.attemptId().value()),
                 skillFiles==null?null:skillFiles.payload(task.id().value(),claimed.attemptId().value()),
-                me.asu.aidev.goal.application.GoalImages.merge(
-                    goalPolicy!=null&&goalPolicy.managed(task)?goalPolicy.frozen(task).images():List.of(),
-                    direct||questionImages==null?List.of():questionImages.getObject().forTask(task)),
-                direct ? teamMembers.materials(teamMembers.directAssignment(task.id().value()), List.of())
+                direct||questionImages==null?List.of():questionImages.getObject().forTask(task),
+                direct ? teamMembers.materials(teamMembers.directAssignment(task.id().value()))
                         : List.of(),
                 locations.stoppedAttempts(task),
                 guard.requiredTaskChecks(task),
                 runtimeType.startsWith("openai-agents:")&&task.requiredCapabilities().contains(me.asu.aidev.execution.guard.GuardContract.CAPABILITY)
                         ?executionRuns.previousChecklist(task.id().value(),claimed.attemptId().value(),task.instructionRevision()):List.of(),
-                direct ? assignedDirectory==null||assignedDirectory.temporary()?null:assignedDirectory.location()
-                        : factoryProfiles==null||!"workspace-work".equals(task.skillRef())?null:factoryProfiles.canonicalLocation(task));
+                assignedDirectory==null||assignedDirectory.temporary()?null:assignedDirectory.location());
     }
 
     private AiProfileCatalog.Guidance delegatedGuidance(me.asu.aidev.work.domain.WorkTask task,String runtime,int attempt) {
         var normal=aiProfiles.guidance(task.type(),runtime,attempts.findPreviousAiAttempt(task.id(),attempt).orElse(null));
-        var selected=delegationPolicy==null?normal:delegationPolicy.guidance(task,runtime,normal);
+        var selected=teamMembers==null?normal:teamMembers.guidance(task,normal,false);
         return nativeQuestions==null?selected:nativeQuestions.getObject().pinGuidance(task,runtime,selected);
     }
 
@@ -327,10 +260,9 @@ public class WorkerProtocolV1Controller {
             String planId,String location,String handoffProtocol,List<TaskInputResponse> inputs,
             AiProfileCatalog.Guidance aiGuidance,
             AiPreferences aiPreferences,
-            me.asu.aidev.execution.config.ConfigurationContract.Payload executionConfiguration,
             me.asu.aidev.execution.skills.SkillFileContract.Payload skillFiles,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
-            List<me.asu.aidev.goal.application.GoalImages.Image> modelImages,
+            List<me.asu.aidev.work.application.ImageAttachments.Image> modelImages,
             List<me.asu.aidev.work.domain.TaskMaterial> referenceMaterials,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
             List<String> stoppedAttempts,

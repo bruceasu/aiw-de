@@ -11,9 +11,8 @@ import me.asu.aidev.execution.port.ExecutionAttemptRepository;
 import me.asu.aidev.execution.port.TaskFailureListener;
 import me.asu.aidev.execution.port.TaskExecutionPolicy;
 import me.asu.aidev.execution.port.TaskConcurrencyBudget;
-import me.asu.aidev.knowledge.application.KnowledgeService;
+import me.asu.aidev.worker.application.TeamMembers;
 import me.asu.aidev.work.application.DependencyResolver;
-import me.asu.aidev.work.application.TaskWorkspaceReplacementService;
 import me.asu.aidev.work.application.TaskCompletionResult;
 import me.asu.aidev.work.domain.TaskId;
 import me.asu.aidev.work.domain.TaskState;
@@ -31,11 +30,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class TaskExecutionService {
-    @Autowired
-    private me.asu.aidev.approval.telegram.TelegramAccount telegramAccount;
-    @org.springframework.beans.factory.annotation.Autowired
-    private me.asu.aidev.execution.tools.SharedToolAccess sharedToolAccess;
-    @Autowired private me.asu.aidev.execution.config.FactoryTaskProfiles factoryProfiles;
     @Autowired private me.asu.aidev.authority.AuthorityBoundary workerBoundary;
     private me.asu.aidev.execution.run.NativeRunLifecycle nativeRuns;
     @Autowired public void setNativeRuns(me.asu.aidev.execution.run.NativeRunLifecycle runs) { this.nativeRuns=runs; }
@@ -43,8 +37,6 @@ public class TaskExecutionService {
     @Autowired public void setNativeQuestions(org.springframework.beans.factory.ObjectProvider<me.asu.aidev.questions.NativeQuestions> questions) { this.nativeQuestions=questions; }
     private me.asu.aidev.execution.run.ExecutionRuns executionRuns;
     @Autowired public void setExecutionRuns(me.asu.aidev.execution.run.ExecutionRuns runs) { this.executionRuns=runs; }
-    private me.asu.aidev.execution.config.ExecutionConfigurations configurations;
-    @Autowired public void setExecutionConfigurations(me.asu.aidev.execution.config.ExecutionConfigurations configurations) { this.configurations=configurations; }
     private me.asu.aidev.execution.guard.ExecutionGuard guard;
     private me.asu.aidev.execution.guard.ExecutionYieldService guardedYield;
     @org.springframework.beans.factory.annotation.Autowired
@@ -53,52 +45,30 @@ public class TaskExecutionService {
         if(workerBoundary!=null)workerBoundary.requireWorker(worker.value(),false);
         return new me.asu.aidev.execution.guard.GuardContract.Lease(worker.value(),attempts.findAttemptId(token).orElseThrow().value(),token.value());
     }
-    private me.asu.aidev.authority.AuthorityTaskPolicy authorityPolicy;
-    @org.springframework.beans.factory.annotation.Autowired
-    public void setAuthorityPolicy(me.asu.aidev.authority.AuthorityTaskPolicy policy) { this.authorityPolicy=policy; }
-    private me.asu.aidev.goal.application.GoalTaskPolicy goalPolicy;
-    @Autowired
-    public void setGoalPolicy(me.asu.aidev.goal.application.GoalTaskPolicy policy) { this.goalPolicy = policy; }
     private final WorkTaskRepository tasks;
     private final WorkerRepository workers;
     private final ExecutionAttemptRepository attempts;
     private final DependencyResolver dependencyResolver;
     private final TaskCompletionDispatcher completionDispatcher;
-    private final KnowledgeService knowledge;
+    private final TeamMembers members;
     private final List<TaskFailureListener> failureListeners;
     private final List<TaskExecutionPolicy> executionPolicies;
     private final List<TaskConcurrencyBudget> concurrencyBudgets;
     private final AiProfileCatalog aiProfiles;
     private final Clock clock;
     private final Duration leaseDuration;
-    private me.asu.aidev.authority.ManagedPlanAdmission managedPlans;
-    @Autowired
-    public void setManagedPlanAdmission(me.asu.aidev.authority.ManagedPlanAdmission gate) { this.managedPlans=gate; }
-    private void managedMutation(TaskId taskId) {
-        if(managedPlans!=null) tasks.find(taskId).ifPresent(managedPlans::checkTask);
-    }
-    private void managedSerialization(TaskId taskId) {
-        if(managedPlans!=null) tasks.find(taskId).ifPresent(managedPlans::serializeTask);
-    }
-    private TaskWorkspaceReplacementService workspaceReplacements;
-
-    @Autowired
-    public void setWorkspaceReplacements(TaskWorkspaceReplacementService workspaceReplacements) {
-        this.workspaceReplacements = workspaceReplacements;
-    }
-
     @Autowired
     public TaskExecutionService(WorkTaskRepository tasks,
                                 WorkerRepository workers,
                                 ExecutionAttemptRepository attempts,
                                 DependencyResolver dependencyResolver,
                                 TaskCompletionDispatcher completionDispatcher,
-                                KnowledgeService knowledge,
+                                TeamMembers members,
                                 List<TaskFailureListener> failureListeners,
                                 List<TaskExecutionPolicy> executionPolicies,
                                 List<TaskConcurrencyBudget> concurrencyBudgets,
                                 AiProfileCatalog aiProfiles) {
-        this(tasks, workers, attempts, dependencyResolver, completionDispatcher, knowledge, failureListeners, executionPolicies, concurrencyBudgets, aiProfiles,
+        this(tasks, workers, attempts, dependencyResolver, completionDispatcher, members, failureListeners, executionPolicies, concurrencyBudgets, aiProfiles,
                 Clock.systemUTC(), Duration.ofSeconds(60));
     }
 
@@ -107,7 +77,7 @@ public class TaskExecutionService {
                          ExecutionAttemptRepository attempts,
                          DependencyResolver dependencyResolver,
                          TaskCompletionDispatcher completionDispatcher,
-                         KnowledgeService knowledge,
+                         TeamMembers members,
                          List<TaskFailureListener> failureListeners,
                          List<TaskExecutionPolicy> executionPolicies,
                          List<TaskConcurrencyBudget> concurrencyBudgets,
@@ -119,7 +89,7 @@ public class TaskExecutionService {
         this.attempts = attempts;
         this.dependencyResolver = dependencyResolver;
         this.completionDispatcher = completionDispatcher;
-        this.knowledge = knowledge;
+        this.members = members;
         this.failureListeners = List.copyOf(failureListeners);
         this.executionPolicies = List.copyOf(executionPolicies);
         this.concurrencyBudgets = List.copyOf(concurrencyBudgets);
@@ -141,39 +111,23 @@ public class TaskExecutionService {
         var task = tasks.find(taskId).orElseThrow(() -> new IllegalStateException("task not found: " + taskId.value()));
         if(task.state()==TaskState.CLAIMED && me.asu.aidev.work.application.WorkTaskService.retired(task.subjectType()))
             throw new IllegalStateException("Workflow execution retired");
-        if(authorityPolicy!=null) authorityPolicy.beforeStart(task);
         if(guard!=null) { guard.serialize(taskId.value());guard.starting(taskId.value(),guardLease(workerId,leaseToken)); }
         assertExecutionAllowed(task);
         if (!tasks.lock(taskId)) throw new IllegalStateException("task not found: " + taskId.value());
         task = tasks.find(taskId).orElseThrow();
-        var fixed=factoryProfiles==null?null:factoryProfiles.read(task);
-        if(authorityPolicy!=null) authorityPolicy.starting(task,workerId.value());
-        // Discussion selection is checked below against its frozen backend and member range.
-        if(authorityPolicy!=null && !(goalPolicy!=null&&goalPolicy.managed(task)))
-            authorityPolicy.selection(task,profileId,profileVersion,fixed==null?null:factoryProfiles.guidance(fixed));
+        if(members!=null && aiProfiles.hasPolicy(task.type())) {
+            var candidates=new AiProfileCatalog.Guidance(aiProfiles.version(),aiProfiles.approved(task.type()),null,"");
+            members.verifySelection(task,candidates,false,profileId,profileVersion);
+        }
         if(nativeQuestions!=null && "flexible-plan".equals(task.subjectType())) {
             var runtime=workers.find(workerId).orElseThrow().runtimeType();
-            var approved=fixed==null?aiProfiles.guidance(task.type(),runtime,null):factoryProfiles.guidance(fixed);
-            if(authorityPolicy!=null&&fixed==null)approved=authorityPolicy.guidance(task,runtime,approved);
+            var approved=aiProfiles.guidance(task.type(),runtime,null);
             nativeQuestions.getObject().validateSelection(task,runtime,profileId,profileVersion,approved);
         }
         if (task.state() == TaskState.CLAIMED && attempts.stopRequested(leaseToken, workerId)) {
             throw new IllegalStateException("Worker stop requested before task start; acknowledge stop instead");
         }
-        if(fixed!=null) {
-            var worker=workers.find(workerId).orElseThrow();
-            if(!factoryProfiles.canClaim(task,worker))throw new IllegalStateException("Worker runtime differs from the frozen task profile.");
-            var selection=factoryProfiles.select(fixed,profileId,profileVersion,selectionReason);
-            if(!attempts.attachAiSelection(leaseToken,workerId,selection))throw new IllegalStateException("Cannot attach the frozen task profile.");
-        } else if(configurations!=null && configurations.managed(taskId.value())) {
-            AiSelection selection=configurations.select(taskId.value(),workerId.value(),profileId,profileVersion,selectionReason,attempts.findAttemptId(leaseToken).orElseThrow().value());
-            if(!attempts.attachAiSelection(leaseToken,workerId,selection)) throw new IllegalStateException("Cannot attach prepared AI selection");
-        } else if (goalPolicy != null && goalPolicy.managed(task)) {
-            var worker = workers.find(workerId).orElseThrow(() -> new IllegalStateException("worker not found"));
-            AiSelection selection = goalPolicy.select(task, worker.runtimeType(), profileId, profileVersion, selectionReason);
-            if (selection != null && !attempts.attachAiSelection(leaseToken, workerId, selection))
-                throw new IllegalStateException("cannot attach frozen goal selection");
-        } else if (aiProfiles.hasPolicy(task.type())) {
+        if (aiProfiles.hasPolicy(task.type())) {
             var worker = workers.find(workerId).orElseThrow(() -> new IllegalStateException("worker not found"));
             AiSelection selection = aiProfiles.select(task.type(), worker.runtimeType(),
                     profileId, profileVersion, selectionReason);
@@ -190,7 +144,6 @@ public class TaskExecutionService {
         if (!attempts.transition(leaseToken, ExecutionAttemptState.CLAIMED, ExecutionAttemptState.RUNNING, now, null)) {
             throw new IllegalStateException("execution attempt is not CLAIMED");
         }
-        if(authorityPolicy!=null) authorityPolicy.started(task);
     }
 
     @Transactional
@@ -200,8 +153,7 @@ public class TaskExecutionService {
         var task=tasks.find(taskId).orElseThrow();
         assertExecutionAllowed(task);
         if(!"flexible-plan".equals(task.subjectType()) || !"coding-work-package-executor".equals(task.skillRef())
-                || task.repositoryRef()==null || task.requiredCapabilities().contains("execution-guard-v1")
-                || configurations!=null && configurations.managed(taskId.value()))
+                || task.repositoryRef()==null || task.requiredCapabilities().contains("execution-guard-v1"))
             throw new IllegalStateException("Automatic baseline is available only for native coding tasks");
         boolean first=task.baseRevision()==null;
         if(!tasks.pinBaselineOwned(taskId,workerId,leaseToken,revision,clock.instant()))
@@ -240,7 +192,6 @@ public class TaskExecutionService {
                                   String instruction, String actor, String reason) {
         if(guard!=null && guard.managed(taskId.value())) throw new IllegalStateException("Fixed inputs require a new authorized task, never in-place revision");
         if(nativeRuns!=null&&nativeRuns.boundTask(taskId.value()))throw new IllegalStateException("A bound native Plan keeps its original inputs; use a new Plan for a changed goal");
-        managedMutation(taskId);
         requireAudit(actor, reason);
         if (!tasks.lock(taskId)) throw new IllegalStateException("task not found: " + taskId.value());
         var task = tasks.find(taskId).orElseThrow();
@@ -270,7 +221,6 @@ public class TaskExecutionService {
     @Transactional
     public void requestStop(TaskId taskId, String actor, String reason) {
         if(nativeRuns!=null)nativeRuns.serialize(taskId.value());
-        managedSerialization(taskId);
         requireAudit(actor, reason);
         if (!tasks.lock(taskId)) throw new IllegalStateException("task not found: " + taskId.value());
         var task = tasks.find(taskId).orElseThrow();
@@ -322,7 +272,6 @@ public class TaskExecutionService {
         }
         if(guard!=null && guard.managed(taskId.value())) { guardedYield.stopped(taskId.value(),guardLease(workerId,leaseToken));return; }
         if(guard!=null) { guard.serialize(taskId.value());guard.finishing(taskId.value(),guardLease(workerId,leaseToken),false); }
-        managedSerialization(taskId);
         if (!tasks.lock(taskId)) throw new IllegalStateException("task not found: " + taskId.value());
         var task = tasks.find(taskId).orElseThrow();
         if (attempts.stopAcknowledged(taskId, workerId, leaseToken)) return;
@@ -331,8 +280,6 @@ public class TaskExecutionService {
         }
         var now = clock.instant();
         var attemptId = attempts.findAttemptId(leaseToken).orElseThrow(() -> new IllegalStateException("execution attempt not found"));
-        if (sharedToolAccess != null && task.requiredCapabilities().contains(me.asu.aidev.execution.tools.SharedToolAccess.CAPABILITY))
-            sharedToolAccess.requireSettled(taskId.value());
         if (!attempts.acknowledgeStop(leaseToken, workerId, now)) {
             throw new IllegalStateException("stop was not requested for this Worker attempt");
         }
@@ -346,7 +293,6 @@ public class TaskExecutionService {
         tasks.recordControlEvent(UUID.randomUUID().toString(), taskId, attemptId.value(), "STOP_ACKNOWLEDGED",
                 "worker:" + workerId.value(), "Worker acknowledged stop request", false, now);
         if (cancelled) return;
-        if (workspaceReplacements != null) workspaceReplacements.afterStopAcknowledged(taskId, workerId, leaseToken);
         if(nativeRuns!=null&&nativeRuns.managed(taskId.value(),attemptId.value()))nativeRuns.settled(attemptId.value());
     }
 
@@ -354,7 +300,6 @@ public class TaskExecutionService {
     public void forceRequeue(TaskId taskId, String actor, String reason, boolean warningConfirmed) {
         if(guard!=null && guard.managed(taskId.value())) throw new IllegalStateException("Guarded attempts require actual quiescence and explicit continuation; no force replay");
         if(nativeRuns!=null&&nativeRuns.boundTask(taskId.value()))throw new IllegalStateException("Native controlled runs require actual stop evidence; no force replay");
-        managedMutation(taskId);
         requireAudit(actor, reason);
         if (!tasks.lock(taskId)) throw new IllegalStateException("task not found: " + taskId.value());
         var task = tasks.find(taskId).orElseThrow();
@@ -387,7 +332,6 @@ public class TaskExecutionService {
         releaseOwnedResources(task, lease.workerId(), now);
         tasks.recordControlEvent(UUID.randomUUID().toString(), task.id(), attemptId.value(), action,
                 actor, reason, warningConfirmed, now);
-        if (workspaceReplacements != null) workspaceReplacements.conflictIfPending(task.id(), "lease was requeued before stop acknowledgement");
     }
 
     private void releaseOwnedResources(me.asu.aidev.work.domain.WorkTask task, WorkerId workerId,
@@ -445,8 +389,6 @@ public class TaskExecutionService {
             if (completionReport == null) throw new IllegalArgumentException("Completion report required");
         }
         assertExecutionAllowed(taskBeforeCompletion);
-        if(sharedToolAccess!=null&&taskBeforeCompletion.requiredCapabilities().contains(me.asu.aidev.execution.tools.SharedToolAccess.CAPABILITY))
-            sharedToolAccess.requireSettled(taskId.value());
         if(taskBeforeCompletion.requiredCapabilities().contains(me.asu.aidev.execution.guard.TaskChecks.CAPABILITY)) {
             if(completionReport==null)throw new IllegalStateException("Completion report required for mandatory checks");
             if(completionReport.verdict()==me.asu.aidev.execution.domain.CompletionVerdict.PASS) {
@@ -479,27 +421,21 @@ public class TaskExecutionService {
         if (!attempts.transition(leaseToken, ExecutionAttemptState.RUNNING, ExecutionAttemptState.COMPLETED, null, now)) {
             throw new IllegalStateException("execution attempt is not RUNNING");
         }
-        if (workspaceReplacements != null) workspaceReplacements.conflictIfPending(taskId, "Worker completed before stop acknowledgement");
         if (!workers.releaseCapacity(workerId, now)) {
             throw new IllegalStateException("worker capacity accounting underflow: " + workerId.value());
         }
         releaseConcurrency(taskBeforeCompletion, now);
         var completedTask = tasks.find(taskId)
                 .orElseThrow(() -> new IllegalStateException("completed task not found: " + taskId.value()));
-        knowledge.record(completedTask, completionReport, workspaceResult, now);
         if(nativeRuns!=null&&nativeRuns.managed(taskId.value(),guardLease(workerId,leaseToken).attemptId()))nativeRuns.settled(guardLease(workerId,leaseToken).attemptId());
         if(guard!=null && guard.managed(taskId.value())) {
             guard.deferCompletion(taskId.value(),guardLease(workerId,leaseToken).attemptId(),workspaceResult,completionReport);
             requestGuardedAdvance(guard.context(taskId.value()).planId());
             return new TaskCompletionResult(taskId,List.of(),List.of());
         }
-        knowledge.recordGrowth(completedTask, completionReport, now);
         List<TaskId> generated = completionDispatcher.dispatch(
                 new TaskCompletionContext(completedTask, workspaceResult, completionReport));
         List<TaskId> newlyReady = dependencyResolver.refreshDependents(taskId);
-        if(telegramAccount!=null && me.asu.aidev.work.application.WorkTaskService.direct(completedTask))
-            attempts.findAttemptId(leaseToken).ifPresent(attempt->telegramAccount.enqueue(completedTask,attempt.value(),
-                    completionReport==null?null:completionReport.summary()));
         return new TaskCompletionResult(taskId, newlyReady, generated);
     }
 
@@ -546,7 +482,6 @@ public class TaskExecutionService {
         if (!attempts.transition(leaseToken, ExecutionAttemptState.RUNNING, ExecutionAttemptState.FAILED, null, now)) {
             throw new IllegalStateException("execution attempt is not RUNNING");
         }
-        if (workspaceReplacements != null) workspaceReplacements.conflictIfPending(taskId, "Worker failed before stop acknowledgement");
         if (!workers.releaseCapacity(workerId, now)) {
             throw new IllegalStateException("worker capacity accounting underflow: " + workerId.value());
         }
@@ -561,8 +496,6 @@ public class TaskExecutionService {
         for (TaskFailureListener listener : failureListeners) {
             listener.onFailed(failedTask, failureReason);
         }
-        if(telegramAccount!=null && me.asu.aidev.work.application.WorkTaskService.direct(failedTask))
-            attempts.findAttemptId(leaseToken).ifPresent(attempt->telegramAccount.enqueue(failedTask,attempt.value(),category));
     }
 
     private void assertExecutionAllowed(me.asu.aidev.work.domain.WorkTask task) {
@@ -595,9 +528,6 @@ public class TaskExecutionService {
         for(var pending:guard.completions(plan)) {
             var id=new TaskId(String.valueOf(pending.get("task_id")));guard.serialize(id.value());
             var task=tasks.find(id).orElseThrow();
-            // A settled standalone Task has no further steps under its own budget. Its result
-            // can unlock a separate Task even when there is no exposure left for a new attempt.
-            if(!me.asu.aidev.work.application.WorkTaskService.direct(task) && !guard.mayAdvance(id.value())) return;
             String attempt=String.valueOf(pending.get("attempt_id"));
             guard.completionApplied(attempt);
             if(!guard.latestAttempt(id.value(),attempt)) continue;
@@ -608,7 +538,6 @@ public class TaskExecutionService {
                 if(task.state()!=TaskState.COMPLETED) throw new IllegalStateException("Deferred completion is not a completed task");
                 var workspace=guard.decode((String)pending.get("workspace_json"),WorkspaceResult.class);
                 var report=guard.decode((String)pending.get("report_json"),CompletionReport.class);
-                knowledge.recordGrowth(task,report,task.updatedAt());
                 completionDispatcher.dispatch(new TaskCompletionContext(task,workspace,report));
                 dependencyResolver.refreshDependents(id);
             }

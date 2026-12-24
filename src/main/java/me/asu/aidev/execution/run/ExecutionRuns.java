@@ -405,9 +405,7 @@ public class ExecutionRuns {
         repo.jdbc().update("INSERT INTO execution_stop_evidence VALUES(?,?)",input.attemptId(),json);
         repo.jdbc().update("UPDATE execution_attempt SET stop_requested_at_epoch_ms=COALESCE(stop_requested_at_epoch_ms,?) WHERE id=?",System.currentTimeMillis(),input.attemptId());
         var lease=new GuardContract.Lease((String)row.get("worker_id"),input.attemptId(),(String)row.get("lease_token"));
-        boolean planControl=repo.jdbc().queryForObject("SELECT COUNT(*) FROM flexible_workflow_control WHERE plan_id=? AND task_id=? AND status='PENDING_STOP'",Long.class,basis.planId(),task)>0;
-        if(planControl)tasks.getObject().acknowledgeStop(new TaskId(task),new me.asu.aidev.worker.domain.WorkerId(lease.workerId()),new me.asu.aidev.execution.domain.LeaseToken(lease.leaseToken()));
-        else nativeLifecycle.cancelled(task,lease);
+        nativeLifecycle.cancelled(task,lease);
         repo.audit("PLAN:"+basis.planId(),null,input.attemptId(),boundary.human(),"NATIVE_PROCESS_STOP_CONFIRMED",json);
         return view(session(task,input.attemptId()));
     }

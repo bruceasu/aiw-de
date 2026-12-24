@@ -35,8 +35,4 @@ def child_environment(environment=None):
     for name in tuple(result):
         if name.upper().startswith("AIWDE_"):
             result.pop(name)
-    if result.get("AIW_MODEL_WORKER_PROOF"):
-        for name in ("AIW_MODEL_WORKER_PROOF", "AIW_WORKER_TOKEN", "AIW_MODEL_CREDENTIAL_KEY", "AIDEV_MODEL_AUTH_KEY",
-                     "SPRING_APPLICATION_JSON", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "JAVA_OPTS", "MAVEN_OPTS"):
-            result.pop(name, None)
     return result

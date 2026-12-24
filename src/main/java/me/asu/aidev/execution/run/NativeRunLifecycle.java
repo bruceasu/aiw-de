@@ -23,7 +23,7 @@ public class NativeRunLifecycle {
         if(boundTask(task))boundary.lock();
     }
     public boolean boundTask(String task) {
-        return !guard.managed(task)&&!repo.jdbc().queryForList("SELECT t.id FROM work_task t JOIN plan_run_owner p ON p.plan_id=t.subject_id WHERE t.id=? AND t.subject_type='flexible-plan'",String.class,task).isEmpty();
+        return false;
     }
     public boolean managed(String task,String attempt) {
         return !guard.managed(task)&&!repo.jdbc().queryForList("SELECT attempt_id FROM execution_run_session WHERE task_id=? AND attempt_id=?",String.class,task,attempt).isEmpty();
@@ -40,8 +40,7 @@ public class NativeRunLifecycle {
     }
     public boolean cancellation(String task,String attempt) {
         if(!managed(task,attempt)||repo.jdbc().queryForObject("SELECT COUNT(*) FROM execution_run_command WHERE attempt_id=? AND action='CANCEL' AND status IN ('ACCEPTED','RECEIVED','APPLIED')",Long.class,attempt)==0)return false;
-        // Whole-Plan stop/jump retains its authoritative callback, even after a run CANCEL.
-        return repo.jdbc().queryForObject("SELECT COUNT(*) FROM flexible_workflow_control c JOIN work_task t ON t.id=c.task_id AND t.subject_id=c.plan_id WHERE t.id=? AND c.status='PENDING_STOP'",Long.class,task)==0;
+        return true;
     }
     /** Caller holds the authority/task transaction. A native question is not a completed task. */
     public void yielded(String task,GuardContract.Lease lease) {

@@ -17,7 +17,7 @@ class WorkerAccessTest {
     @TempDir Path directory;
     @Test void boundCredentialsAreHashedAndRevocableWithoutLosingIdentity(){
         var data=new DriverManagerDataSource("jdbc:sqlite:"+directory.resolve("worker.db"));
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V49__worker_access_credentials.sql")).execute(data);
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V1__initial_schema.sql")).execute(data);
         var jdbc=new JdbcTemplate(data);var access=new WorkerAccess(jdbc);
         var input=new WorkerAccess.Create(UUID.randomUUID().toString(),"remote-coder","Development laptop");
         var issued=access.create("web:admin",input);

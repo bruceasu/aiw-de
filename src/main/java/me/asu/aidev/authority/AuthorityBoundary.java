@@ -15,12 +15,19 @@ public class AuthorityBoundary {
     private final ThreadLocal<String> human=new ThreadLocal<>();
     private final ThreadLocal<String> worker=new ThreadLocal<>();
     private final ThreadLocal<Boolean> completion=new ThreadLocal<>();
-    @org.springframework.beans.factory.annotation.Autowired
-    private org.springframework.beans.factory.ObjectProvider<ManagedPlanAdmission> manager;
     public record Principal(String owner,String worker,long generation,boolean enabled) {}
     public AuthorityBoundary(AuthorityRepository repo) { this.repo=repo; }
     public String boot() { return boot; }
-    public void lock() { repo.jdbc().update("UPDATE authority_lock SET version=version WHERE id=1"); }
+    public void lock() { repo.jdbc().update("UPDATE authority_metadata SET human_auth_required=human_auth_required WHERE id=1"); }
+    public void lockAgent(String id) {
+        repo.jdbc().update("UPDATE authority_identity SET generation=generation WHERE worker_id=?",id);
+    }
+    public void requireCurrentAgent(Principal agent) {
+        if(repo.jdbc().queryForObject("""
+                SELECT COUNT(*) FROM authority_identity WHERE worker_id=? AND owner_id=? AND generation=? AND status<>'REVOKED'
+                """,Long.class,agent.worker(),agent.owner(),agent.generation())!=1)
+            throw new SecurityException("Secretary identity changed");
+    }
     public boolean delegated() { return current.get()!=null; }
     public Principal principal() { return Objects.requireNonNull(current.get(),"Authenticated platform action context required"); }
     public Principal optionalPrincipal() { return current.get(); }
@@ -35,46 +42,40 @@ public class AuthorityBoundary {
         try { return action.get(); } finally { if(previous==null) current.remove();else current.set(previous); }
     }
     public boolean humanAuthRequired() { return Boolean.TRUE.equals(repo.jdbc().queryForObject("SELECT human_auth_required FROM authority_metadata WHERE id=1",Boolean.class)); }
-    public void requireMigrationSafeInstallation() {
-        // Legacy private records remain sealed. They do not authorize or block a new Agent.
-    }
     public String instance() {
-        lock();
+        String currentId=repo.jdbc().queryForObject("SELECT instance_id FROM authority_metadata WHERE id=1",String.class);
+        if(currentId!=null) return currentId;
         repo.jdbc().update("UPDATE authority_metadata SET instance_id=? WHERE id=1 AND instance_id IS NULL",UUID.randomUUID().toString());
         return repo.jdbc().queryForObject("SELECT instance_id FROM authority_metadata WHERE id=1",String.class);
     }
     public Principal authenticate(String worker,String credential) {
         if(worker==null || credential==null) throw new SecurityException("Dedicated Agent credential required");
-        var rows=repo.jdbc().queryForList("SELECT owner_id,key_hash,generation,enabled_boot FROM authority_identity WHERE worker_id=? AND identity_kind='AGENT'",worker);
+        var rows=repo.jdbc().queryForList("SELECT owner_id,key_hash,generation,status FROM authority_identity WHERE worker_id=? AND status<>'REVOKED'",worker);
         if(rows.size()!=1 || !MessageDigest.isEqual(AuthorityRepository.hash(credential).getBytes(StandardCharsets.US_ASCII),
                 String.valueOf(rows.getFirst().get("key_hash")).getBytes(StandardCharsets.US_ASCII)))
             throw new SecurityException("Invalid Agent identity");
         var row=rows.getFirst();
-        return new Principal(String.valueOf(row.get("owner_id")),worker,((Number)row.get("generation")).longValue(),boot.equals(row.get("enabled_boot")));
+        return new Principal(String.valueOf(row.get("owner_id")),worker,((Number)row.get("generation")).longValue(),"ENABLED".equals(row.get("status")));
     }
     public boolean processBoot(String worker,String boot) {
-        return boot!=null && repo.jdbc().queryForObject("SELECT COUNT(*) FROM authority_identity WHERE worker_id=? AND identity_kind='AGENT' AND worker_boot=?",Long.class,worker,boot)==1;
+        return boot!=null && repo.jdbc().queryForObject("SELECT COUNT(*) FROM authority_identity WHERE worker_id=? AND status<>'REVOKED' AND worker_boot=?",Long.class,worker,boot)==1;
     }
     public String agentApprovalState(String worker) {
-        var states=repo.jdbc().queryForList("SELECT approval_state FROM authority_identity WHERE worker_id=? AND identity_kind='AGENT'",String.class,worker);
-        return states.size()==1?states.getFirst():"UNKNOWN";
+        var states=repo.jdbc().queryForList("SELECT status FROM authority_identity WHERE worker_id=? AND status<>'REVOKED'",String.class,worker);
+        return states.size()==1?approvalState(states.getFirst()):"UNKNOWN";
     }
-    public void changing(String target) {
+    static String approvalState(String status) {
+        return "ENABLED".equals(status) || "DISABLED".equals(status) ? "APPROVED" : status;
+    }
+    public void requireHumanMutation() {
         lock();
-        if(Boolean.TRUE.equals(completion.get())) return;
-        if(!delegated() && humanAuthRequired() && human()==null) throw new SecurityException("Current authenticated human required for administrative writes");
-        if(delegated()) return;
-        repo.jdbc().update("UPDATE authority_target SET generation=generation+1,paused=TRUE WHERE target_key=? OR substr(target_key,1,?)=?",target,(target+":").length(),target+":");
-        if(target.startsWith("PLAN:")) repo.jdbc().update("UPDATE authority_managed_plan SET paused=TRUE,generation=generation+1 WHERE plan_id=?",target.substring(5));
+        if(!Boolean.TRUE.equals(completion.get()) && !delegated() && humanAuthRequired() && human()==null)
+            throw new SecurityException("Current authenticated account required for administrative writes");
     }
-    public boolean managedPlan(String plan) { return manager.getObject().managed(plan); }
-    public void allowHumanTask(String task) { if(human()!=null && !delegated()) manager.getObject().humanTask(task); }
-    public void beforeHumanTaskReplacement(String task) { if(human()!=null && !delegated()) manager.getObject().checkReplacement(task); }
     public void registered(String worker) {
         lock();
         if(repo.jdbc().queryForObject("SELECT COUNT(*) FROM authority_identity WHERE worker_id=?",Long.class,worker)>0)
             throw new SecurityException("Agent identity cannot register as a lease Worker");
-        repo.jdbc().update("UPDATE authority_target SET generation=generation+1,paused=TRUE WHERE target_key=?","WORKER:"+worker);
     }
     public <T> T completionScope(Supplier<T> operation) {
         Boolean previous=completion.get();completion.set(true);

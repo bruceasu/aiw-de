@@ -124,19 +124,6 @@ def collect(request):
     return result, base64.b64encode(content).decode("ascii")
 
 
-def fetch_page(request):
-    if not isinstance(request, dict) or set(request) != {"protocol", "provider", "sourceUrl"}:
-        raise ValueError("INVALID_REQUEST")
-    if request["protocol"] != "aiw.price-page-fetch-request.v1":
-        raise ValueError("INVALID_REQUEST")
-    module, _ = _load(request["provider"])
-    try:
-        content, observed, _final_url = module.fetch(request["sourceUrl"])
-    except module.SourceFetchError as error:
-        raise FetchFailed("PUBLIC_SOURCE_UNAVAILABLE") from error
-    return content, observed
-
-
 def main():
     try:
         raw = sys.stdin.buffer.read(MAX_REQUEST + 1)
@@ -145,18 +132,10 @@ def main():
         request = json.loads(raw, object_pairs_hook=_unique)
         if isinstance(request, dict) and request.get("protocol") == "aiw.price-collector-request.v1":
             result, content = collect(request)
-        elif isinstance(request, dict) and request.get("protocol") == "aiw.price-page-fetch-request.v1":
-            content, observed = fetch_page(request)
-            result = {"sourceUrl": request["sourceUrl"], "observedMs": observed}
-            content = base64.b64encode(content).decode("ascii")
         else:
             result, content = execute(request), None
-        page_fetch = isinstance(request, dict) and request.get("protocol") == "aiw.price-page-fetch-request.v1"
-        response = json.dumps({"protocol": "aiw.price-parser-response.v1", "state": "PAGE" if page_fetch else "OBSERVED",
-                               "observation": None if page_fetch else result,
-                               "sourceUrl": result.get("sourceUrl") if page_fetch else None,
-                               "observedMs": result.get("observedMs") if page_fetch else None,
-                               "contentBase64": content},
+        response = json.dumps({"protocol": "aiw.price-parser-response.v1", "state": "OBSERVED",
+                               "observation": result, "contentBase64": content},
                               ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode("ascii")
         if len(response) > MAX_RESPONSE:
             raise ValueError("INVALID_RESPONSE_SIZE")

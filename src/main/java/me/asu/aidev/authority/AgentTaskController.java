@@ -32,8 +32,7 @@ public class AgentTaskController {
 
     private final AuthorityRepository repo;
     private final AuthorityBoundary boundary;
-    private final ActionAdmissionService admission;
-    private final BusinessActionPermissions permissions;
+    private final AuthorityGrantService grants;
     private final WorkTaskService work;
     private final WorkTaskRepository tasks;
     private final ExecutionAttemptRepository attempts;
@@ -44,13 +43,11 @@ public class AgentTaskController {
     public record View(String requestId, String taskId, String platformInstanceId, String ownerId, String agentId,
                        TaskState state, long version, String summary, String taskPath) {}
 
-    public AgentTaskController(AuthorityRepository repo, AuthorityBoundary boundary, ActionAdmissionService admission,
-                               BusinessActionPermissions permissions, WorkTaskService work, WorkTaskRepository tasks,
+    public AgentTaskController(AuthorityRepository repo, AuthorityBoundary boundary, AuthorityGrantService grants, WorkTaskService work, WorkTaskRepository tasks,
                                ExecutionAttemptRepository attempts) {
         this.repo = repo;
         this.boundary = boundary;
-        this.admission = admission;
-        this.permissions = permissions;
+        this.grants = grants;
         this.work = work;
         this.tasks = tasks;
         this.attempts = attempts;
@@ -71,7 +68,6 @@ public class AgentTaskController {
 
         var agent = connection.agent();
         var taskId = new TaskId("task-"+UUID.randomUUID());
-        String permission = permissions.consumeTaskCreation(agent, input.requestId(), taskId.value());
         String actor = repo.actor(agent.owner());
         String instruction = input.instruction();
         if (input.acceptance() != null) instruction += "\n\nAcceptance criteria:\n"+input.acceptance();
@@ -80,10 +76,11 @@ public class AgentTaskController {
         var task = boundary.as(agent, () -> work.create(command));
         repo.jdbc().update("""
                 INSERT INTO agent_task_receipt(instance_id, owner_id, agent_id, request_id, request_digest,
-                                               task_id, permission_id, created_ms)
-                VALUES(?,?,?,?,?,?,?,?)
+                                               task_id, created_ms)
+                VALUES(?,?,?,?,?,?,?)
                 """, connection.instance(), agent.owner(), agent.worker(), input.requestId(), digest, taskId.value(),
-                permission, System.currentTimeMillis());
+                System.currentTimeMillis());
+        repo.auditAsSecretary(actor,agent.worker(),"TASK:"+taskId.value(),input.requestId(),"SECRETARY_TASK_CREATED","Task created");
         return view(connection, input.requestId(), task);
     }
 
@@ -98,7 +95,7 @@ public class AgentTaskController {
     @Transactional
     public View byRequest(HttpServletRequest request, @PathVariable String requestId) {
         var connection = authenticate(request);
-        ActionPermissionContract.uuid(requestId);
+        requireRequestId(requestId);
         return view(connection, findReceipt(connection, requestId, true).orElseThrow());
     }
 
@@ -107,11 +104,17 @@ public class AgentTaskController {
         if (!(request.getAttribute("authorityPrincipal") instanceof AuthorityBoundary.Principal agent)) {
             throw new SecurityException("Authenticated Agent required");
         }
-        admission.enabled(agent);
+        boundary.lockAgent(agent.worker());
+        grants.enabledActor(agent);
         if (!boundary.processBoot(agent.worker(), request.getHeader("X-AIW-Agent-Boot"))) {
             throw new SecurityException("Current Agent process required");
         }
         return new Connection(agent, boundary.instance());
+    }
+
+    private static void requireRequestId(String value) {
+        if(value==null || !UUID.fromString(value).toString().equals(value))
+            throw new IllegalArgumentException("Canonical request UUID required");
     }
 
     private Create decode(String raw) {
@@ -121,7 +124,7 @@ public class AgentTaskController {
             throw new IllegalArgumentException("Expected an ordinary text Task request");
         }
         String requestId = json.path("requestId").textValue();
-        ActionPermissionContract.uuid(requestId);
+        requireRequestId(requestId);
         String instruction = text(json.get("instruction"), 8000);
         if (instruction == null) throw new IllegalArgumentException("Task instruction required");
         return new Create(requestId, instruction, text(json.get("acceptance"), 2000));

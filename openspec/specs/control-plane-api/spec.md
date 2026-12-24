@@ -26,7 +26,7 @@ Every business page under `/ui` and `/ui/**` SHALL require a real signed-in brow
 ## Requirements
 
 ### Requirement: Configuration preparation and capability snapshots
-The closed human `/api/r1/authority/execution-configurations/` routes SHALL govern registered declarative assets, candidate proposal/version save, preparation and owned state. Current session, CSRF, owner and operator checks SHALL apply. Worker capability registration SHALL use the machine-token route `/api/r1/worker-protocol/v1/workers/{workerId}/configuration`; ordinary lease claim SHALL atomically persist the selected capability snapshot. The optional `executionConfiguration` payload SHALL preserve the legacy task contract when absent.
+The human `/api/r1/authority/execution-configurations/` routes SHALL govern declared assets, candidate versions and owned state under account, CSRF and role checks. Worker capability registration SHALL use the machine-token route `/api/r1/worker-protocol/v1/workers/{workerId}/configuration`. Lease claim SHALL return the task's fixed Skills and input records.
 
 #### Scenario: Candidate tries to add an executable tool
 - **WHEN** a generated declaration includes unknown fields, unregistered references or tools outside the fixed catalog

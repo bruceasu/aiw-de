@@ -20,7 +20,6 @@ class ModelUsageViewTest {
         db.execute("CREATE TABLE work_task(id TEXT PRIMARY KEY,subject_type TEXT,subject_id TEXT)");
         db.execute("CREATE TABLE execution_context(task_id TEXT,plan_id TEXT)");
         db.execute("CREATE TABLE execution_policy(plan_id TEXT,owner_id TEXT)");
-        db.execute("CREATE TABLE flexible_workflow_plan(id TEXT,created_by TEXT)");
         db.execute("""
             CREATE TABLE model_usage_request(attempt_id TEXT,request_id TEXT,task_id TEXT,worker_id TEXT,
               provider TEXT,model TEXT,protocol TEXT,purpose TEXT,connection_kind TEXT,price_scope TEXT,
@@ -32,8 +31,9 @@ class ModelUsageViewTest {
               currency TEXT,cost_micros BIGINT,snapshot_id TEXT,rule_id TEXT,calculated_ms BIGINT)
             """);
         db.update("INSERT INTO authority_owner VALUES (?,?),(?,?)", "owner-a", "alice", "owner-b", "bob");
-        db.update("INSERT INTO flexible_workflow_plan VALUES (?,?),(?,?)", "plan-a", "alice", "plan-b", "bob");
-        db.update("INSERT INTO work_task VALUES (?,?,?),(?,?,?)", "task-a", "flexible-plan", "plan-a", "task-b", "flexible-plan", "plan-b");
+        db.update("INSERT INTO work_task VALUES (?,?,?),(?,?,?)", "task-a", "user-task", "alice", "task-b", "user-task", "bob");
+        db.update("INSERT INTO execution_policy VALUES (?,?),(?,?)", "plan-a", "owner-a", "plan-b", "owner-b");
+        db.update("INSERT INTO execution_context VALUES (?,?),(?,?)", "task-a", "plan-a", "task-b", "plan-b");
         usage("attempt-a", "request-a", "task-a", 100L, 20L, 10L, "API_KEY");
         usage("attempt-a", "request-b", "task-a", 50L, null, 2L, "CHATGPT");
         usage("attempt-b", "request-c", "task-b", 999L, 0L, 7L, "API_KEY");

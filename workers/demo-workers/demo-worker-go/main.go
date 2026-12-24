@@ -175,7 +175,6 @@ func chooseAIProfile(g *AIGuidance, runtime string) (*NamedAIProfile, string, er
 type GitWorkspace struct {
     handoffInputs []PlanManifest
     planRoot string
-    planRelease func()
     ctx context.Context
     recorder *AttemptEvidence
     owned bool
@@ -320,8 +319,6 @@ func executeTask(parent context.Context, slot int, client *Client, task ClaimedT
     sessionID := ""
     lost, stopRequested, publicationStarted, reporting, started, finished, cleaned, uncertain := false, false, false, false, false, false, false, false
     runtimeStopped := false
-    var releaseWorkspace func()
-    defer func() { if releaseWorkspace != nil && !uncertain { releaseWorkspace() } }()
     phase := "TOOL_ERROR"
     stopHeartbeat := make(chan struct{})
     heartbeatDone := make(chan struct{})
@@ -367,7 +364,6 @@ func executeTask(parent context.Context, slot int, client *Client, task ClaimedT
 
         var e2 error
         workspace, e2 = materializeWorkspace(runCtx, cfg, task, evidence); if e2 != nil { return e2 }
-        release, e := lockWorkspace(runCtx, workspace.cwd); if e != nil { return e }; releaseWorkspace = release
         baseline := ""
         if cfg.Profile.ReadOnly { baseline, e = workspaceDigest(runCtx, workspace.cwd); if e != nil { return e } }
         cfg.FallbackWorkspace = workspace.cwd
@@ -597,7 +593,6 @@ func fetchPublishedInputs(ctx context.Context, repositoryRoot string, task Claim
 }
 
 func (w *GitWorkspace) cleanup() error {
-    if w!=nil && w.planRelease!=nil { w.planRelease() }
     return nil
 }
 func gitText(cwd string, args ...string) (string, error) {

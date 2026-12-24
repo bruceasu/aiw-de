@@ -30,13 +30,10 @@ public class WorkerWorkView {
         LEFT JOIN execution_context x ON x.task_id=t.id
         LEFT JOIN execution_policy p ON p.plan_id=x.plan_id
         LEFT JOIN authority_owner o ON o.id=p.owner_id
-        LEFT JOIN flexible_workflow_plan f ON t.subject_type='flexible-plan' AND f.id=t.subject_id
-        LEFT JOIN workflow_execution w ON w.id=f.id
         LEFT JOIN execution_run_session s ON s.attempt_id=a.id
-        LEFT JOIN worker_team_task mt ON mt.task_id=t.id
-        LEFT JOIN worker_team_assignment ma ON ma.run_id=mt.run_id AND ma.node_key=mt.node_key
+        LEFT JOIN task_member_assignment ma ON ma.task_id=t.id
         LEFT JOIN worker_team_member tm ON tm.id=ma.member_id
-        WHERE a.worker_id IN (%s) AND (o.actor=? OR f.created_by=?)
+        WHERE a.worker_id IN (%s) AND (o.actor=? OR (t.subject_type='user-task' AND t.subject_id=?))
           AND ((t.current_worker_id=a.worker_id AND t.lease_token=a.lease_token)
             OR t.state='WAITING_INPUT')
         """;
@@ -57,7 +54,7 @@ public class WorkerWorkView {
         var work=actor==null?List.<Map<String,Object>>of():db.jdbc().queryForList("""
             SELECT a.id AS attempt_id,a.worker_id,a.state AS attempt_state,a.attempt_no,
               a.ai_runtime,a.ai_provider,a.ai_model,a.ai_effort,t.id AS task_id,t.instruction,t.skill_ref,
-              t.state AS task_state,COALESCE(x.plan_id,f.id) AS plan_id,w.run_json,f.spec_json AS plan_spec_json,
+              t.state AS task_state,x.plan_id AS plan_id,
               CASE WHEN t.lease_token=a.lease_token THEN t.lease_expires_at_epoch_ms END AS lease_expires_at,
               tm.id AS member_id,tm.name AS member_name,
               s.phase,s.instruction_revision,s.revision AS run_revision,s.last_contact_ms,
@@ -68,16 +65,8 @@ public class WorkerWorkView {
         for(var item:work) {
             if(item.get("lease_expires_at") instanceof Number expires&&expires.longValue()<=observedAt)
                 item.put("display_state","INTERRUPTED");
-            Object json=item.remove("run_json");
-            Object planSpec=item.remove("plan_spec_json");item.put("unified",json!=null);
-            if(json instanceof String value) {
-                var run=db.decode(value,Map.class);
-                if(run.get("spec") instanceof Map<?,?> spec)item.put("plan_title",spec.get("title"));
-            } else if(planSpec instanceof String value) {
-                var spec=db.decode(value,Map.class);
-                if(spec.get("goal") instanceof String goal)item.put("plan_title",goal.substring(0,Math.min(160,goal.length())));
-            }
             String instruction=(String)item.get("instruction");
+            item.put("plan_title",instruction==null?item.get("task_id"):instruction.substring(0,Math.min(160,instruction.length())));
             item.put("title",instruction==null?item.get("task_id"):instruction.substring(0,Math.min(120,instruction.length())));
             if(instruction!=null&&instruction.length()>12000){item.put("instruction",instruction.substring(0,12000));item.put("instruction_truncated",true);}
             byAttempt.put((String)item.get("attempt_id"),item);

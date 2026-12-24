@@ -1,7 +1,10 @@
 (() => {
   'use strict';
   const host=document.querySelector('[data-team-members]');if(!host)return;
-  const $=s=>host.querySelector(s),form=$('[data-team-form]'),factory=host.dataset.teamMode==='factory';
+  const $=s=>host.querySelector(s);
+  const form=$('[data-team-form]'),detail=$('[data-team-detail]'),feedback=$('[data-team-status]');
+  const fields=form.querySelector('[data-team-fields]');
+  const formField=s=>form.querySelector(s);
   const root='/api/r1/team-members',csrf=document.querySelector('meta[name="csrf-token"]').content;
   const skillHistories=new Map();
   const openSkillPanels=new Set();
@@ -9,8 +12,13 @@
   const node=(tag,value,cls)=>{const n=document.createElement(tag);if(value!=null)n.textContent=value;if(cls)n.className=cls;return n;};
   const raw=(tag,value,cls)=>{const n=node(tag,value,cls);n.dataset.i18nSkip='';return n;};
   let data=null,editing=null,detailId=null,busy=false,loading=false,references=[],experiences=[];const histories=new Map();
-  function translate(){host.querySelectorAll('[data-team-label]').forEach(n=>n.textContent=t(n.dataset.teamLabel));}
-  let statusMessage='';
+  function translate(){
+    for(const root of [host,form,detail]){
+      if(root!==host&&host.contains(root))continue;
+      root.querySelectorAll('[data-team-label]').forEach(n=>n.textContent=t(n.dataset.teamLabel));
+    }
+  }
+  let statusMessage='',focusNameOnUnlock=false;
   const reviewDialog=$('[data-team-reviews]');
   function status(value){
     if(reviewDialog.open){
@@ -18,12 +26,20 @@
       if(value)notice.scrollIntoView({block:'nearest'});
       return;
     }
-    statusMessage=value;$('[data-team-status]').textContent=t(value);
+    statusMessage=value;feedback.textContent=t(value);
   }
   function controls(){
-    host.querySelectorAll('button').forEach(b=>{if(!b.closest('[data-team-patrol]'))b.disabled=busy||loading;});
-    reviewDialog.querySelectorAll('input,select,textarea').forEach(field=>field.disabled=busy||loading);
-    $('[data-team-fields]').disabled=busy||loading;
+    const locked=busy||loading;
+    host.querySelectorAll('button').forEach(button=>{
+      if(!fields.contains(button)&&!button.closest('[data-team-patrol]'))button.disabled=locked;
+    });
+    if(!host.contains(detail))detail.querySelectorAll('button').forEach(button=>button.disabled=locked);
+    reviewDialog.querySelectorAll('input,select,textarea').forEach(field=>field.disabled=locked);
+    fields.disabled=locked;
+    if(!locked&&focusNameOnUnlock){
+      focusNameOnUnlock=false;
+      if(editing&&!form.hidden)form.elements.name.focus({preventScroll:true});
+    }
   }
   async function request(path='',body,timeout=20000,base=root){
     let response;
@@ -38,13 +54,12 @@
   function showMember(member){
     detailId=member.id;
     render();
-    const detail=$('[data-team-detail]');
     if(window.aiwDesktopWindow)window.aiwDesktopWindow.open(detail,{title:member.name,recordTitle:true,icon:'workers',onClose:()=>{detailId=null;render();}});
     else detail.focus();
   }
   function render(){
     if(!data)return;
-    const list=$('[data-team-list]'),detail=$('[data-team-detail]');
+    const list=$('[data-team-list]');
     const search=$('[data-team-search]').value.trim().toLocaleLowerCase();
     const members=data.members.filter(member=>[member.name,member.purpose,...member.skills].some(value=>value.toLocaleLowerCase().includes(search)));
     const selected=data.members.find(member=>member.id===detailId);
@@ -82,19 +97,17 @@
       const selectedHistory=skillHistories.get(member.id);if(selectedHistory&&member.skills.includes(selectedHistory.ref))renderSkillHistory(skillPanel,member,selectedHistory);else if(selectedHistory)skillHistories.delete(member.id);
       skillPanel.open=openSkillPanels.has(member.id);skillPanel.ontoggle=()=>{if(skillPanel.open)openSkillPanels.add(member.id);else openSkillPanels.delete(member.id);};
       card.append(skillPanel);
-      const work=data.work.filter(w=>w.member_id===member.id),runs=data.runs.filter(r=>r.member_id===member.id),seen=new Set();
-      if(!work.length&&!runs.length)card.append(node('p',t('No assigned work in this snapshot'),'help'));
+      const work=data.work.filter(w=>w.member_id===member.id);
+      if(!work.length)card.append(node('p',t('No assigned work in this snapshot'),'help'));
       for(const item of work.slice(0,3)){
         const state=['CLAIMED','RUNNING','YIELDING'].includes(item.state)?'Running':item.state==='WAITING_INPUT'?'Waiting':'Ready';
-        const link=node('a',t(state)+' · '+item.title);link.href=item.goal_id?'/ui/discussions/goal?goal='+encodeURIComponent(item.goal_id)
-          :item.run_id?'/ui/tasks?execution='+encodeURIComponent(item.run_id):'/ui/tasks?task='+encodeURIComponent(item.task_id);link.dataset.i18nSkip='';card.append(link);if(item.run_id)seen.add(item.run_id);
+        const link=node('a',t(state)+' · '+item.title);link.href='/ui/tasks?task='+encodeURIComponent(item.task_id);link.dataset.i18nSkip='';card.append(link);
         if(item.last_heartbeat_at_epoch_ms&&data.observedAt-item.last_heartbeat_at_epoch_ms>90000)card.append(node('p',t('Connection issue; process state is unconfirmed'),'help'));
       }
-      for(const run of runs.filter(r=>!seen.has(r.run_id)).slice(0,3)){const link=node('a',t('Linked workflow')+' · '+run.run_id);link.href='/ui/tasks?execution='+encodeURIComponent(run.run_id);card.append(link);}
       if(work.length>3)card.append(node('p',t('Current work shown')+': 3 / '+work.length,'help'));
       const actions=node('div',null,'workers-heading');
       actions.append(button('Review outcomes',()=>openReviews(member)));
-      if(factory && member.state==='ACTIVE'){
+      if(member.state==='ACTIVE'){
         const trial=raw('a','用此角色建立任务','btn primary');
         trial.href='/ui/tasks?member='+encodeURIComponent(member.id)+'#task-create';
         actions.prepend(trial);
@@ -120,9 +133,9 @@
     if(evidence.reported===review.humanVerdict)return 'Agreement';
     return evidence.reported==='PASS'?'False pass':'False repair';
   }
-  function reviewLink(runId,label,taskId){
+  function reviewLink(taskId,label){
     const link=raw('a',label);
-    link.href=taskId?'/ui/tasks?task='+encodeURIComponent(taskId):'/ui/tasks?execution='+encodeURIComponent(runId);
+    link.href='/ui/tasks?task='+encodeURIComponent(taskId);
     link.target='_blank';link.rel='noopener';
     return link;
   }
@@ -187,9 +200,9 @@
     const {evidence:e,review}=item;
     const failed=e.reported==='FAILED',archived=reviewing.member.state==='ARCHIVED';
     const heading=node('div',null,'workers-heading'),source=node('details',null,'review-source'),ids=node('dl');
-    heading.append(raw('h3',[e.node,t('Attempt')+' #'+e.attemptNo].filter(Boolean).join(' · ')),
-      reviewLink(e.runId,t('Open execution')+' ↗',e.runId?null:e.taskId));
-    for(const [label,value] of [['Workflow ID',e.runId],['Task ID',e.taskId],['Attempt ID',e.attemptId],
+    heading.append(raw('h3',t('Attempt')+' #'+e.attemptNo),
+      reviewLink(e.taskId,t('Open task')+' ↗'));
+    for(const [label,value] of [['Task ID',e.taskId],['Attempt ID',e.attemptId],
         ['Instruction revision',e.instructionRevision],['Model profile version',e.profileVersion],['Result revision',e.resultRevision]]){
       if(value!=null)ids.append(node('dt',t(label)),raw('dd',value));
     }
@@ -253,7 +266,6 @@
     rationale.required=true;rationale.rows=2;rationale.maxLength=1000;rationale.value=values?.rationale||'';
     lesson.rows=2;lesson.maxLength=2000;lesson.value=values?.lesson||'';
     field('Reason and acceptance criterion',rationale);field('Lesson for similar tasks (optional)',lesson);
-    if(!failed&&e.runId)editor.append(node('p',t('A false pass excludes this task from future automatic lesson recall. Existing assignments and Skill versions stay unchanged.'),'help'));
     const save=node('button',t('Save review'),'btn primary');save.type='submit';editor.append(save);
     const currentDraft=()=>({humanVerdict:failed?'FAILED':choice.value,rationale:rationale.value,lesson:lesson.value});
     editor.oninput=()=>{reviewing.dirty=true;};
@@ -294,8 +306,8 @@
     if(index<0&&entries.length>=8)throw new Error('Select up to eight experiences');
     if(index>=0&&entries[index].review.revision===review.revision)throw new Error('This lesson is already in the member profile');
     if(index>=0&&!await window.aiwConfirm('Replace the previously adopted revision of this lesson in the draft?'))return;
-    entries[index<0?entries.length:index]={sourceRun:evidence.runId||evidence.taskId,text:review.lesson,review:{attemptId:evidence.attemptId,revision:review.revision}};
-    reviewDialog.close();window.aiwDesktopWindow?.close(form);show(profile);
+    entries[index<0?entries.length:index]={taskId:evidence.taskId,text:review.lesson,review:{attemptId:evidence.attemptId,revision:review.revision}};
+    reviewDialog.close();window.aiwDesktopWindow?.close(form);show(profile,{openAdvanced:true});
     status('Review the lesson and save the member to use it on future assignments.');
   }
   const trialForm=$('[data-review-trial-form]');
@@ -316,7 +328,7 @@
       }
       const wrap=node('div',null,'table-wrap');wrap.append(table);
       target.append(wrap,node('p',t('Missing receipts for reported passes')+' · '+result.missingReceipts+' · '+t('Missing evidence does not prove a failed check. Compare similar tasks only.'),'help'));
-      for(const change of result.changes)target.append(reviewLink(change.runId,
+      for(const change of result.changes)target.append(reviewLink(change.taskId,
         [t(change.humanVerdict==='PASS'?'Would reject a correct pass':'Would catch a false pass'),t(change.commandStatus),change.attemptId].join(' · ')));
     });
   };
@@ -347,7 +359,6 @@
     const reason=state.selected===0?t('Built-in baseline'):(selected?.reason||state.content.reason);
     details.append(selector,node('p',t('Version')+' '+state.selected+' · '+t('Reason')+': '+reason,'help'));
     if(selected?.sourceTaskId)details.append(node('p',t('Source task')+': '+selected.sourceTaskId,'help'));
-    if(selected?.sourceRunId){const link=raw('a',t('Source Plan')+': '+selected.sourceRunId);link.href='/ui/tasks?execution='+encodeURIComponent(selected.sourceRunId);link.target='_blank';link.rel='noopener';details.append(link);}
     details.append(raw('pre',skillDiff(state.previous?.content||null,state.content.content),'team-skill-diff'));
     if(member.state!=='ARCHIVED'&&state.selected!==state.history.currentVersion)details.append(button('Restore this version',async()=>{
       await request('/'+encodeURIComponent(member.id)+'/skills/'+encodeURIComponent(state.ref)+'/restore',{expectedVersion:state.history.currentVersion,targetVersion:state.selected});
@@ -357,30 +368,25 @@
   }
   async function load(){
     if(loading)return;loading=true;controls();
-    patrol?.refresh();
     try{data=await request('?archived='+$('[data-team-archived]').value);if(editing)modelOptions(selectedModels());render();}
     finally{loading=false;controls();}
   }
-  function show(profile){
+  function show(profile,{openAdvanced=false}={}){
+    formField('[data-team-advanced]').open=openAdvanced;
     editing=profile;form.hidden=false;form.elements.name.value=profile.name;form.elements.purpose.value=profile.purpose;form.elements.notes.value=profile.notes;
     const settings=profile.settings||{};form.elements.model.value=settings.model||'';form.elements.effort.value=settings.effort||'';
     form.elements.acceptance.value=settings.acceptance||'';
     form.elements.requiredCapabilities.value=(settings.requiredCapabilities||[]).join(', ');
-    const runtime=form.elements.runtimeProfile;
-    runtime.replaceChildren(new Option(t('Inherit task or Worker default'),''));
-    for(const id of new Set([...(data.runtimeProfiles||[]),settings.runtimeProfile].filter(Boolean)))runtime.add(new Option(data.runtimeProfileNames?.[id]||id,id));
-    runtime.value=settings.runtimeProfile||'';
     modelOptions(settings.allowedProfiles||[]);
-    references=[...(settings.knowledge||[])];experiences=(settings.experience||[]).map(item=>({...item}));renderReferences();renderExperience();$('[data-team-files]').value='';
-    const source=$('[data-team-experience-source]');source.replaceChildren(new Option(t('Select an assigned execution'),''));
-    if(profile.revision>0)request('/'+encodeURIComponent(profile.id)+'/history').then(runs=>{if(editing!==profile)return;for(const run of runs)source.add(new Option(run.title||run.id,run.id));}).catch(error=>status(error.message));
-    const choice=$('[data-team-skills]');choice.replaceChildren();for(const id of new Set([...(data.workflowSkills||data.skills),...profile.skills])){const option=new Option(id,id);option.selected=profile.skills.includes(id);choice.add(option);}
+    references=[...(settings.knowledge||[])];experiences=(settings.experience||[]).map(item=>({...item}));renderReferences();renderExperience();formField('[data-team-files]').value='';
+    const choice=formField('[data-team-skills]');choice.replaceChildren();for(const id of new Set([...(data.workflowSkills||data.skills),...profile.skills])){const option=new Option(id,id);option.selected=profile.skills.includes(id);choice.add(option);}
     if(window.aiwDesktopWindow){
-      const feedback=$('[data-team-status]'),marker=document.createComment('team feedback');
+      const marker=document.createComment('team feedback');
       feedback.before(marker);form.prepend(feedback);
       window.aiwDesktopWindow.open(form,{title:profile.name||'Create team member',recordTitle:Boolean(profile.name),icon:'workers',focus:form.elements.name,
         canClose:()=>!busy,canMinimize:()=>!busy,onClose:()=>{marker.replaceWith(feedback);editing=null;form.hidden=true;}});
-    }else requestAnimationFrame(()=>form.elements.name.focus());
+    }
+    focusNameOnUnlock=true;
   }
   async function edit(id){
     if(editing&&!await window.aiwConfirm('Discard unsaved edits?'))return;
@@ -394,21 +400,20 @@
     const current=data?.modelProfiles||[],choices=[...current,...saved.filter(item=>!current.some(value=>sameModel(item,value)))];form.elements.allowedProfiles.replaceChildren();
     choices.forEach((item,index)=>{const available=current.some(value=>sameModel(item,value));const option=new Option(item.profile.provider+' / '+item.profile.runtime+' · '+item.profile.model+' · '+t(item.profile.effort)+(available?'':' · '+t('Unavailable profile; explicitly reselect')),String(index));option.dataset.i18nSkip='';option.memberModel=item;option.selected=saved.some(value=>sameModel(item,value));form.elements.allowedProfiles.add(option);});
   }
-  function renderReferences(){const target=$('[data-team-references]');target.replaceChildren();references.forEach((item,index)=>{const row=node('div',null,'record-actions');row.append(raw('span',item.title),button('Remove reference',()=>{references.splice(index,1);renderReferences();}));target.append(row);});}
+  function renderReferences(){const target=formField('[data-team-references]');target.replaceChildren();references.forEach((item,index)=>{const row=node('div',null,'record-actions');row.append(raw('span',item.title),button('Remove reference',()=>{references.splice(index,1);renderReferences();}));target.append(row);});}
   function renderExperience(){
-    const target=$('[data-team-experience]');target.replaceChildren();
+    const target=formField('[data-team-experience]');target.replaceChildren();
     experiences.forEach((item,index)=>{
       const row=node('div',null,'field'),input=raw('textarea');
-      input.value=item.text;input.maxLength=2000;input.readOnly=!!item.review;input.required=!item.review;
-      input.setAttribute('aria-label',t(item.review?'Reviewed lesson':'Review and correct this experience'));
-      input.oninput=()=>item.text=input.value;
-      row.append(reviewLink(item.sourceRun,item.sourceRun,item.sourceRun.startsWith('task-')?item.sourceRun:null));
-      if(item.review)row.append(raw('span',[t('Reviewed lesson'),item.review.attemptId,'v'+item.review.revision].join(' · '),'help'));
+      input.value=item.text;input.readOnly=true;
+      input.setAttribute('aria-label',t('Reviewed lesson'));
+      row.append(reviewLink(item.taskId,item.taskId));
+      row.append(raw('span',[t('Reviewed lesson'),item.review.attemptId,'v'+item.review.revision].join(' · '),'help'));
       row.append(input,button('Remove experience',()=>{experiences.splice(index,1);renderExperience();}));target.append(row);
     });
   }
-  $('[data-team-files]').onchange=()=>act(async()=>{
-    const files=[...$('[data-team-files]').files];if(files.length+references.length>6||files.some(file=>file.size>131072))throw new Error('Select up to six UTF-8 reference files, each at most 128 KiB');
+  formField('[data-team-files]').onchange=()=>act(async()=>{
+    const files=[...formField('[data-team-files]').files];if(files.length+references.length>6||files.some(file=>file.size>131072))throw new Error('Select up to six UTF-8 reference files, each at most 128 KiB');
     const added=[];
     for(const file of files){
       const bytes=await file.arrayBuffer();
@@ -418,22 +423,16 @@
       if(!content.trim()||content.includes('\0'))throw new Error('Reference files must contain valid UTF-8 text.');
       added.push({kind:'knowledge',title:file.name.slice(0,160),content,digest:null});
     }
-    references.push(...added);renderReferences();$('[data-team-files]').value='';
-  });
-  $('[data-team-quote]').onclick=()=>act(async()=>{
-    const runId=$('[data-team-experience-source]').value;if(!editing?.revision||!runId)throw new Error('Select an assigned execution');if(experiences.length>=8)throw new Error('Select up to eight experiences');
-    const result=await request('/'+encodeURIComponent(editing.id)+'/experience-source?runId='+encodeURIComponent(runId));experiences.push({sourceRun:result.sourceRun,text:result.content});renderExperience();status(result.truncated?'Source result shortened; review before saving':'Review the quoted result before saving');
+    references.push(...added);renderReferences();formField('[data-team-files]').value='';
   });
   async function change(member,action){
-    if(action==='archive'&&!await window.aiwConfirm('Dissolve this member? Finish or stop assigned workflows first. Profile and history stay read-only; shared processes and knowledge are retained.',{danger:true,target:member.name}))return;
+    if(action==='archive'&&!await window.aiwConfirm('Dissolve this member? Finish or cancel assigned tasks first. Profile and history stay read-only; shared processes and knowledge are retained.',{danger:true,target:member.name}))return;
     if(action==='stop'&&!await window.aiwConfirm('Current work continues; unclaimed work waits until this member resumes.',{target:member.name}))return;
     const changed=await request('/'+encodeURIComponent(member.id)+'/state',{revision:member.revision,action});
     if(editing?.id===changed.id&&editing.revision===member.revision)editing={...editing,revision:changed.revision,state:changed.state};
     if(changed.state==='ARCHIVED'&&editing?.id===changed.id){editing=null;form.hidden=true;}await load();status('State updated');
   }
   async function exportMember(id){const exported=await request('/'+encodeURIComponent(id)+'/export'),url=URL.createObjectURL(new Blob([JSON.stringify(exported,null,2)],{type:'application/json'})),link=document.createElement('a');link.href=url;link.download=id+'.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-  $('[data-team-new]').hidden=!factory;$('[data-team-archive-filter]').hidden=factory;
-  if(factory){const link=host.querySelector('a[href="/ui/agent-factory"]');link.href='/ui/workers';link.dataset.teamLabel='Open team';}
   function newMember(role={}){
     show({id:'member-'+crypto.randomUUID(),revision:0,name:role.name||'',purpose:role.purpose||'',skills:[],notes:'',
       settings:{acceptance:role.acceptance||'',requiredCapabilities:role.requiredCapabilities||[]}});
@@ -443,16 +442,16 @@
     if(editing&&!await window.aiwConfirm('Discard unsaved edits?'))return;
     if(!data)await load();newMember();
   });
-  $('[data-team-cancel]').onclick=()=>{window.aiwDesktopWindow?.close(form);editing=null;form.hidden=true;};
+  formField('[data-team-cancel]').onclick=()=>{window.aiwDesktopWindow?.close(form);editing=null;form.hidden=true;};
   $('[data-team-refresh]').onclick=()=>act(load);$('[data-team-archived]').onchange=()=>act(load);
-  form.onsubmit=event=>{event.preventDefault();act(async()=>{const selected=[...$('[data-team-skills]').selectedOptions].map(o=>o.value),allowed=selectedModels();if(selected.length>8)throw new Error('Select up to eight registered platform Skills');if(allowed.some(item=>!(data.modelProfiles||[]).some(current=>sameModel(item,current))))throw new Error('Registered profiles changed; explicitly reselect before saving');status('Saving member…');await request('',{id:editing.id,revision:editing.revision,name:form.elements.name.value,purpose:form.elements.purpose.value,skills:selected,notes:form.elements.notes.value,settings:{model:form.elements.model.value,effort:form.elements.effort.value,allowedProfiles:allowed,knowledge:references,experience:experiences,
-    runtimeProfile:form.elements.runtimeProfile.value,acceptance:form.elements.acceptance.value,requiredCapabilities:form.elements.requiredCapabilities.value.split(',').map(value=>value.trim()).filter(Boolean)}});window.aiwDesktopWindow?.close(form);editing=null;form.hidden=true;status('Member saved');try{await load();}catch(_){status('Member saved. Refresh the list to display it.');}});};
-  const patrol=window.aiwTeamImprovements?.({host,raw,t,request,skillDiff,reviewLink,showHistory:async(item,draft)=>{
+  form.onsubmit=event=>{event.preventDefault();act(async()=>{const selected=[...formField('[data-team-skills]').selectedOptions].map(o=>o.value),allowed=selectedModels();if(selected.length>8)throw new Error('Select up to eight registered platform Skills');if(allowed.some(item=>!(data.modelProfiles||[]).some(current=>sameModel(item,current))))throw new Error('Registered profiles changed; explicitly reselect before saving');status('Saving member…');await request('',{id:editing.id,revision:editing.revision,name:form.elements.name.value,purpose:form.elements.purpose.value,skills:selected,notes:form.elements.notes.value,settings:{model:form.elements.model.value,effort:form.elements.effort.value,allowedProfiles:allowed,knowledge:references,experience:experiences,
+    acceptance:form.elements.acceptance.value,requiredCapabilities:form.elements.requiredCapabilities.value.split(',').map(value=>value.trim()).filter(Boolean)}});window.aiwDesktopWindow?.close(form);editing=null;form.hidden=true;status('Member saved');try{await load();}catch(_){status('Member saved. Refresh the list to display it.');}});};
+  const patrol=window.aiwTeamImprovements?.({host,raw,t,request,skillDiff,reviewLink,showHistory:async(item,ref,version)=>{
     $('[data-team-archived]').value='false';
     await load();
     const member=data.members.find(m=>m.id===item.memberId);
-    if(!member||!member.skills.includes(draft.ref))throw new Error('Skill is not configured for this member');
-    await openSkillHistory(member.id,draft.ref,draft.baseVersion);
+    if(!member||!member.skills.includes(ref))throw new Error('Skill is not configured for this member');
+    await openSkillHistory(member.id,ref,version);
     showMember(member);
   }});
   function applyLanguage(){
@@ -460,9 +459,6 @@
     status(statusMessage);
     render();
     if(editing)modelOptions(selectedModels());
-    const runtime=form.elements.runtimeProfile.options[0],source=$('[data-team-experience-source]').options[0];
-    if(runtime?.value==='')runtime.textContent=t('Inherit task or Worker default');
-    if(source?.value==='')source.textContent=t('Select an assigned execution');
     renderReferences();
     renderExperience();
   }

@@ -106,13 +106,6 @@ func gitBytesContext(ctx context.Context, cwd string, args ...string) ([]byte, e
     if out.exceeded { return nil, errors.New("GIT_OUTPUT_TOO_LARGE") }; return out.data, nil
 }
 func gitTextContext(ctx context.Context, cwd string, args ...string) (string, error) { raw, err := gitBytesContext(ctx, cwd, args...); return string(raw), err }
-var workspaceLocks sync.Map
-func lockWorkspace(ctx context.Context, cwd string) (func(), error) {
-    resolved, err := filepath.EvalSymlinks(cwd); if err != nil { return nil, err }
-    if filepath.Separator == '\\' { resolved = strings.ToLower(resolved) }
-    value, _ := workspaceLocks.LoadOrStore(resolved, make(chan struct{}, 1)); gate := value.(chan struct{})
-    select { case gate <- struct{}{}: return func() { <-gate }, nil; case <-ctx.Done(): return nil, ctx.Err() }
-}
 func workspaceDigest(ctx context.Context, cwd string) (string, error) {
     hash := sha256.New(); count := 0; var total int64
     err := filepath.WalkDir(cwd, func(file string, entry fs.DirEntry, err error) error {

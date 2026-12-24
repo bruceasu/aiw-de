@@ -54,7 +54,7 @@ public class FleetAdmissionBudgetService {
 
     @Transactional
     public FleetAdmissionBudget updateMaxParallelism(int maxParallelism, String controlledBy, String reason) {
-        if(delegation!=null) delegation.changing("GLOBAL:FLEET");
+        if(delegation!=null) delegation.requireHumanMutation();
         validate(maxParallelism);
         String actor = normalizeActor(controlledBy);
         String normalizedReason = normalizeReason(reason);

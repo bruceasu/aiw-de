@@ -3,8 +3,8 @@ package me.asu.aidev.questions;
 import java.util.List;
 import me.asu.aidev.authority.AuthorityRepository;
 import me.asu.aidev.execution.port.WorkerTaskClaimPolicy;
-import me.asu.aidev.goal.application.GoalImages;
-import me.asu.aidev.goal.application.GoalImages.Image;
+import me.asu.aidev.work.application.ImageAttachments;
+import me.asu.aidev.work.application.ImageAttachments.Image;
 import me.asu.aidev.work.domain.WorkTask;
 import me.asu.aidev.worker.domain.Worker;
 import org.springframework.stereotype.Component;
@@ -23,7 +23,7 @@ public class QuestionImages implements WorkerTaskClaimPolicy {
         """;
 
     public void freeze(String task,List<Image> images) {
-        var checked=GoalImages.checked(images.stream().distinct().toList());
+        var checked=ImageAttachments.checked(images.stream().distinct().toList());
         if(checked.isEmpty()) {
             repo.jdbc().update("DELETE FROM question_task_image WHERE task_id=?",task);
         } else {
@@ -41,11 +41,11 @@ public class QuestionImages implements WorkerTaskClaimPolicy {
     }
     public List<Image> withAnswer(WorkTask task,List<Image> answer) {
         var original=forTask(task);
-        return GoalImages.merge(original,answer);
+        return ImageAttachments.merge(original,answer);
     }
     @Override public boolean canClaim(WorkTask task){return true;}
     @Override public boolean canClaim(WorkTask task,Worker worker){
-        return worker.capabilities().contains(GoalImages.CAPABILITY)||repo.jdbc().queryForList(
+        return worker.capabilities().contains(ImageAttachments.CAPABILITY)||repo.jdbc().queryForList(
                 SOURCES+"SELECT 1 FROM question_task_image i JOIN lineage l ON i.task_id=l.id LIMIT 1",
                 Integer.class,task.id().value()).isEmpty();
     }

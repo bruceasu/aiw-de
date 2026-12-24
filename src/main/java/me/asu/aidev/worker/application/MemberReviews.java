@@ -27,29 +27,22 @@ public class MemberReviews {
     public record Decision(String attemptId, String evidenceDigest, Integer expectedRevision,
                            String humanVerdict, String rationale, String lesson) {}
     public record Review(int revision, String humanVerdict, String rationale, String lesson, long createdMs) {}
-    public record Evidence(String attemptId, int attemptNo, String taskId, String runId, String node,
+    public record Evidence(String attemptId, int attemptNo, String taskId,
                            long memberRevision, int instructionRevision, String model, String profileVersion,
                            long finishedMs, String reported, String summary, String failureCategory,
                            String failureCode, String resultRevision) {}
     public record Case(Evidence evidence, String evidenceDigest, Review review, String changedSkill, Integer skillVersion) {}
     public record Counts(long agreements, long falsePasses, long falseRepairs, long failed, long pending) {}
     public record Page(List<Case> cases, boolean more, Counts counts) {}
-    public record Change(String attemptId, String runId, String commandStatus, String humanVerdict) {}
+    public record Change(String attemptId, String taskId, String commandStatus, String humanVerdict) {}
     public record Trial(String commandId, Counts baseline, Counts proposed, int missingReceipts, List<Change> changes) {}
 
     private static final int PAGE_SIZE = 12;
     private static final int TRIAL_SIZE = 30;
-    // Read attempts directly. A later retry may have changed both the current task and the workflow event.
     static final String SCOPE = """
             FROM worker_team_member m
-            JOIN (
-                SELECT a.member_id,t.task_id,t.run_id,t.node_key,a.profile_json,w.actor,w.definition_id
-                  FROM worker_team_assignment a JOIN workflow_execution w ON w.id=a.run_id
-                  JOIN worker_team_task t ON t.run_id=a.run_id AND t.node_key=a.node_key
-                UNION ALL
-                SELECT a.member_id,a.task_id,NULL,NULL,a.profile_json,NULL,NULL
-                  FROM task_member_assignment a
-            ) t ON t.member_id=m.id AND (t.run_id IS NULL OR t.actor=m.actor)
+            JOIN task_member_assignment t ON t.member_id=m.id
+            JOIN work_task w ON w.id=t.task_id AND w.subject_type='user-task' AND w.subject_id=m.actor
             JOIN execution_attempt e ON e.task_id=t.task_id
             LEFT JOIN worker_team_review r ON r.attempt_id=e.id AND r.member_id=m.id AND r.actor=m.actor
               AND r.revision=(SELECT MAX(v.revision) FROM worker_team_review v WHERE v.attempt_id=e.id)
@@ -58,7 +51,7 @@ public class MemberReviews {
                    AND NULLIF(TRIM(e.completion_summary),'') IS NOT NULL))
             """;
     private static final String CASES = """
-            SELECT e.id, e.attempt_no, t.task_id, t.run_id, t.node_key, t.profile_json, e.instruction_revision,
+            SELECT e.id, e.attempt_no, t.task_id, t.profile_json, e.instruction_revision,
                    e.ai_model, e.ai_profile_version, e.finished_at_epoch_ms, e.state, e.completion_verdict,
                    e.completion_summary, e.failure_category, e.termination_reason, e.result_revision,
                    r.revision, r.human_verdict, r.rationale, r.lesson, r.created_ms,
@@ -76,7 +69,7 @@ public class MemberReviews {
     private Case readCase(ResultSet row, int index) throws SQLException {
         var frozen = db.decode(row.getString("profile_json"), TeamMembers.Profile.class);
         var evidence = new Evidence(row.getString("id"), row.getInt("attempt_no"), row.getString("task_id"),
-                row.getString("run_id"), row.getString("node_key"), frozen.revision(), row.getInt("instruction_revision"),
+                frozen.revision(), row.getInt("instruction_revision"),
                 row.getString("ai_model"), row.getString("ai_profile_version"), row.getLong("finished_at_epoch_ms"),
                 "FAILED".equals(row.getString("state")) ? "FAILED" : row.getString("completion_verdict"),
                 row.getString("completion_summary"), row.getString("failure_category"),
@@ -183,9 +176,9 @@ public class MemberReviews {
         if (commandId == null || commandId.isBlank() || commandId.length() > 80 || commandId.indexOf(0) >= 0)
             throw new IllegalArgumentException("Enter a command ID");
         var cases = db.jdbc().queryForList("""
-                SELECT e.id,t.task_id,t.run_id,e.completion_verdict,r.human_verdict
+                SELECT e.id,t.task_id,e.completion_verdict,r.human_verdict
                 """ + SCOPE + """
-                  AND t.run_id IS NOT NULL AND e.state='COMPLETED' AND r.human_verdict IN ('PASS','REPAIR_REQUIRED')
+                  AND e.state='COMPLETED' AND r.human_verdict IN ('PASS','REPAIR_REQUIRED')
                 ORDER BY r.created_ms DESC,e.id DESC LIMIT ?
                 """, actor, member, TRIAL_SIZE);
         var baseline = new Tally();
@@ -198,10 +191,10 @@ public class MemberReviews {
             String human = (String) row.get("human_verdict");
             baseline.add(report, human, 1);
             if (report.equals("PASS")) {
-                var receipt = TaskChecks.read(db.jdbc(), (String) row.get("task_id"), id, List.of(commandId)).getFirst();
+                var receipt = TaskChecks.readTask(db.jdbc(), (String) row.get("task_id"), id, List.of(commandId)).getFirst();
                 if (receipt.status().equals("Not recorded")) missing++;
                 if (!receipt.status().equals("Check passed")) {
-                    changes.add(new Change(id, (String) row.get("run_id"), receipt.status(), human));
+                    changes.add(new Change(id, (String) row.get("task_id"), receipt.status(), human));
                     report = "REPAIR_REQUIRED";
                 }
             }

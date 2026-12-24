@@ -11,7 +11,6 @@ import (
     "path/filepath"
     "sort"
     "strings"
-    "sync"
     "time"
 )
 
@@ -34,17 +33,6 @@ func planDirectory(root string, parts ...string) (string,error) {
         parent,err:=filepath.EvalSymlinks(filepath.Dir(current));if err!=nil||filepath.Dir(actual)!=parent{return "",errors.New("HANDOFF_DIRECTORY_UNSAFE")}
     }
     return current,nil
-}
-func planLock(ctx context.Context,root string)(func(),error){
-    parent,err:=planDirectory(root,".ai","locks");if err!=nil{return nil,err};target:=filepath.Join(parent,"execution.lock")
-    ticker:=time.NewTicker(50*time.Millisecond);defer ticker.Stop()
-    for {
-        if err=ctx.Err();err!=nil{return nil,err}
-        err=os.Mkdir(target,0755)
-        if err==nil {var once sync.Once;return func(){once.Do(func(){_ = os.Remove(target)})},nil}
-        if !os.IsExist(err){return nil,err}
-        select{case <-ctx.Done():return nil,ctx.Err();case <-ticker.C:}
-    }
 }
 func planInputs(task ClaimedTask)([]PlanManifest,error){
     result:=[]PlanManifest{}
@@ -78,12 +66,10 @@ func preparePlanWorkspace(ctx context.Context,cfg Config,task ClaimedTask,eviden
     inputs,err:=planInputs(task);if err!=nil{return nil,err}
     source:=root
     if len(inputs)>0{candidate:=inputs[len(inputs)-1].WorkingDirectory;if candidate==root||childPath(root,candidate){source=candidate}}
-    release,err:=planLock(ctx,root);if err!=nil{return nil,err}
-    workspace:=&GitWorkspace{cfg:cfg,cwd:source,ctx:ctx,recorder:evidence,planRoot:root,planRelease:release,handoffInputs:inputs}
+    workspace:=&GitWorkspace{cfg:cfg,cwd:source,ctx:ctx,recorder:evidence,planRoot:root,handoffInputs:inputs}
     if cfg.Profile.PrimarySkill=="goal-discussion" || task.SubjectType=="goal-discussion" || task.SubjectType=="workflow-recommendation" {
-        cwd,e:=planDirectory(root,".ai","sandboxes",planKey(task.AttemptID));if e!=nil{release();return nil,e}
-        ownRelease,e:=planLock(ctx,cwd);if e!=nil{release();return nil,e};release()
-        workspace.cwd=cwd;workspace.planRelease=ownRelease
+        cwd,e:=planDirectory(root,".ai","sandboxes",planKey(task.AttemptID));if e!=nil{return nil,e}
+        workspace.cwd=cwd
         return workspace,nil
     }
     repos:=[]string{};count:=0
@@ -94,24 +80,23 @@ func preparePlanWorkspace(ctx context.Context,cfg Config,task ClaimedTask,eviden
         if _,e:=os.Stat(filepath.Join(file,".git"));e==nil{repos=append(repos,file)}
         return nil
     })
-    if err!=nil{release();return nil,err}
+    if err!=nil{return nil,err}
     if len(repos)==1&&repos[0]==root{
         base,e:=gitTextContext(ctx,source,"rev-parse","--verify","HEAD^{commit}")
         if e==nil{
             dirty,e:=gitTextContext(ctx,source,"status","--porcelain","--",".",":(exclude).ai",":(exclude).ai/**")
             if e!=nil&&e.Error()=="PROCESS_TREE_UNCERTAIN"{return nil,e}
             if e==nil&&strings.TrimSpace(dirty)==""{
-                parent,e:=planDirectory(root,".ai","worktrees",planKey(task.PlanID));if e!=nil{release();return nil,e}
+                parent,e:=planDirectory(root,".ai","worktrees",planKey(task.PlanID));if e!=nil{return nil,e}
                 target:=filepath.Join(parent,planKey(task.AttemptID))
                 if _,e=gitTextContext(ctx,root,"worktree","add","--detach",target,strings.TrimSpace(base));e==nil{
-                    ownRelease,e:=planLock(ctx,target);if e!=nil{release();return nil,e};release()
-                    workspace.cwd=target;workspace.repositoryRoot=root;workspace.planRelease=ownRelease
+                    workspace.cwd=target;workspace.repositoryRoot=root
                     workspace.assignment=&WorkspaceAssignment{BaseRevision:strings.TrimSpace(base)};workspace.owned=true
                 }else if e.Error()=="PROCESS_TREE_UNCERTAIN"{return nil,e}
             }
         }else if e.Error()=="PROCESS_TREE_UNCERTAIN"{return nil,e}
     }
-    if ctx.Err()!=nil{release();return nil,ctx.Err()}
+    if ctx.Err()!=nil{return nil,ctx.Err()}
     return workspace,nil
 }
 func (w *GitWorkspace) handoff(task ClaimedTask,report *CompletionReport,result *WorkspaceResult)(*HandoffReference,error){

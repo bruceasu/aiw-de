@@ -8,7 +8,6 @@ import java.util.Map;
 import me.asu.aidev.authority.AuthorityBoundary;
 import me.asu.aidev.authority.AuthorityRepository;
 import me.asu.aidev.execution.run.NativeRunLifecycle;
-import me.asu.aidev.execution.tools.SharedToolAccess;
 import me.asu.aidev.webconsole.security.WebConsoleSecurityService;
 import me.asu.aidev.work.domain.TaskId;
 import me.asu.aidev.work.port.WorkTaskRepository;
@@ -58,7 +57,7 @@ public class ManagerTaskRecovery {
                   JOIN worker w ON w.id=a.worker_id
                   JOIN execution_context x ON x.task_id=t.id
                   JOIN execution_operation o ON o.task_id=t.id AND o.attempt_id=a.id AND o.tool_id='MODEL' AND o.state='UNKNOWN'
-                 WHERE t.subject_type IN ('user-task','goal-task') AND t.skill_ref='workspace-work'
+                 WHERE t.subject_type = 'user-task' AND t.skill_ref='workspace-work'
                    AND t.state='RUNNING' AND a.state='RUNNING' AND t.lease_expires_at_epoch_ms<=?
                    AND a.worker_id=t.current_worker_id AND w.runtime_type LIKE 'codex-app-server:%'
                    AND NOT EXISTS (SELECT 1 FROM execution_operation other WHERE other.task_id=t.id AND (
@@ -69,7 +68,6 @@ public class ManagerTaskRecovery {
                 row.getString(4), row.getString(5), row.getString(6), row.getString(7)), now, limit);
         for (var candidate : candidates) {
             var task = tasks.find(new TaskId(candidate.task())).orElseThrow();
-            if (task.requiredCapabilities().contains(SharedToolAccess.CAPABILITY)) continue;
             var evidence = confirmedStop(locations.localWorkerEvidenceRoot(), candidate.evidenceRef(),
                     candidate.task(), candidate.attempt(), candidate.operation());
             if (evidence == null) continue;
@@ -80,7 +78,7 @@ public class ManagerTaskRecovery {
                      WHERE operation_id=? AND state='UNKNOWN'
                     """, db.encode(decision), now, candidate.operation());
             if (settled != 1) continue;
-            // Stop releases execution capacity. The provider's unknown usage retains its budget exposure.
+            // Release execution capacity while keeping unverified usage visible.
             db.jdbc().update("UPDATE execution_meter SET usage_unknown=TRUE,time_unknown=TRUE WHERE attempt_id=? AND settled=FALSE",candidate.attempt());
             yields.stopped(candidate.task(), new GuardContract.Lease(candidate.worker(), candidate.attempt(), candidate.lease()));
             runs.settled(candidate.attempt());

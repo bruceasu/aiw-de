@@ -2,7 +2,6 @@ package me.asu.aidev.execution.config;
 
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
 
 class DeepSeekFactorySettingsTest {
     private AgentFactorySettings.Settings deepseek(String protocol,String effort,String credential) {
@@ -24,18 +23,5 @@ class DeepSeekFactorySettingsTest {
         assertThatCode(()->deepseek("responses","max",null)).doesNotThrowAnyException();
         assertThatCode(()->deepseek("chat-completions","high",null)).doesNotThrowAnyException();
         assertThatThrownBy(()->deepseek("responses","medium",null)).isInstanceOf(IllegalArgumentException.class);
-    }
-    @Test void preparedDeepseekTaskRejectsOtherProviderAndProtocolBeforeDatabaseAccess() {
-        var configurations=mock(ExecutionConfigurations.class,CALLS_REAL_METHODS);
-        var worker=mock(me.asu.aidev.worker.domain.Worker.class);
-        when(worker.capabilities()).thenReturn(java.util.Set.of(ConfigurationContract.CAPABILITY,
-            me.asu.aidev.execution.guard.GuardContract.CAPABILITY,me.asu.aidev.execution.skills.SkillFileContract.CAPABILITY));
-        var profile=new me.asu.aidev.ai.application.AiProfileCatalog.NamedProfile("deepseek",new me.asu.aidev.ai.application.AiProfileCatalog.Profile("deepseek","openai-agents","account-model","none",false,1));
-        var guidance=new me.asu.aidev.ai.application.AiProfileCatalog.Guidance("v1",java.util.List.of(profile),null,"deepseek");
-        var binding=new ConfigurationContract.Binding("owner",null,"openai-agents",guidance,"responses");
-        when(worker.runtimeType()).thenReturn("openai-agents:coder");
-        assertThat(configurations.compatible(worker,binding)).isFalse();
-        when(worker.runtimeType()).thenReturn("openai-agents:deepseek:chat-completions:coder");
-        assertThat(configurations.compatible(worker,binding)).isFalse();
     }
 }

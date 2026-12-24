@@ -21,28 +21,42 @@ class ToolApprovalsTest {
     final Lease lease=new Lease("worker","attempt","lease");
     Begin operation;ToolApprovals.Binding binding;ToolApprovals.Consume consume;
     @BeforeEach void setup() {
-        var ds=new DriverManagerDataSource("jdbc:sqlite:"+temp.resolve("approval.db"));jdbc=new JdbcTemplate(ds);
-        jdbc.execute("CREATE TABLE authority_lock(id INTEGER,version INTEGER)");jdbc.update("INSERT INTO authority_lock VALUES(1,0)");
-        jdbc.execute("CREATE TABLE execution_context(task_id TEXT PRIMARY KEY)");jdbc.update("INSERT INTO execution_context VALUES('task')");
-        jdbc.execute("CREATE TABLE execution_policy(plan_id TEXT PRIMARY KEY)");jdbc.update("INSERT INTO execution_policy VALUES('plan')");
-        jdbc.execute("CREATE TABLE execution_attempt(id TEXT PRIMARY KEY)");jdbc.update("INSERT INTO execution_attempt VALUES('attempt')");
-        jdbc.execute("CREATE TABLE execution_yield(task_id TEXT PRIMARY KEY,state TEXT)");jdbc.update("INSERT INTO execution_yield VALUES('task','ACKNOWLEDGED')");
-        jdbc.execute("CREATE TABLE authority_audit(id TEXT,target TEXT,grant_id TEXT,request_id TEXT,actor TEXT,event TEXT,detail TEXT,created_ms BIGINT)");
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V33__execution_tool_approvals.sql"),
-                new ClassPathResource("db/migration/V34__tool_approval_consumption.sql"),
-                new ClassPathResource("db/migration/V35__tool_approval_successors.sql")).execute(ds);
+        var ds=new DriverManagerDataSource("jdbc:sqlite:"+temp.resolve("approval.db")+"?foreign_keys=on");
+        jdbc=new JdbcTemplate(ds);
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V1__initial_schema.sql")).execute(ds);
+        jdbc.update("INSERT INTO authority_owner VALUES('owner','web:admin')");
+        jdbc.update("""
+                INSERT INTO worker(id,runtime_type,max_concurrency,status,registered_at_epoch_ms,last_heartbeat_at_epoch_ms,updated_at_epoch_ms)
+                VALUES('worker','fixture',1,'ACTIVE',1,1,1)
+                """);
+        jdbc.update("""
+                INSERT INTO work_task(id,task_type,state,subject_type,subject_id,priority,created_at_epoch_ms,updated_at_epoch_ms)
+                VALUES('task','EXTERNAL_WORK','RUNNING','user-task','web:admin',1,1,1)
+                """);
+        jdbc.update("""
+                INSERT INTO execution_attempt(id,task_id,attempt_no,worker_id,lease_token,state,created_at_epoch_ms)
+                VALUES('attempt','task',1,'worker','lease','RUNNING',1)
+                """);
+        jdbc.update("""
+                INSERT INTO execution_policy(plan_id,owner_id,revision,digest,policy_json,expires_ms,confirmed_by,confirmed_ms)
+                VALUES('plan','owner',1,?,'{}',?,'web:admin',1)
+                """,hash,System.currentTimeMillis()+60000);
+        jdbc.update("""
+                INSERT INTO execution_context(task_id,plan_id,config_digest,input_json,input_digest)
+                VALUES('task','plan',?,'{}',?)
+                """,hash,hash);
         var repo=new AuthorityRepository(jdbc);var boundary=new AuthorityBoundary(repo);guard=mock(ExecutionGuard.class);
         var yields=mock(ExecutionYieldService.class);
         approvals=new ToolApprovals(repo,boundary,guard,yields,mock(me.asu.aidev.work.port.WorkTaskRepository.class));transaction=new TransactionTemplate(new DataSourceTransactionManager(ds));
         operation=new Begin(PROTOCOL,"instance",lease,"operation",Tool.WRITE,"repo","file.txt",hash,1);
         binding=new ToolApprovals.Binding(ToolApprovals.PROTOCOL,"approval",operation,ToolApprovals.Action.DELETE_FILE,workspace,version,System.currentTimeMillis()+60000,false,
                 null,new FrozenRef("tool-approval","approval","a".repeat(40),"d".repeat(64)));
-        var policy=new HashMap<String,Object>();policy.put("owner_id","owner");policy.put("digest",hash);policy.put("generation",0L);policy.put("revoked",false);
+        var policy=new HashMap<String,Object>();policy.put("owner_id","owner");policy.put("digest",hash);policy.put("revoked",false);
         when(guard.policyRow("plan")).thenReturn(policy);when(guard.contextRow("task")).thenReturn(Map.of("plan_id","plan"));
         String json=repo.encode(binding),digest=AuthorityRepository.hash(json);
         jdbc.update("""
             INSERT INTO execution_tool_approval(id,task_id,plan_id,owner_id,attempt_id,operation_id,binding_json,binding_digest,
-            request_digest,policy_digest,generation,state,expires_ms,created_ms) VALUES('approval','task','plan','owner','attempt','operation',?,?,?, ?,0,'APPROVED',?,?)
+            request_digest,policy_digest,state,expires_ms,created_ms) VALUES('approval','task','plan','owner','attempt','operation',?,?,?, ?,'APPROVED',?,?)
             """,json,digest,hash,hash,binding.expiresAt(),System.currentTimeMillis());
         consume=new ToolApprovals.Consume("approval",digest,operation,ToolApprovals.Action.DELETE_FILE,workspace,version);
         when(guard.begin("task",operation)).thenReturn(new ExecutionGuard.Receipt(PROTOCOL,"operation","STARTED",true,"AUTHORIZED_START"));

@@ -22,7 +22,7 @@ public class AgentIdentityService {
     public record InvitationInput(String profile, String serverOrigin) {}
     public record PairInput(String invitation) {}
     public record LocalRegistrationInput(String agentId, String credential) {}
-    public record PairingApprovalInput(long generation, String agentBoot, ActionScope scope, Long expiresAt) {}
+    public record PairingApprovalInput(long generation, String agentBoot) {}
 
     private static boolean validLocalAgentId(String value) {
         if (value == null || !value.startsWith("a-local-")) return false;
@@ -51,11 +51,11 @@ public class AgentIdentityService {
         long now = System.currentTimeMillis();
         repo.jdbc().update("INSERT INTO agent_pairing_invitation(id,owner_id,code_hash,profile,server_origin,state,created_by,created_ms,expires_ms) VALUES(?,?,?,?,?,'OPEN',?,?,?)",
                 id, owner, AuthorityRepository.hash(code), input.profile(), origin, actor, now, now + INVITATION_TTL_MS);
-        repo.audit("OWNER:" + owner, null, id, actor, "AGENT_PAIRING_INVITATION_CREATED", "Profile=" + input.profile() + "; expires in 5 minutes; no Grant issued");
+        repo.audit("OWNER:" + owner, null, id, actor, "AGENT_PAIRING_INVITATION_CREATED", "Profile=" + input.profile() + "; expires in 5 minutes");
         String payload = repo.encode(Map.of("platform", origin, "invitation", code, "profile", input.profile(), "ownerId", owner));
         String connectionCode = "aiw-agent-v1." + Base64.getUrlEncoder().withoutPadding().encodeToString(payload.getBytes(StandardCharsets.UTF_8));
         return Map.of("invitationId", id, "connectionCode", connectionCode, "profile", input.profile(), "expiresIn", 300,
-                "state", "OPEN; exact scope approval is required after Agent pairing");
+                "state", "OPEN");
     }
 
     @Transactional
@@ -74,17 +74,14 @@ public class AgentIdentityService {
         String agentId = "a-" + UUID.randomUUID();
         String credential = token();
         repo.jdbc().update("""
-                INSERT INTO authority_identity(worker_id,owner_id,key_hash,generation,enabled_boot,changed_by,changed_ms,read_scope,worker_boot,identity_kind,connection_profile,client_cert_sha256,approval_state)
-                VALUES(?,?,?,1,NULL,?,?,?,NULL,'AGENT',?,?,'PENDING')
-                """, agentId, invite.get("owner_id"), AuthorityRepository.hash(credential), "agent-pairing", now,
-                repo.encode(List.of()), profile, certificateFingerprint);
+                INSERT INTO authority_identity(worker_id,owner_id,key_hash,generation,changed_by,changed_ms,worker_boot,connection_profile,client_cert_sha256,status)
+                VALUES(?,?,?,1,?,?,NULL,?,?,'PENDING')
+                """, agentId, invite.get("owner_id"), AuthorityRepository.hash(credential), "agent-pairing", now, profile, certificateFingerprint);
         if (repo.jdbc().update("UPDATE agent_pairing_invitation SET state='CONSUMED',consumed_ms=?,agent_id=? WHERE id=? AND state='OPEN' AND expires_ms>?",
                 now, agentId, invite.get("id"), now) != 1) throw new IllegalStateException("Invitation expired or was consumed concurrently");
         repo.audit("AGENT:" + agentId, null, String.valueOf(invite.get("id")), "agent:" + agentId, "AGENT_PAIRED",
                 "Owner=" + invite.get("owner_id") + "; profile=" + profile + "; certificate="
-                        + Objects.toString(certificateFingerprint, "loopback") + "; awaiting one human approval of exact Grant");
-        repo.audit("OWNER:" + invite.get("owner_id"), null, String.valueOf(invite.get("id")), String.valueOf(invite.get("created_by")),
-                "AGENT_PAIRING_PENDING", "Agent=" + agentId + "; process remains disabled until exact Grant approval");
+                        + Objects.toString(certificateFingerprint, "loopback") + "; awaiting pairing approval");
         return Map.of("ownerId", invite.get("owner_id"), "agentId", agentId, "credential", credential,
                 "profile", profile, "serverOrigin", invite.get("server_origin"), "state", "PENDING_HUMAN_APPROVAL");
     }
@@ -100,24 +97,23 @@ public class AgentIdentityService {
         String owner=grants.bind(actor);
         String agentId=input.agentId();
         String credentialHash=AuthorityRepository.hash(input.credential());
-        var existing=repo.jdbc().queryForList("SELECT owner_id,key_hash,identity_kind,connection_profile,approval_state FROM authority_identity WHERE worker_id=?",agentId);
+        var existing=repo.jdbc().queryForList("SELECT owner_id,key_hash,connection_profile,status FROM authority_identity WHERE worker_id=?",agentId);
         if(!existing.isEmpty()) {
             var identity=existing.getFirst();
             if(!Objects.equals(owner,identity.get("owner_id")) || !Objects.equals(credentialHash,identity.get("key_hash"))
-                    || !"AGENT".equals(identity.get("identity_kind")) || !"LOCAL".equals(identity.get("connection_profile"))
-                    || !"APPROVED".equals(identity.get("approval_state")))
+                    || !"LOCAL".equals(identity.get("connection_profile"))
+                    || "REVOKED".equals(identity.get("status")))
                 throw new SecurityException("Local Agent identity is already bound or revoked; create a new local identity");
         } else {
             long now=System.currentTimeMillis();
             repo.jdbc().update("""
-                    INSERT INTO authority_identity(worker_id,owner_id,key_hash,generation,enabled_boot,changed_by,changed_ms,read_scope,worker_boot,identity_kind,connection_profile,client_cert_sha256,approval_state)
-                    VALUES(?,?,?,1,NULL,?,?,?,NULL,'AGENT','LOCAL',NULL,'APPROVED')
-                    """,agentId,owner,credentialHash,actor,now,repo.encode(List.of()));
-            repo.audit("OWNER:"+owner,null,null,actor,"LOCAL_AGENT_AUTO_ENROLLED",
-                    "Direct loopback enrollment; Plan and Task defaults enabled for configured administrator");
+                    INSERT INTO authority_identity(worker_id,owner_id,key_hash,generation,changed_by,changed_ms,worker_boot,connection_profile,client_cert_sha256,status)
+                    VALUES(?,?,?,1,?,?,NULL,'LOCAL',NULL,'PENDING')
+                    """,agentId,owner,credentialHash,actor,now);
+            repo.audit("OWNER:"+owner,null,null,actor,"LOCAL_AGENT_REGISTERED",
+                    "Loopback Secretary awaiting pairing approval");
         }
-        grants.ensurePlanTaskDefaults(owner,agentId,actor);
-        return Map.of("ownerId",owner,"agentId",agentId,"profile","LOCAL","approvalState","APPROVED");
+        return Map.of("ownerId",owner,"agentId",agentId,"profile","LOCAL","approvalState",boundary.agentApprovalState(agentId));
     }
 
     @Transactional
@@ -125,68 +121,55 @@ public class AgentIdentityService {
         grants.identityHuman(actor);
         if (input == null || input.agentBoot() == null || input.agentBoot().isBlank())
             throw new IllegalArgumentException("Current Agent session is required");
-        if ((input.scope() == null) != (input.expiresAt() == null))
-            throw new IllegalArgumentException("Grant scope and expiry must be supplied together");
-        if (input.scope() != null && BusinessActionPermissions.isDefaultAction(input.scope().action()))
-            throw new IllegalArgumentException("Routine plan/task actions are enabled with the Agent process; omit the initial Grant");
         boundary.lock();
-        var rows = repo.jdbc().queryForList("SELECT owner_id,approval_state,generation,worker_boot,enabled_boot FROM authority_identity WHERE worker_id=? AND identity_kind='AGENT'", agentId);
+        boundary.lockAgent(agentId);
+        var rows = repo.jdbc().queryForList("SELECT owner_id,status,generation,worker_boot FROM authority_identity WHERE worker_id=? AND status<>'REVOKED'", agentId);
         if (rows.size() != 1) throw new IllegalArgumentException("Pending Agent identity not found");
         var identity = rows.getFirst();
         String owner = String.valueOf(identity.get("owner_id"));
         grants.owns(owner, actor);
-        if (!"PENDING".equals(identity.get("approval_state"))) throw new IllegalStateException("Agent pairing was already approved or revoked");
+        if (!"PENDING".equals(identity.get("status"))) throw new IllegalStateException("Agent pairing was already approved or revoked");
         if (((Number) identity.get("generation")).longValue() != input.generation()
-                || !Objects.equals(identity.get("worker_boot"), input.agentBoot()) || identity.get("worker_boot") == null
-                || identity.get("enabled_boot") != null)
+                || !Objects.equals(identity.get("worker_boot"), input.agentBoot()) || identity.get("worker_boot") == null)
             throw new IllegalStateException("Agent process session changed; refresh before approving");
 
-        var grant = input.scope() == null ? null : grants.issueForPendingPairing(owner, agentId, input.scope(), input.expiresAt(), actor);
         long now = System.currentTimeMillis();
-        if (repo.jdbc().update("UPDATE authority_identity SET approval_state='APPROVED',enabled_boot=?,generation=generation+1,changed_by=?,changed_ms=? WHERE worker_id=? AND identity_kind='AGENT' AND approval_state='PENDING' AND generation=? AND worker_boot=? AND enabled_boot IS NULL",
-                boundary.boot(), actor, now, agentId, input.generation(), input.agentBoot()) != 1)
+        if (repo.jdbc().update("UPDATE authority_identity SET status='ENABLED',generation=generation+1,changed_by=?,changed_ms=? WHERE worker_id=? AND status='PENDING' AND generation=? AND worker_boot=?",
+                actor, now, agentId, input.generation(), input.agentBoot()) != 1)
             throw new IllegalStateException("Agent process changed during approval");
         repo.jdbc().update("UPDATE authority_metadata SET human_auth_required=TRUE WHERE id=1");
-        grants.ensurePlanTaskDefaults(owner, agentId, actor);
-        repo.audit(grant == null ? null : grant.targetKey(), grant == null ? null : grant.id(), null, actor, "AGENT_PAIRING_APPROVED",
-                "Agent=" + agentId + (grant == null ? "; no initial Grant" : "; exact initial Grant approved")
-                        + "; current process enabled; restart requires human re-enable");
-        return grant == null
-                ? Map.of("state", "APPROVED_ENABLED", "agentId", agentId, "generation", input.generation() + 1)
-                : Map.of("state", "APPROVED_ENABLED", "agentId", agentId, "grantId", grant.id(), "generation", input.generation() + 1);
+        repo.audit("AGENT:" + agentId, null, null, actor, "AGENT_PAIRING_APPROVED", "Secretary can act with the bound account authority");
+        return Map.of("state", "APPROVED_ENABLED", "agentId", agentId, "generation", input.generation() + 1);
     }
 
     @Transactional
     public Map<String, Object> revokeCredential(String agentId, String actor) {
         grants.identityHuman(actor);
         boundary.lock();
+        boundary.lockAgent(agentId);
         String owner = repo.jdbc().queryForObject(
-                "SELECT owner_id FROM authority_identity WHERE worker_id=? AND identity_kind='AGENT'", String.class, agentId);
+                "SELECT owner_id FROM authority_identity WHERE worker_id=? AND status<>'REVOKED'", String.class, agentId);
         grants.owns(owner, actor);
         long now = System.currentTimeMillis();
-        int revokedGrants = repo.jdbc().update(
-                "UPDATE authority_grant SET state='REVOKED',revision=revision+1 WHERE worker_id=? AND state='ENABLED'", agentId);
-        int revokedPermissions = repo.jdbc().update(
-                "UPDATE authority_action_permission SET state='REVOKED',revision=revision+1 WHERE worker_id=? AND state='ENABLED'", agentId);
         repo.jdbc().update("UPDATE agent_certificate_rotation SET state='CANCELLED',decided_ms=?,decided_by=? WHERE agent_id=? AND state='PENDING'",
                 now, actor, agentId);
-        if (repo.jdbc().update("UPDATE authority_identity SET identity_kind='REVOKED_AGENT',approval_state='REVOKED',key_hash=?,worker_boot=NULL,enabled_boot=NULL,generation=generation+1,changed_by=?,changed_ms=? WHERE worker_id=? AND identity_kind='AGENT'",
+        if (repo.jdbc().update("UPDATE authority_identity SET status='REVOKED',key_hash=?,worker_boot=NULL,generation=generation+1,changed_by=?,changed_ms=? WHERE worker_id=? AND status<>'REVOKED'",
                 AuthorityRepository.hash(token()), actor, now, agentId) != 1)
             throw new IllegalStateException("Agent credential already revoked or identity changed");
         repo.audit("AGENT:" + agentId, null, null, actor, "AGENT_CREDENTIAL_REVOKED",
-                "Old credential and sessions invalidated; revoked Grants=" + revokedGrants + "; revoked permissions="
-                        + revokedPermissions + "; records retained for audit; new pairing required");
+                "Credential and process sessions invalidated");
         return Map.of("state", "CREDENTIAL_REVOKED", "agentId", agentId, "generationChanged", true);
     }
 
     @Transactional
     public Map<String, Object> requestCertificateRotation(AuthorityBoundary.Principal principal, HttpServletRequest request) {
-        boundary.lock();
+        boundary.lockAgent(principal.worker());
+        boundary.requireCurrentAgent(principal);
         String observedFingerprint = transport.authenticate(request, principal.worker(), true);
         var identity = repo.jdbc().queryForMap(
-                "SELECT owner_id,connection_profile,client_cert_sha256,approval_state FROM authority_identity WHERE worker_id=? AND identity_kind='AGENT'",
+                "SELECT owner_id,connection_profile,client_cert_sha256,status FROM authority_identity WHERE worker_id=? AND status<>'REVOKED'",
                 principal.worker());
-        if (!"APPROVED".equals(identity.get("approval_state"))) throw new SecurityException("Agent pairing approval is required before certificate rotation");
+        if (!"APPROVED".equals(AuthorityBoundary.approvalState((String)identity.get("status")))) throw new SecurityException("Agent pairing approval is required before certificate rotation");
         if (!"REMOTE".equals(identity.get("connection_profile"))
                 || MessageDigest.isEqual(String.valueOf(identity.get("client_cert_sha256")).getBytes(StandardCharsets.US_ASCII),
                         observedFingerprint.getBytes(StandardCharsets.US_ASCII)))
@@ -213,7 +196,7 @@ public class AgentIdentityService {
     public List<Map<String, Object>> certificateRotations(String agentId, String actor) {
         grants.identityHuman(actor);
         String owner = repo.jdbc().queryForObject(
-                "SELECT owner_id FROM authority_identity WHERE worker_id=? AND identity_kind='AGENT'", String.class, agentId);
+                "SELECT owner_id FROM authority_identity WHERE worker_id=? AND status<>'REVOKED'", String.class, agentId);
         grants.owns(owner, actor);
         return repo.jdbc().queryForList("""
                 SELECT id,client_cert_sha256,state,requested_ms,decided_ms,decided_by
@@ -225,15 +208,16 @@ public class AgentIdentityService {
     public Map<String, Object> decideCertificateRotation(String agentId, String rotationId, boolean approve, String actor) {
         grants.identityHuman(actor);
         boundary.lock();
+        boundary.lockAgent(agentId);
         String owner = repo.jdbc().queryForObject(
-                "SELECT owner_id FROM authority_identity WHERE worker_id=? AND identity_kind='AGENT'", String.class, agentId);
+                "SELECT owner_id FROM authority_identity WHERE worker_id=? AND status<>'REVOKED'", String.class, agentId);
         grants.owns(owner, actor);
         var rotation = repo.jdbc().queryForMap(
                 "SELECT client_cert_sha256,state FROM agent_certificate_rotation WHERE id=? AND agent_id=?", rotationId, agentId);
         if (!"PENDING".equals(rotation.get("state"))) throw new IllegalStateException("Certificate rotation is no longer pending");
         long now = System.currentTimeMillis();
         if (approve) {
-            if (repo.jdbc().update("UPDATE authority_identity SET client_cert_sha256=?,worker_boot=NULL,enabled_boot=NULL,generation=generation+1,changed_by=?,changed_ms=? WHERE worker_id=? AND identity_kind='AGENT' AND connection_profile='REMOTE'",
+            if (repo.jdbc().update("UPDATE authority_identity SET client_cert_sha256=?,worker_boot=NULL,generation=generation+1,changed_by=?,changed_ms=? WHERE worker_id=? AND status<>'REVOKED' AND connection_profile='REMOTE'",
                     rotation.get("client_cert_sha256"), actor, now, agentId) != 1)
                 throw new IllegalStateException("Remote Agent identity changed before certificate approval");
         }

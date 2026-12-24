@@ -3,7 +3,7 @@ from unittest.mock import Mock, patch
 from html.parser import HTMLParser
 from pathlib import Path
 
-from platform_adapters.model_catalog import read_catalog, CatalogCredential, probe
+from platform_adapters.model_catalog import read_catalog, api_catalog, probe
 
 
 class ModelCatalogTest(unittest.TestCase):
@@ -11,7 +11,7 @@ class ModelCatalogTest(unittest.TestCase):
         for error in (ValueError("CODEX_EXECUTABLE_UNAVAILABLE"), RuntimeError("CODEX_NATIVE_EXE_REQUIRED")):
             with patch("platform_adapters.model_catalog.preflight", side_effect=error):
                 with self.assertRaisesRegex(RuntimeError, "MODEL_DIRECTORY_CODEX_UNAVAILABLE"):
-                    probe("missing", "", {})
+                    probe("missing", "")
 
     def test_only_model_list_rpc_is_used_for_pagination(self):
         session = Mock()
@@ -32,12 +32,11 @@ class ModelCatalogTest(unittest.TestCase):
             read_catalog(session)
         self.assertEqual(session.rpc.call_count, 2)
 
-    def test_probe_does_not_refresh_externally_managed_tokens(self):
-        source = CatalogCredential({"accessToken": "access", "accountId": "account"})
-        with self.assertRaisesRegex(RuntimeError, "LOGIN_REQUIRED"):
-            source.codex_refresh({"id": 1})
+    def test_api_catalog_rejects_insecure_remote_provider(self):
+        with self.assertRaisesRegex(RuntimeError, "MODEL_DIRECTORY_ENDPOINT_INVALID"):
+            api_catalog("sample", "http://api.example.com")
 
-    def test_login_choices_exist_in_the_template_before_api_initialization(self):
+    def test_manager_runtime_choices_are_available_before_catalog_initialization(self):
         class Options(HTMLParser):
             def __init__(self):
                 super().__init__()
@@ -47,7 +46,7 @@ class ModelCatalogTest(unittest.TestCase):
             def handle_starttag(self, tag, attrs):
                 attrs = dict(attrs)
                 if tag == "select":
-                    self.active = attrs.get("id") == "factory-auth-mode"
+                    self.active = attrs.get("name") == "runtime"
                 elif tag == "option" and self.active:
                     self.values.add(attrs.get("value"))
 
@@ -56,9 +55,9 @@ class ModelCatalogTest(unittest.TestCase):
                     self.active = False
 
         parser = Options()
-        template = Path(__file__).resolve().parents[3] / "src/main/resources/templates/ui/agent-factory.html"
+        template = Path(__file__).resolve().parents[3] / "src/main/resources/templates/ui/model-settings.html"
         parser.feed(template.read_text(encoding="utf-8"))
-        self.assertTrue({"codex-local", "codex-plane", "chatgpt", "api-key"}.issubset(parser.values))
+        self.assertTrue({"codex-app-server", "openai-agents"}.issubset(parser.values))
 
 
 if __name__ == "__main__":

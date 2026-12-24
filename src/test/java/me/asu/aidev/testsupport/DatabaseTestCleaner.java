@@ -13,8 +13,6 @@ public final class DatabaseTestCleaner {
     }
 
     public static void clear(JdbcTemplate jdbc) {
-        jdbc.update("DELETE FROM autonomous_run_event");
-        jdbc.update("DELETE FROM autonomous_run");
         jdbc.update("DELETE FROM approval_request");
         jdbc.update("DELETE FROM work_task_dependency");
         jdbc.update("DELETE FROM execution_attempt");

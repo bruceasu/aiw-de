@@ -27,7 +27,7 @@
 
 ## 当前能力
 
-- **需求与流程**：专业成员结合 Skills 与系统资料澄清愿望，生成待确认的统一工作流；附件可作为原始需求。
+- **需求与流程**：员工结合 Skills 和参考资料完成用户明确交办的任务；附件可作为原始需求。
 - **执行管理**：能力匹配、Worker Pull、租约与心跳、过期租约恢复、执行尝试历史，以及运行暂停、恢复和取消。
 - **并发与隔离**：运行级和 Worker 集群级并发预算，Git Worktree 工作区隔离。
 - **人工监督**：工程门禁、人类审批、控制台操作、时间线与审计记录。
@@ -43,7 +43,7 @@
 
 以下步骤适用于从源码启动。
 
-独立文字任务可以从「全部功能 → 独立任务」创建，也可以使用 `/api/tasks`。任务直接进入已有调度队列，可按愿望分组并指定已存在的前置任务。查看 [Task API、Worker 接入与数据库说明](docs/current-zh/TASK-CONTROL-PLANE.md)。
+独立文字任务可以从「全部功能 → 独立任务」创建，也可以使用 `/api/tasks`。任务直接进入已有调度队列，可指定已存在的前置任务。查看 [Task API、Worker 接入与数据库说明](docs/current-zh/TASK-CONTROL-PLANE.md)。
 
 从本机文字任务开始即可，不要求 Git、工作区或 Codex CLI。Windows、Linux／macOS 及远程连接的步骤见 [快速开始](docs/current-zh/QUICK-START.md) / [Quick Start](docs/current/QUICK-START.md)。
 
@@ -80,7 +80,7 @@ Windows 的 `.\scripts\startup.bat` 默认开启开发热加载。保存 `src/ma
 
 ### 2. 启动数字员工
 
-在「Agent 工厂 → 模型与连接」中配置 Plane 使用的模型连接和执行方式。员工进程独立启动，在自身设备上管理模型连接。需要专属 Worker 凭据时，在「员工 → 接入凭据」发放：
+在「Agent 工厂 → 经理运行配置」中设置经理使用的执行方式和模型。员工进程独立启动，在自身设备上管理模型连接。需要专属 Worker 凭据时，在「员工 → 接入凭据」发放：
 
 - [TypeScript 流程 Worker](workers/demo-workers/demo-worker-typescript/README.md)：角色、Runtime、单进程与多角色启动说明。
 - [Python 流程 Worker](../employ/README.md)。
@@ -93,9 +93,8 @@ Python 依赖与 Runtime 须事先准备好。私人秘书可通过 `../personal
 
 ### 3. 提出需求并监督执行
 
-明确的工作从「任务」提交。客户委托从「客户业务」新建，关联实际交付任务后核对员工报告，并手动登记发送、客户验收、收款与售后。秘书交给经理的需求可从原会话回执打开讨论。
+明确的工作从「任务」提交。客户委托从「客户业务」新建，关联实际交付任务后核对员工报告，并手动登记发送、客户验收、收款与售后。
 
-如需放弃尚未保存的正文和草稿图片，点「重新拾起已保存的愿望」。愿望详情读取失败时，草稿仍可继续编辑。确认放弃并关闭愿望窗口会清除该窗口中待发送的文字和图片。
 
 
 在 Web Console 可查看任务、员工、时间线和结果，按需暂停、恢复、取消运行或处理人工审批。详见 [Web Console 指南](docs/current-zh/WEB-CONSOLE.md)。
@@ -134,7 +133,7 @@ AIW_WEB_CONSOLE_PASSWORD=<strong secret>
 | 接入 Worker | [接入说明与 Demo](workers/README.md) · [Worker Protocol v1](docs/current-zh/CONTROL-PLANE-API.md#worker-protocol-v1) |
 | 使用 API | [Control Plane API](docs/current-zh/CONTROL-PLANE-API.md) |
 | 完整部署 | [Windows 单机](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#windows-deployment) · [整套 ZIP 打包](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#distribution) · [Linux 主机](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#linux-deployment) |
-| 常驻与跨机运行 | [开机启动](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#startup) · [远程员工和秘书](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#remote-deployment) · [工作流知识库](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#workflow-knowledge) · [升级回退](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#upgrade) |
+| 常驻与跨机运行 | [开机启动](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#startup) · [远程员工和秘书](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#remote-deployment) · [升级回退](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#upgrade) |
 | 部署与运维 | [运维手册](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md) · [配置参考](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#configuration) |
 | 使用容器环境 | [Java 25、Node.js 24 与 Codex 容器](docs/current-zh/DEPLOYMENT-AND-OPERATIONS.md#docker) |
 | 设计委派方案 | [Flexible Workflow 方案](docs/current-zh/TASKS-AND-WORKFLOWS.md#flexible-plan) |

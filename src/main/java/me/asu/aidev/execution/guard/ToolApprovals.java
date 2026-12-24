@@ -69,15 +69,7 @@ public class ToolApprovals {
             return view(refresh(prior.getFirst()));
         }
         var c=guard.contextRow(task);var policy=guard.policyRow(String.valueOf(c.get("plan_id")));
-        if(binding.action()==Action.EXECUTE_COMMAND) {
-            var frozen=repo.decode(String.valueOf(c.get("policy_json")),Policy.class);var current=guard.policy(policy);
-            if(!Objects.equals(binding.command(),command(frozen,binding.operation().resource()))
-                    || !Objects.equals(binding.command(),command(current,binding.operation().resource()))
-                    || !commandDigest(binding.command()).equals(binding.targetVersion()))
-                throw new SecurityException("Exact original and current command policy required");
-            if(containsCredentialArgument(binding.command()))
-                throw new IllegalArgumentException("Commands containing credential-like arguments cannot be approved; use a protected credential source");
-        }
+        requireExactCommand(binding,policy);
         long now=System.currentTimeMillis();
         if(binding.expiresAt()<=now || binding.expiresAt()>number(policy,"expires_ms") || binding.expiresAt()-now>86_400_000)
             throw new IllegalArgumentException("Approval expiry must fit policy and one day");
@@ -86,9 +78,9 @@ public class ToolApprovals {
         yields.prepare(task,new Yield(binding.operation().lease(),binding.approvalId(),binding.checkpoint()));
         repo.jdbc().update("""
             INSERT INTO execution_tool_approval(id,task_id,plan_id,owner_id,attempt_id,operation_id,binding_json,binding_digest,
-            request_digest,policy_digest,generation,state,expires_ms,created_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,'PENDING',?,?)
+            request_digest,policy_digest,state,expires_ms,created_ms) VALUES(?,?,?,?,?,?,?,?,?,?,'PENDING',?,?)
             """,binding.approvalId(),task,c.get("plan_id"),policy.get("owner_id"),binding.operation().lease().attemptId(),
-            binding.operation().operationId(),encoded,digest,requestDigest,policy.get("digest"),policy.get("generation"),binding.expiresAt(),now);
+            binding.operation().operationId(),encoded,digest,requestDigest,policy.get("digest"),binding.expiresAt(),now);
         repo.audit("PLAN:"+c.get("plan_id"),null,binding.approvalId(),"worker:"+binding.operation().lease().workerId(),"TOOL_APPROVAL_REQUESTED",digest);
         return view(row(binding.approvalId()));
     }
@@ -158,14 +150,13 @@ public class ToolApprovals {
             var next=guard.contextRow(task);var prior=guard.contextRow(original);
             if(!original.equals(next.get("resumes_task_id")) || !task.equals(prior.get("successor_task_id"))
                     || !Objects.equals(next.get("config_digest"),prior.get("config_digest"))
-                    || number(next,"generation")!=number(row,"generation")
                     || repo.jdbc().queryForObject("SELECT COUNT(*) FROM work_task WHERE id=? AND state='CONTINUED'",Long.class,original)!=1)
                 throw new SecurityException("Exact platform-created continuation required");
         }
         var context=guard.contextRow(task);var policy=guard.policyRow(String.valueOf(context.get("plan_id")));
         if(!row.get("plan_id").equals(context.get("plan_id")) || !row.get("owner_id").equals(policy.get("owner_id")))
             throw new SecurityException("Approval Owner or Plan changed");
-        requireExactCommand(binding,context,policy);
+        requireExactCommand(binding,policy);
         guard.requireApprovalScope(task,operation);
         if(repo.jdbc().update("""
                 UPDATE execution_tool_approval SET state='CONSUMED',revision=revision+1,consumption_json=?,start_digest=?,consumed_task_id=?,consumed_ms=?
@@ -189,7 +180,7 @@ public class ToolApprovals {
         var next=guard.contextRow(task);var prior=guard.contextRow(source);
         if(!source.equals(next.get("resumes_task_id")) || !task.equals(prior.get("successor_task_id"))
                 || !Objects.equals(next.get("config_digest"),prior.get("config_digest"))
-                || number(next,"generation")!=number(row,"generation") || !Objects.equals(row.get("plan_id"),next.get("plan_id")))
+                || !Objects.equals(row.get("plan_id"),next.get("plan_id")))
             throw new SecurityException("Exact platform-created approval continuation required");
         var checkpoint=repo.decode(String.valueOf(repo.jdbc().queryForObject("SELECT checkpoint_json FROM execution_yield WHERE task_id=?",String.class,source)),FrozenRef.class);
         if(!binding.checkpoint().equals(checkpoint))throw new SecurityException("Approval checkpoint changed");
@@ -201,7 +192,7 @@ public class ToolApprovals {
         var fixed=binding.operation();var current=new Begin(fixed.protocol(),fixed.platformInstanceId(),lease,fixed.operationId(),fixed.tool(),
                 fixed.repositoryRef(),fixed.resource(),fixed.parameterDigest(),fixed.expectedGrantRevision());
         boolean execute="APPROVED".equals(state);String resultDigest=null;String operationState=state;
-        if("APPROVED".equals(state))requireExactCommand(binding,next,guard.policyRow(String.valueOf(next.get("plan_id"))));
+        if("APPROVED".equals(state))requireExactCommand(binding,guard.policyRow(String.valueOf(next.get("plan_id"))));
         if(execute) guard.requireApprovalScope(task,current);
         if("CONSUMED".equals(state)) {
             guard.requireApprovalScope(task,current);
@@ -235,7 +226,7 @@ public class ToolApprovals {
         var policy=guard.policyRow(String.valueOf(row.get("plan_id")));String state=null;
         if(number(row,"expires_ms")<=System.currentTimeMillis())state="EXPIRED";
         else if(AuthorityRepository.flag(policy.get("revoked")) || !row.get("owner_id").equals(policy.get("owner_id"))
-                || !row.get("policy_digest").equals(policy.get("digest")) || number(row,"generation")!=number(policy,"generation"))state="INVALIDATED";
+                || !row.get("policy_digest").equals(policy.get("digest")))state="INVALIDATED";
         if(state==null)return row;
         repo.jdbc().update("UPDATE execution_tool_approval SET state=?,revision=revision+1 WHERE id=? AND state IN ('PENDING','APPROVED')",state,row.get("id"));
         return row(String.valueOf(row.get("id")));
@@ -275,13 +266,12 @@ public class ToolApprovals {
         return yields.continueTask(source,old.version(),task,String.valueOf(approval.get("id")),List.of(ref)).value();
     }
     private Command command(Policy policy,String id) {return policy.commands().stream().filter(command->command.id().equals(id)).findFirst().orElse(null);}
-    private void requireExactCommand(Binding binding,Map<String,Object> context,Map<String,Object> policyRow) {
+    private void requireExactCommand(Binding binding,Map<String,Object> policyRow) {
         if(binding.action()!=Action.EXECUTE_COMMAND)return;
-        var original=repo.decode(String.valueOf(context.get("policy_json")),Policy.class);
         var current=guard.policy(policyRow);String id=binding.operation().resource();
-        if(!Objects.equals(binding.command(),command(original,id)) || !Objects.equals(binding.command(),command(current,id))
+        if(!Objects.equals(binding.command(),command(current,id))
                 || !commandDigest(binding.command()).equals(binding.targetVersion()))
-            throw new SecurityException("Approved command no longer matches the original and current policy");
+            throw new SecurityException("Approved command no longer matches the fixed task policy");
         if(containsCredentialArgument(binding.command()))throw new SecurityException("Credential-like command arguments are not approvable");
     }
     static boolean containsCredentialArgument(Command command) {

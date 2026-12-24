@@ -1,6 +1,5 @@
 package me.asu.aidev.development.application;
 
-import me.asu.aidev.autonomous.application.ParallelImplementationIntegrationCoordinator;
 import me.asu.aidev.execution.application.TaskCompletionContext;
 import me.asu.aidev.execution.application.TaskCompletionHandler;
 import me.asu.aidev.work.application.CreateWorkTaskCommand;
@@ -19,12 +18,9 @@ public class CodeChangeCompletedHandler implements TaskCompletionHandler {
             "coding", "integration", "code-review", "verification", "integration-verification", "repair");
 
     private final WorkTaskService tasks;
-    private final ParallelImplementationIntegrationCoordinator parallelIntegration;
 
-    public CodeChangeCompletedHandler(WorkTaskService tasks,
-                                      ParallelImplementationIntegrationCoordinator parallelIntegration) {
+    public CodeChangeCompletedHandler(WorkTaskService tasks) {
         this.tasks = tasks;
-        this.parallelIntegration = parallelIntegration;
     }
 
     @Override
@@ -35,11 +31,6 @@ public class CodeChangeCompletedHandler implements TaskCompletionHandler {
     @Override
     public List<TaskId> onCompleted(TaskCompletionContext context) {
         var change = context.completedTask();
-        if (change.type() == TaskType.IMPLEMENTATION) {
-            var parallelResult = parallelIntegration.onImplementationCompleted(context);
-            if (parallelResult.isPresent()) return parallelResult.orElseThrow();
-        }
-
         String downstreamBaseRevision = change.baseRevision() != null
                 ? context.workspaceResult().resultRevision()
                 : null;

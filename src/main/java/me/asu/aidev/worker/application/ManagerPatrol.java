@@ -1,40 +1,73 @@
 package me.asu.aidev.worker.application;
 
-import java.util.HashMap;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.NoSuchElementException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import me.asu.aidev.authority.AuthorityBoundary;
 import me.asu.aidev.authority.AuthorityRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.scheduling.annotation.Scheduled;
+import me.asu.aidev.execution.skills.SkillFiles;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
 
-/** The manager can detect recurrence offline. Only a person can request a model comparison. */
+/** Derives recurring issues from task reviews and publishes only explicitly adopted Skill versions. */
 @Service
 public class ManagerPatrol {
-    private static final Logger LOG = LoggerFactory.getLogger(ManagerPatrol.class);
-    private final AuthorityRepository db;
+    private static final int PAGE_SIZE = 20;
 
-    public ManagerPatrol(AuthorityRepository db) { this.db = db; }
-
-    public record Problem(String definition, String node, String kind, String code) {}
-    public record Source(String attemptId, String taskId, String runId, int reviewRevision,
+    public record Source(String attemptId, String taskId, int reviewRevision,
                          String evidenceDigest, String expected, long observedMs) {}
-    public record Issue(Problem problem, List<Source> sources) {}
-    record Observation(Problem problem, Source source) {}
+    public record Issue(String id, String memberId, String memberName, String kind, String code,
+                        int taskCount, List<Source> sources) {}
+    public record Page(List<Issue> items, int total, boolean more) {}
+    public record Draft(String ref, long memberRevision, int baseVersion, String baseDigest,
+                        String original, String candidate) {}
+    public record Detail(Issue issue, List<String> skills, Draft draft) {}
+    public record Adopt(String ref, long memberRevision, int baseVersion, String baseDigest, String content) {}
+    public record Adoption(String ref, int version) {}
+    private record Problem(String contextDigest, String kind, String code) {}
+    private record Observation(Problem problem, Source source) {}
 
-    // The same employee can work on several unrelated workflows. Never group across definitions or nodes.
-    List<Observation> recent(String actor, String member) {
+    private static final String FALSE_PASS = """
+            ## Check evidence before reporting a pass
+
+            - Match each acceptance condition to evidence from this attempt.
+            - If a required check is missing, say what is missing and ask for repair or clarification.
+            """;
+    private static final String FALSE_REPAIR = """
+            ## Separate required repairs from optional advice
+
+            - Name each unmet acceptance condition and cite the evidence.
+            - If all conditions are met, report a pass and list any optional improvements separately.
+            """;
+
+    private final AuthorityRepository db;
+    private final AuthorityBoundary boundary;
+    private final TeamMembers members;
+    private final MemberReviews reviews;
+    private final SkillFiles skills;
+
+    public ManagerPatrol(AuthorityRepository db, AuthorityBoundary boundary, TeamMembers members,
+                         MemberReviews reviews, SkillFiles skills) {
+        this.db=db;
+        this.boundary=boundary;
+        this.members=members;
+        this.reviews=reviews;
+        this.skills=skills;
+    }
+
+    // Compare only repeated work with the same instructions and role revision.
+    private List<Observation> recent(String actor, String member) {
         return db.jdbc().query("""
-                SELECT t.definition_id,CASE WHEN t.definition_id IS NULL THEN
-                       (SELECT instruction FROM work_task WHERE id=t.task_id) END AS standalone,
-                       t.node_key,t.task_id,t.run_id,e.id,e.state,e.completion_verdict,
+                SELECT w.instruction,t.profile_json,t.task_id,e.id,e.state,e.completion_verdict,
                        e.failure_category,e.termination_reason,r.revision,r.evidence_digest,r.human_verdict,
                        CASE WHEN e.state='FAILED' THEN e.finished_at_epoch_ms ELSE r.created_ms END AS observed_ms
                 """ + MemberReviews.SCOPE + """
-                  AND t.run_id IS NOT NULL AND (r.revision IS NOT NULL OR e.state='FAILED')
+                  AND w.instruction_revision=e.instruction_revision AND (r.revision IS NOT NULL OR e.state='FAILED')
                 ORDER BY observed_ms DESC,e.id DESC LIMIT 100
                 """, (rs, n) -> {
             boolean failed = "FAILED".equals(rs.getString("state"));
@@ -44,95 +77,122 @@ public class ManagerPatrol {
                     : "PASS".equals(verdict) ? "FALSE_PASS" : "FALSE_REPAIR";
             String code = failed ? Objects.toString(rs.getString("termination_reason"), "") : "";
             if (failed && code.isBlank()) code = Objects.toString(rs.getString("failure_category"), "");
-            String definition=rs.getString("definition_id");
-            if(definition==null) {
-                String instruction=rs.getString("standalone");
-                definition=instruction==null || instruction.isBlank() ? "run:"+rs.getString("run_id")
-                        : "task:"+AuthorityRepository.hash(instruction);
-            }
-            var problem = new Problem(definition,rs.getString("node_key"),kind,code);
-            return new Observation(problem,new Source(rs.getString("id"),rs.getString("task_id"),
-                    rs.getString("run_id"),failed?0:rs.getInt("revision"),failed?null:rs.getString("evidence_digest"),
+            String instruction=Objects.toString(rs.getString("instruction"),"");
+            String taskId=rs.getString("task_id");
+            String basis=instruction.isBlank()?taskId:instruction;
+            String digest=AuthorityRepository.hash(db.encode(List.of(basis,rs.getString("profile_json"))));
+            var problem = new Problem(digest,kind,code);
+            return new Observation(problem,new Source(rs.getString("id"),taskId,
+                    failed?0:rs.getInt("revision"),failed?null:rs.getString("evidence_digest"),
                     failed?null:human,rs.getLong("observed_ms")));
         },actor,member);
     }
 
-    @Scheduled(initialDelayString="${aiwde.manager.patrol-initial-ms:60000}",
-               fixedDelayString="${aiwde.manager.patrol-interval-ms:900000}")
-    public void tick() {
-        // A stopped service or a lost response must not silently spend a second pair of calls.
-        db.jdbc().update("""
-                UPDATE worker_team_improvement SET state='FAILED',revision=revision+1,updated_ms=?
-                WHERE state='EVALUATING' AND updated_ms<?
-                """,System.currentTimeMillis(),System.currentTimeMillis()-360_000L);
-        scanMembers(null);
+    @Transactional(readOnly = true)
+    public Page page(String actor, int page) {
+        if (page < 0 || page > 10_000) throw new IllegalArgumentException("Invalid improvement page.");
+        var roles = db.jdbc().queryForList("""
+                SELECT m.id,m.name FROM worker_team_member m WHERE m.actor=? AND m.state<>'ARCHIVED'
+                  AND EXISTS(SELECT 1 FROM task_member_assignment a WHERE a.member_id=m.id)
+                ORDER BY m.id
+                """,actor);
+        var current = roles.stream().flatMap(role -> issues(actor,(String)role.get("id"),(String)role.get("name")).stream())
+                .sorted(Comparator.comparingLong((Issue issue) -> issue.sources().getFirst().observedMs())
+                        .reversed().thenComparing(Issue::id)).toList();
+        int offset = Math.min(current.size(), page*PAGE_SIZE);
+        int end = Math.min(current.size(), offset+PAGE_SIZE);
+        return new Page(current.subList(offset,end),current.size(),end<current.size());
     }
 
-    public int scan(String actor) {
-        return scanMembers(Objects.requireNonNull(actor));
-    }
-
-    private int scanMembers(String actor) {
-        String sql = """
-                SELECT m.id,m.actor FROM worker_team_member m WHERE m.state<>'ARCHIVED'
-                AND EXISTS(SELECT 1 FROM worker_team_assignment a WHERE a.member_id=m.id)
-                """;
-        var employees = actor == null ? db.jdbc().queryForList(sql)
-                : db.jdbc().queryForList(sql+" AND m.actor=?",actor);
-        int created=0;
-        for (var employee : employees) {
-            try {
-                created+=inspect((String)employee.get("actor"),(String)employee.get("id"));
-            } catch (RuntimeException error) {
-                if (actor!=null) throw error;
-                LOG.warn("Manager patrol skipped a member after a {}. No work was dispatched.",error.getClass().getSimpleName());
-            }
-        }
-        return created;
-    }
-
-    private int inspect(String actor,String member) {
-        List<Observation> recent=recent(actor,member);
-        var closed=new HashMap<String,Long>();
-        db.jdbc().query("""
-                SELECT group_key,MAX(updated_ms) FROM worker_team_improvement
-                WHERE actor=? AND member_id=? AND state IN ('APPROVED','DISMISSED') GROUP BY group_key
-                """,row->{closed.put(row.getString(1),row.getLong(2));},actor,member);
-        var groups=new LinkedHashMap<Problem,Map<String,Source>>();
-        for (Observation obs : recent) {
-            Problem problem=obs.problem();
+    private List<Issue> issues(String actor, String member, String name) {
+        var groups = new LinkedHashMap<Problem,Map<String,Source>>();
+        for (var observation : recent(actor,member)) {
+            var problem = observation.problem();
             if (problem.kind().equals("AGREEMENT") || problem.kind().equals("EXECUTION_FAILURE") && problem.code().isBlank()) continue;
-            // A task with ten retries is one case, even when all ten attempts failed.
-            groups.computeIfAbsent(problem,key->new LinkedHashMap<>()).putIfAbsent(obs.source().taskId(),obs.source());
+            var source = observation.source();
+            groups.computeIfAbsent(problem,key -> new LinkedHashMap<>()).putIfAbsent(source.taskId(),source);
         }
-        long now=System.currentTimeMillis();
-        var active=db.jdbc().queryForList("""
-                SELECT id,revision,issue_json FROM worker_team_improvement
-                WHERE member_id=? AND actor=? AND state IN ('OPEN','DRAFT','FAILED','EVALUATED')
-                """,member,actor);
-        for(var row:active) {
-            var issue=db.decode((String)row.get("issue_json"),Issue.class);
-            var current=groups.get(issue.problem());
-            if (current==null || !current.values().containsAll(issue.sources()))
-                db.jdbc().update("""
-                        UPDATE worker_team_improvement SET state='STALE',revision=revision+1,updated_ms=?
-                        WHERE id=? AND revision=?
-                        """,now,row.get("id"),row.get("revision"));
-        }
-        int created=0;
-        for (var entry:groups.entrySet()) {
-            String group=AuthorityRepository.hash(db.encode(List.of(actor,member,entry.getKey())));
-            long since=closed.getOrDefault(group,0L);
-            var sources=entry.getValue().values().stream().filter(s->s.observedMs()>since).limit(4).toList();
+        var result = new ArrayList<Issue>();
+        for (var entry : groups.entrySet()) {
+            var sources = entry.getValue();
             if (sources.size()<2) continue;
-            String issue=db.encode(new Issue(entry.getKey(),sources));
-            String id=AuthorityRepository.hash(group+"\n"+issue);
-            created+=db.jdbc().update("""
-                    INSERT INTO worker_team_improvement(id,actor,member_id,group_key,issue_json,state,revision,created_ms,updated_ms)
-                    SELECT ?,?,?,?,?, 'OPEN',1,?,? FROM worker_team_member WHERE id=? AND actor=? AND state<>'ARCHIVED'
-                    ON CONFLICT DO NOTHING
-                    """,id,actor,member,group,issue,now,now,member,actor);
+            var problem = entry.getKey();
+            var evidence = sources.values().stream().limit(4).toList();
+            String id = AuthorityRepository.hash(db.encode(List.of(member,problem,sources.values())));
+            result.add(new Issue(id,member,name,problem.kind(),problem.code(),sources.size(),evidence));
         }
-        return created;
+        return List.copyOf(result);
+    }
+
+    private Issue find(String actor, TeamMembers.Profile member, String id) {
+        if (member.state().equals("ARCHIVED")) throw new IllegalStateException("Archived members are read-only.");
+        return issues(actor,member.id(),member.name()).stream().filter(issue -> issue.id().equals(id)).findFirst()
+                .orElseThrow(() -> new IllegalStateException("The task reviews changed. Refresh the recurring issues."));
+    }
+
+    @Transactional(readOnly = true)
+    public Detail detail(String actor, String memberId, String id, String ref) {
+        var member = members.get(actor,memberId);
+        var issue = find(actor,member,id);
+        var available = availableSkills(actor,member,issue);
+        if (ref!=null && !available.containsKey(ref))
+            throw new IllegalArgumentException("Select a current Skill used by the source tasks.");
+        if (available.isEmpty()) return new Detail(issue,List.of(),null);
+        String selected = ref==null ? available.keySet().iterator().next() : ref;
+        var current = available.get(selected);
+        String rule = issue.kind().equals("FALSE_PASS") ? FALSE_PASS : FALSE_REPAIR;
+        String candidate = current.content().contains(rule.strip()) ? current.content()
+                : current.content().stripTrailing()+"\n\n"+rule;
+        return new Detail(issue,List.copyOf(available.keySet()),
+                new Draft(selected,member.revision(),current.version(),current.digest(),current.content(),candidate));
+    }
+
+    private Map<String,TeamMembers.SkillContent> availableSkills(String actor, TeamMembers.Profile member, Issue issue) {
+        var available = new LinkedHashMap<String,TeamMembers.SkillContent>();
+        if (issue.kind().equals("EXECUTION_FAILURE")) return available;
+        var supported = skills.available();
+        for (String ref : member.skills()) {
+            if (supported.contains(ref) && !SkillFiles.platformReference(ref))
+                available.put(ref,members.currentSkill(actor,member.id(),ref));
+        }
+        for (Source source : issue.sources()) {
+            if (available.isEmpty()) break;
+            var payload = skills.payload(source.taskId(),source.attemptId());
+            if (payload==null) return Map.of();
+            available.entrySet().removeIf(entry -> payload.references().stream().noneMatch(binding ->
+                    binding.ref().equals(entry.getKey()) && "member-revision".equals(binding.source())
+                    && actor.equals(binding.ownerId()) && member.id().equals(binding.repositoryRef())
+                    && Integer.toString(entry.getValue().version()).equals(binding.assetVersion())
+                    && entry.getValue().digest().equals(binding.assetDigest())));
+        }
+        return available;
+    }
+
+    @Transactional
+    public Adoption adopt(String actor, String memberId, String id, Adopt input) {
+        if (input==null || input.ref()==null || input.content()==null)
+            throw new IllegalArgumentException("Enter a Skill revision.");
+        String content = input.content().strip();
+        if (content.isEmpty() || content.indexOf(0)>=0 || content.getBytes(StandardCharsets.UTF_8).length>16_384
+                || content.split("\\R",-1).length>200)
+            throw new IllegalArgumentException("Use a nonempty Skill of at most 200 lines and 16 KiB.");
+        boundary.lock();
+        var member = members.get(actor,memberId);
+        var issue = find(actor,member,id);
+        var current = availableSkills(actor,member,issue).get(input.ref());
+        if (current==null || input.memberRevision()!=member.revision() || input.baseVersion()!=current.version()
+                || !current.digest().equals(input.baseDigest()))
+            throw new IllegalStateException("The role or Skill changed. Refresh the recurring issue.");
+        for (Source source : issue.sources()) {
+            var evidence = reviews.find(actor,memberId,source.attemptId());
+            if (!evidence.evidenceDigest().equals(source.evidenceDigest()) || evidence.review()==null
+                    || evidence.review().revision()!=source.reviewRevision())
+                throw new IllegalStateException("The task reviews changed. Refresh the recurring issue.");
+        }
+        if (content.equals(current.content().strip())) throw new IllegalArgumentException("Change the Skill before adopting.");
+        int version = members.adoptImprovement(actor,memberId,member.revision(),input.ref(),current.version(),
+                current.digest(),content,id);
+        db.audit("MEMBER:"+memberId,null,id,actor,"MEMBER_IMPROVEMENT_ADOPTED",input.ref()+" v"+version);
+        return new Adoption(input.ref(),version);
     }
 }

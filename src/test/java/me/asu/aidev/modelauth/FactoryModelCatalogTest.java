@@ -2,6 +2,9 @@ package me.asu.aidev.modelauth;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
+import me.asu.aidev.execution.config.AgentFactorySettings;
+import me.asu.aidev.authority.AuthorityBoundary;
+import me.asu.aidev.authority.AuthorityGrantService;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -9,37 +12,27 @@ import static org.mockito.Mockito.*;
 class FactoryModelCatalogTest {
     private final ObjectMapper json=new ObjectMapper();
     @Test void deepseekDirectoryUsesOnlyDeepseekKeyAndOfficialEndpoint() throws Exception {
-        var connections=mock(ModelConnections.class);when(connections.actor()).thenReturn("web:admin");
-        var oauth=mock(OpenAiOAuth.class);var settings=mock(me.asu.aidev.execution.config.AgentFactorySettings.class);
-        when(settings.snapshot()).thenReturn(new me.asu.aidev.execution.config.AgentFactorySettings.Snapshot(null,"v1"));when(settings.version()).thenReturn("v1");
-        var catalog=spy(new FactoryModelCatalog(connections,oauth,settings,null,null));
+        var boundary=mock(AuthorityBoundary.class);when(boundary.human()).thenReturn("web:admin");
+        var settings=mock(AgentFactorySettings.class);
+        when(settings.managerRuntime()).thenReturn(new AgentFactorySettings.ManagerRuntime("v1",1,null));
+        var catalog=spy(new FactoryModelCatalog(boundary,mock(AuthorityGrantService.class),settings,null,null));
         doReturn("deepseek-test-key").when(catalog).environment("DEEPSEEK_API_KEY");
         doReturn("https://another-provider.invalid").when(catalog).environment("OPENAI_BASE_URL");
-        when(oauth.models("deepseek-test-key","https://api.deepseek.com")).thenReturn(json.readTree("{\"data\":[{\"id\":\"account-model\"}]}"));
-        var result=catalog.models(new FactoryModelCatalog.Query("openai-agents","api-key",null,null,false,"deepseek"));
+        doReturn(json.readTree("{\"data\":[{\"id\":\"account-model\"}]}")).when(catalog).apiModels("deepseek-test-key","https://api.deepseek.com");
+        var result=catalog.models(new FactoryModelCatalog.Query("openai-agents","deepseek",false));
         assertThat(result.source()).isEqualTo("DEEPSEEK_API_ACCOUNT");
         assertThat(result.models()).extracting(FactoryModelCatalog.Model::id).containsExactly("account-model");
-        verify(catalog,never()).environment("OPENAI_API_KEY");verify(oauth).models("deepseek-test-key","https://api.deepseek.com");
+        verify(catalog,never()).environment("OPENAI_API_KEY");verify(catalog).apiModels("deepseek-test-key","https://api.deepseek.com");
     }
     @Test void missingDeepseekKeyCannotFallBackToOpenAi() {
-        var connections=mock(ModelConnections.class);when(connections.actor()).thenReturn("web:admin");
-        var oauth=mock(OpenAiOAuth.class);var settings=mock(me.asu.aidev.execution.config.AgentFactorySettings.class);
-        when(settings.snapshot()).thenReturn(new me.asu.aidev.execution.config.AgentFactorySettings.Snapshot(null,"v1"));
-        var catalog=spy(new FactoryModelCatalog(connections,oauth,settings,null,null));
+        var boundary=mock(AuthorityBoundary.class);when(boundary.human()).thenReturn("web:admin");
+        var settings=mock(AgentFactorySettings.class);
+        when(settings.managerRuntime()).thenReturn(new AgentFactorySettings.ManagerRuntime("v1",1,null));
+        var catalog=spy(new FactoryModelCatalog(boundary,mock(AuthorityGrantService.class),settings,null,null));
         doReturn("").when(catalog).environment("DEEPSEEK_API_KEY");doReturn("other-key").when(catalog).environment("OPENAI_API_KEY");
-        assertThatThrownBy(()->catalog.models(new FactoryModelCatalog.Query("openai-agents","api-key",null,null,false,"deepseek")))
+        assertThatThrownBy(()->catalog.models(new FactoryModelCatalog.Query("openai-agents","deepseek",false)))
             .hasMessage("MODEL_DIRECTORY_DEEPSEEK_KEY_NOT_CONFIGURED");
-        verifyNoInteractions(oauth);
-    }
-    @Test void chatgptDirectoryPreservesAccountSlugsOrderAndVisibility() throws Exception {
-        var rows=json.readTree("""
-                {"models":[{"slug":"model-b","display_name":"Second","visibility":"list"},
-                  {"slug":"hidden-model","display_name":"Hidden","visibility":"hidden"},
-                  {"slug":"model-a","display_name":"First","visibility":"list"}]}
-                """);
-        var models=FactoryModelCatalog.parse(rows,"CHATGPT_ACCOUNT");
-        assertThat(models).extracting(FactoryModelCatalog.Model::id).containsExactly("model-b","model-a");
-        assertThat(models.getFirst().name()).isEqualTo("Second");assertThat(models.getFirst().efforts()).isEmpty();
+        verify(catalog,never()).apiModels(anyString(),anyString());
     }
     @Test void codexDirectoryUsesReturnedEffortsAndFiltersHiddenOrUnsupportedIds() throws Exception {
         var rows=json.readTree("""
@@ -61,36 +54,32 @@ class FactoryModelCatalogTest {
         assertThat(ModelAuthContract.modelName("vendor/model:release")).isTrue();
         assertThat(ModelAuthContract.modelName("model\nother")).isFalse();
     }
-    @Test void mismatchedOrMissingCredentialModesCannotFallBackToAnotherAccount() {
-        for(var query:List.of(new FactoryModelCatalog.Query("codex-app-server","chatgpt","MC-test",1L,false),
-                new FactoryModelCatalog.Query("openai-agents","chatgpt",null,null,false),
-                new FactoryModelCatalog.Query("openai-agents","api-key","MC-test",1L,false)))
+    @Test void unsupportedProviderCannotFallBack() {
+        for(var query:List.of(new FactoryModelCatalog.Query("codex-app-server","deepseek",false),
+                new FactoryModelCatalog.Query("openai-agents","other",false)))
             assertThatThrownBy(()->FactoryModelCatalog.validate(query)).isInstanceOf(IllegalArgumentException.class);
-        assertThatCode(()->FactoryModelCatalog.validate(new FactoryModelCatalog.Query("openai-agents","api-key",null,null,false))).doesNotThrowAnyException();
     }
     @Test void unrecognizedDirectoryCannotBecomeAnInventedModelList() throws Exception {
         var root=json.readTree("{\"unexpected\":[]}");
-        assertThatThrownBy(()->FactoryModelCatalog.parse(root,"CHATGPT_ACCOUNT")).hasMessage("MODEL_DIRECTORY_FORMAT_UNSUPPORTED");
+        assertThatThrownBy(()->FactoryModelCatalog.parse(root,"OPENAI_API_ACCOUNT")).hasMessage("MODEL_DIRECTORY_FORMAT_UNSUPPORTED");
     }
     @Test void catalogReadRequiresAHumanBeforeAnyCredentialOrNetworkAccess() {
-        var connections=mock(ModelConnections.class);var oauth=mock(OpenAiOAuth.class);
-        when(connections.actor()).thenThrow(new SecurityException());
-        var catalog=new FactoryModelCatalog(connections,oauth,null,null,null);
-        assertThatThrownBy(()->catalog.models(new FactoryModelCatalog.Query("openai-agents","api-key",null,null,false))).isInstanceOf(SecurityException.class);
-        verifyNoInteractions(oauth);
+        var boundary=mock(AuthorityBoundary.class);
+        var catalog=new FactoryModelCatalog(boundary,null,null,null,null);
+        assertThatThrownBy(()->catalog.models(new FactoryModelCatalog.Query("openai-agents","openai",false))).isInstanceOf(SecurityException.class);
     }
     @Test void lateDirectoryFromAnOldSavedEnvironmentIsNotCachedAsTheNewSource() throws Exception {
-        var connections=mock(ModelConnections.class);when(connections.actor()).thenReturn("web:admin");var oauth=mock(OpenAiOAuth.class);
-        var settings=mock(me.asu.aidev.execution.config.AgentFactorySettings.class);
-        var config=new me.asu.aidev.execution.config.AgentFactorySettings.Settings("openai-agents","model-a","medium",true,"python","","");
-        when(settings.snapshot()).thenReturn(new me.asu.aidev.execution.config.AgentFactorySettings.Snapshot(config,"source-a"));when(settings.version()).thenReturn("source-b");
-        var catalog=spy(new FactoryModelCatalog(connections,oauth,settings,null,null));doReturn("test-api-key").when(catalog).environment("OPENAI_API_KEY");
-        when(oauth.models(anyString(),anyString())).thenReturn(json.readTree("{\"data\":[{\"id\":\"old-source-model\"}]}"));
-        var query=new FactoryModelCatalog.Query("openai-agents","api-key",null,null,false);
+        var boundary=mock(AuthorityBoundary.class);when(boundary.human()).thenReturn("web:admin");
+        var settings=mock(AgentFactorySettings.class);
+        var config=new AgentFactorySettings.Settings("openai-agents","model-a","medium",true,"python","","");
+        when(settings.managerRuntime()).thenReturn(new AgentFactorySettings.ManagerRuntime("source-a",1,config),
+                new AgentFactorySettings.ManagerRuntime("source-b",2,config));
+        var catalog=spy(new FactoryModelCatalog(boundary,mock(AuthorityGrantService.class),settings,null,null));doReturn("test-api-key").when(catalog).environment("OPENAI_API_KEY");
+        doReturn(json.readTree("{\"data\":[{\"id\":\"old-source-model\"}]}")).when(catalog).apiModels(anyString(),anyString());
+        var query=new FactoryModelCatalog.Query("openai-agents","openai",false);
         assertThatThrownBy(()->catalog.models(query)).hasMessage("MODEL_DIRECTORY_SOURCE_CHANGED");
-        when(settings.snapshot()).thenReturn(new me.asu.aidev.execution.config.AgentFactorySettings.Snapshot(config,"source-b"));
-        when(oauth.models(anyString(),anyString())).thenReturn(json.readTree("{\"data\":[{\"id\":\"new-source-model\"}]}"));
+        doReturn(json.readTree("{\"data\":[{\"id\":\"new-source-model\"}]}")).when(catalog).apiModels(anyString(),anyString());
         assertThat(catalog.models(query).models()).extracting(FactoryModelCatalog.Model::id).containsExactly("new-source-model");
-        verify(oauth,times(2)).models(anyString(),anyString());
+        verify(catalog,times(2)).apiModels(anyString(),anyString());
     }
 }

@@ -35,38 +35,23 @@ public class ExecutionGuard {
     private org.springframework.beans.factory.ObjectProvider<me.asu.aidev.execution.application.TaskExecutionService> executionService;
     public record Context(String protocol,String instanceId,String taskId,String planId,String ownerId,
                           long grantRevision,String configurationDigest,String inputDigest,Snapshot snapshot,
-                          Policy originalPolicy,Policy currentPolicy,List<Map<String,Object>> budgets) {}
+                          Policy originalPolicy,Policy currentPolicy) {}
     public record Receipt(String protocol,String operationId,String state,boolean execute,String code) {}
     public boolean managed(String task) { return !repo.jdbc().queryForList("SELECT task_id FROM execution_context WHERE task_id=?",String.class,task).isEmpty(); }
     public boolean required(WorkTask task) {
-        return task.requiredCapabilities().contains(CAPABILITY) || managed(task.id().value())
-                || task.subjectType().equals("flexible-plan") && repo.jdbc().queryForObject("SELECT COUNT(*) FROM execution_policy WHERE plan_id=?",Long.class,task.subjectId())>0;
+        return task.requiredCapabilities().contains(CAPABILITY) || managed(task.id().value());
     }
-    public void serializeCandidate(WorkTask task) { if(task.subjectType().equals("flexible-plan") || required(task)) boundary.lock(); }
-    public boolean requiresCreationGuard(me.asu.aidev.work.application.CreateWorkTaskCommand command) {
-        return command.requiredCapabilities().contains(CAPABILITY)
-            || command.subjectType().equals("flexible-plan") && repo.jdbc().queryForObject("SELECT COUNT(*) FROM execution_policy WHERE plan_id=?",Long.class,command.subjectId())>0;
+    public void serializeCandidate(WorkTask task) {
+        if(required(task)) boundary.lock();
     }
     public void beforeTaskCreation(me.asu.aidev.work.application.CreateWorkTaskCommand command) {
-        if(!requiresCreationGuard(command)) return;boundary.lock();
+        if(!command.requiredCapabilities().contains(CAPABILITY)) return;
+        boundary.lock();
         if(tasks.find(command.id()).isPresent()) return;
-        var scope=policyScope(command.subjectType(),command.subjectId(),command.id());
-        var row=policyRow(scope);
-        if(!active(row) || AuthorityRepository.flag(row.get("paused")) || !ledger.configurationAllowed(policy(row))) throw new IllegalStateException("Configure and activate the execution policy before creating guarded business tasks");
-        if(!ledger.available(scope,Dimension.TASKS,"",1)) throw new IllegalStateException("TASK_BUDGET_INCREMENT_REQUIRED");
-    }
-    public void taskCreated(me.asu.aidev.work.application.CreateWorkTaskCommand command) {
-        if(!requiresCreationGuard(command)) return;
-        chargeTask(command.id().value(),policyScope(command.subjectType(),command.subjectId(),command.id()));
-    }
-    private static String policyScope(String subjectType,String subjectId,TaskId task) {
-        return WorkTaskService.USER_TASK.equals(subjectType)||WorkTaskService.GOAL_TASK.equals(subjectType)
-                ? task.value() : subjectId;
-    }
-    private void chargeTask(String task,String plan) {
-        var previous=repo.jdbc().queryForList("SELECT plan_id FROM execution_task_charge WHERE task_id=?",String.class,task);
-        if(!previous.isEmpty()) { if(!previous.getFirst().equals(plan)) throw new IllegalStateException("Task budget target is immutable");return; }
-        ledger.task(plan);repo.jdbc().update("INSERT INTO execution_task_charge VALUES(?,?)",task,plan);
+        var row=policyRow(command.id().value());
+        if(!WorkTaskService.USER_TASK.equals(command.subjectType()) || !active(row)
+                || AuthorityRepository.flag(row.get("paused")))
+            throw new IllegalStateException("Active workspace task authorization required");
     }
     Map<String,Object> contextRow(String task) { return repo.jdbc().queryForMap("SELECT * FROM execution_context WHERE task_id=?",task); }
     public Map<String,Object> policyRow(String plan) { return repo.jdbc().queryForMap("SELECT * FROM execution_policy WHERE plan_id=?",plan); }
@@ -75,55 +60,22 @@ public class ExecutionGuard {
         if(boundary.human()==null || boundary.delegated() || !Objects.equals(repo.actor(owner),boundary.human()))
             throw new SecurityException("Current authenticated execution owner required");
     }
-    public void requirePolicyActor(String plan) {
-        String owner=String.valueOf(policyRow(plan).get("owner_id"));
-        if(boundary.delegated()) {
-            if(!owner.equals(boundary.principal().owner())) throw new SecurityException("Policy belongs to another owner");
-        } else owner(owner);
-    }
-    @Transactional public Context confirm(Policy input) {
-        boundary.lock();owner(input.ownerId());
-        return confirmPolicy(input,boundary.human());
-    }
-    private Context confirmPolicy(Policy input,String actor) {
-        if (input.commands().stream().anyMatch(command -> input.automaticCommands().contains(command.id())
+    @Transactional public void confirm(Policy input,Price price) {
+        boundary.lock();
+        owner(input.ownerId());
+        if(input.commands().stream().anyMatch(command -> input.automaticCommands().contains(command.id())
                 && ToolApprovals.containsCredentialArgument(command)))
             throw new IllegalArgumentException("Commands containing credential-like arguments cannot be preauthorized; use a protected credential source");
-        var owners=repo.jdbc().queryForList("SELECT owner_id FROM authority_target WHERE target_key=?",String.class,"PLAN:"+input.planId());
-        if(!owners.isEmpty() && !owners.getFirst().equals(input.ownerId())) throw new SecurityException("Existing target belongs to another owner");
-        var creators=repo.jdbc().queryForList("SELECT created_by FROM flexible_workflow_plan WHERE id=?",String.class,input.planId());
-        if(!creators.isEmpty() && !Objects.equals(creators.getFirst(),actor)) throw new SecurityException("Existing Plan belongs to another creator");
-        if(input.expiresAt()<=System.currentTimeMillis()) throw new IllegalArgumentException("Future policy expiry required");
-        var previous=repo.jdbc().queryForList("SELECT * FROM execution_policy WHERE plan_id=?",input.planId());
-        String encoded=repo.encode(input),digest=AuthorityRepository.hash(encoded);
-        if(!previous.isEmpty()) {
-            var p=previous.getFirst();if(!Objects.equals(p.get("owner_id"),input.ownerId())) throw new SecurityException("Policy owner is fixed");
-            if(input.riskStrategyVersion()<policy(p).riskStrategyVersion())throw new IllegalArgumentException("Risk strategy cannot be downgraded");
-            if(number(p,"revision")==input.revision() && Objects.equals(p.get("digest"),digest)) return policyView(input.planId());
-            if (repo.jdbc().queryForObject("""
-                    SELECT COUNT(*) FROM work_task WHERE id=? AND subject_type IN ('user-task','goal-task')
-                    """,Long.class,input.planId())>0)
-                throw new IllegalStateException("Task policy is fixed; use an approved budget increment");
-            if(input.revision()!=number(p,"revision")+1) throw new IllegalStateException("Exact next policy revision required");
-        } else {
-            if(input.revision()!=1) throw new IllegalArgumentException("Initial policy revision must be one");
-            if(input.riskStrategyVersion()!=1) throw new IllegalArgumentException("A new Plan must explicitly select riskStrategyVersion 1");
-            if(repo.jdbc().queryForObject("SELECT COUNT(*) FROM work_task WHERE subject_type='flexible-plan' AND subject_id=? AND attempt_no>0",Long.class,input.planId())>0)
-                throw new IllegalStateException("A running legacy Plan cannot be adopted into guarded execution; create a fresh Plan");
-        }
+        if(input.revision()!=1 || input.expiresAt()<=System.currentTimeMillis())
+            throw new IllegalArgumentException("Initial policy revision and future expiry required");
+        String encoded=repo.encode(input);
+        String digest=confirmedDigest(input,price);
         repo.jdbc().update("""
-                INSERT INTO execution_policy(plan_id,owner_id,revision,digest,policy_json,expires_ms,confirmed_by,confirmed_ms)
-                VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(plan_id) DO UPDATE SET revision=excluded.revision,digest=excluded.digest,
-                policy_json=excluded.policy_json,expires_ms=excluded.expires_ms,confirmed_by=excluded.confirmed_by,confirmed_ms=excluded.confirmed_ms
-                """,input.planId(),input.ownerId(),input.revision(),digest,encoded,input.expiresAt(),actor,System.currentTimeMillis());
-        ledger.configure(input);
-        executionService.getObject().requestGuardedAdvance(input.planId());
-        repo.audit("PLAN:"+input.planId(),null,null,actor,"EXECUTION_POLICY_CONFIRMED",digest);
-        return policyView(input.planId());
-    }
-    private Context policyView(String plan) {
-        var row=policyRow(plan);var p=policy(row);
-        return new Context(PROTOCOL,boundary.instance(),null,plan,p.ownerId(),p.revision(),null,null,null,p,p,ledger.snapshot(plan));
+                INSERT INTO execution_policy(plan_id,owner_id,revision,digest,policy_json,expires_ms,confirmed_by,confirmed_ms,price_unit)
+                VALUES(?,?,?,?,?,?,?,?,?)
+                """,input.planId(),input.ownerId(),input.revision(),digest,encoded,input.expiresAt(),boundary.human(),System.currentTimeMillis(),price==null?null:price.unit());
+        ledger.rememberPrice(input.planId(),price);
+        repo.audit("TASK:"+input.planId(),null,null,boundary.human(),"EXECUTION_POLICY_CONFIRMED",digest);
     }
     @Transactional public Object control(String plan,long revision,String action) {
         boundary.lock();var row=policyRow(plan);owner(String.valueOf(row.get("owner_id")));
@@ -131,82 +83,62 @@ public class ExecutionGuard {
         switch(action) {
             case "pause" -> repo.jdbc().update("UPDATE execution_policy SET paused=TRUE WHERE plan_id=?",plan);
             case "resume" -> repo.jdbc().update("UPDATE execution_policy SET paused=FALSE WHERE plan_id=? AND revoked=FALSE",plan);
-            case "revoke" -> repo.jdbc().update("UPDATE execution_policy SET revoked=TRUE,generation=generation+1 WHERE plan_id=? AND revoked=FALSE",plan);
+            case "revoke" -> repo.jdbc().update("UPDATE execution_policy SET revoked=TRUE WHERE plan_id=? AND revoked=FALSE",plan);
             default -> throw new IllegalArgumentException("Unsupported execution control");
         }
         repo.audit("PLAN:"+plan,null,null,boundary.human(),"EXECUTION_POLICY_"+action.toUpperCase(Locale.ROOT),"revision="+revision);
-        if(action.equals("resume")) executionService.getObject().requestGuardedAdvance(plan);
         return Map.of("state",action);
     }
-    @Transactional public Context bind(String taskId,Bind input) {
-        boundary.lock();var row=policyRow(input.planId());owner(String.valueOf(row.get("owner_id")));
-        return bindPrepared(taskId,input,String.valueOf(row.get("owner_id")));
-    }
-    /** Trusted platform materializer port; no machine or human HTTP mapping. Does not grant policy. */
-    @Transactional public Context bindPrepared(String taskId,Bind input,String expectedOwner) {
-        boundary.lock();var row=policyRow(input.planId());
-        if(!Objects.equals(row.get("owner_id"),expectedOwner)) throw new SecurityException("Prepared target owner mismatch");
-        if(managed(taskId)) {
-            var c=contextRow(taskId);
-            var fixed=repo.decode(String.valueOf(c.get("input_json")),Snapshot.class);
-            if(!Objects.equals(c.get("decision_id"),input.sourceDecisionId()) || !Objects.equals(c.get("config_digest"),input.configurationDigest())
-                    || !Objects.equals(c.get("plan_id"),input.planId()) || number(c,"policy_revision")!=input.policyRevision() || !fixed.references().equals(input.references()))
-                throw new IllegalStateException("FIXED_CONTEXT_CONFLICT");
-            return context(taskId);
-        }
-        if(number(row,"revision")!=input.policyRevision() || !active(row) || !ledger.configurationAllowed(policy(row))) throw new IllegalStateException("Policy changed, inactive or missing required budget configuration");
-        tasks.lock(new TaskId(taskId));var task=tasks.find(new TaskId(taskId)).orElseThrow();
-        if(tasks.attemptNo(task.id())!=0 || !Set.of(TaskState.BLOCKED,TaskState.READY).contains(task.state())
+    @Transactional public void bind(String taskId,String configurationDigest,List<FrozenRef> references) {
+        boundary.lock();
+        GuardContract.hash(configurationDigest);
+        if(references.size()>128 || references.stream().map(ref->ref.kind()+":"+ref.id()).distinct().count()!=references.size())
+            throw new IllegalArgumentException("Invalid or duplicate fixed context");
+        var row=policyRow(taskId);
+        owner(String.valueOf(row.get("owner_id")));
+        if(!active(row) || AuthorityRepository.flag(row.get("paused")))
+            throw new IllegalStateException("Active workspace task authorization required");
+        var id=new TaskId(taskId);
+        if(!tasks.lock(id)) throw new IllegalStateException("Workspace task missing");
+        var task=tasks.find(id).orElseThrow();
+        if(!WorkTaskService.direct(task) || tasks.attemptNo(id)!=0
+                || !Set.of(TaskState.BLOCKED,TaskState.READY).contains(task.state())
                 || !task.requiredCapabilities().contains(CAPABILITY))
-            throw new IllegalStateException("Unclaimed guard-capable task with immutable repository base required");
-        if(!policyScope(task.subjectType(),task.subjectId(),task.id()).equals(input.planId()))
-            throw new SecurityException("Task does not match the execution policy scope");
-        var inputs=dependencies.findDependencies(task.id()).stream()
-                .map(id->TaskLineage.current(repo.jdbc(),id)).distinct().map(id->attempts.findCompletedInput(id)
+            throw new IllegalStateException("Unclaimed guard-capable workspace task required");
+        var inputs=dependencies.findDependencies(id).stream()
+                .map(parent->TaskLineage.current(repo.jdbc(),parent)).distinct().map(parent->attempts.findCompletedInput(parent)
                 .orElseThrow(()->new IllegalStateException("Fixed upstream result not available"))).toList();
-        var snapshot=new Snapshot(task,inputs,input.references());String json=repo.encode(snapshot);
-        chargeTask(taskId,input.planId());
+        String json=repo.encode(new Snapshot(task,inputs,references));
         repo.jdbc().update("""
-                INSERT INTO execution_context(task_id,plan_id,policy_revision,generation,decision_id,config_digest,policy_json,input_json,input_digest,task_version)
-                VALUES(?,?,?,?,?,?,?,?,?,?)
-                """,taskId,input.planId(),input.policyRevision(),number(row,"generation"),input.sourceDecisionId(),input.configurationDigest(),
-                row.get("policy_json"),json,AuthorityRepository.hash(json),task.version());
-        return context(taskId);
+                INSERT INTO execution_context(task_id,plan_id,config_digest,input_json,input_digest)
+                VALUES(?,?,?,?,?)
+                """,taskId,taskId,configurationDigest,json,AuthorityRepository.hash(json));
     }
     public Context context(String task) {
         var c=contextRow(task);var row=policyRow(String.valueOf(c.get("plan_id")));var p=policy(row);
         String json=String.valueOf(c.get("input_json"));
         if(!AuthorityRepository.hash(json).equals(c.get("input_digest"))) throw new IllegalStateException("FIXED_INPUT_CORRUPTED");
         return new Context(PROTOCOL,boundary.instance(),task,p.planId(),p.ownerId(),p.revision(),String.valueOf(c.get("config_digest")),
-                String.valueOf(c.get("input_digest")),repo.decode(json,Snapshot.class),repo.decode(String.valueOf(c.get("policy_json")),Policy.class),p,ledger.snapshot(p.planId()));
+                String.valueOf(c.get("input_digest")),repo.decode(json,Snapshot.class),p,p);
+    }
+    private String confirmedDigest(Policy policy,Price price) {
+        return AuthorityRepository.hash(repo.encode(Arrays.asList(policy,price)));
+    }
+    public boolean matchesOriginalPrice(String task,Price price) {
+        var row=policyRow((String)contextRow(task).get("plan_id"));
+        return row.get("digest").equals(confirmedDigest(policy(row),price));
     }
     public List<String> requiredTaskChecks(WorkTask task) {
         if (!WorkTaskService.direct(task) || !task.requiredCapabilities().contains(TaskChecks.CAPABILITY)) return List.of();
-        var fixed = policy(contextRow(task.id().value()));
+        var fixed = policy(policyRow(String.valueOf(contextRow(task.id().value()).get("plan_id"))));
         return fixed.commands().stream().map(Command::id).toList();
     }
 
     public void requireTaskCheckPasses(WorkTask task, String attempt) {
-        boolean direct = WorkTaskService.direct(task);
-        var ids = direct ? requiredTaskChecks(task) : historicalChecks(task);
-        var checks = direct ? TaskChecks.readTask(repo.jdbc(),task.id().value(),attempt,ids)
-                : TaskChecks.read(repo.jdbc(),task.id().value(),attempt,ids);
+        var ids = requiredTaskChecks(task);
+        var checks = TaskChecks.readTask(repo.jdbc(),task.id().value(),attempt,ids);
         if (ids.isEmpty() || checks.stream().anyMatch(check -> !"Check passed".equals(check.status())))
             throw new IllegalStateException("Required checks need passing command receipts from this attempt");
-    }
-
-    private List<String> historicalChecks(WorkTask task) {
-        var specifications = repo.jdbc().queryForList("SELECT run_json FROM workflow_execution WHERE id=?",String.class,task.subjectId());
-        if (specifications.isEmpty()) return List.of();
-        var spec = repo.decode(specifications.getFirst(),com.fasterxml.jackson.databind.JsonNode.class).path("spec");
-        String entry = spec.path("entry").asText();
-        for (var node : spec.path("nodes")) {
-            if (entry.isEmpty() || !entry.equals(node.path("key").asText())) continue;
-            var ids = new java.util.ArrayList<String>();
-            for (var check : node.path("requiredCheckIds")) if (check.isTextual()) ids.add(check.textValue());
-            return List.copyOf(ids);
-        }
-        return List.of();
     }
 
     public String taskSuccessor(TaskId task) {
@@ -218,19 +150,8 @@ public class ExecutionGuard {
     public boolean canClaim(String task) {
         if(!managed(task)) return false;
         boundary.lock();var c=contextRow(task);var row=policyRow(String.valueOf(c.get("plan_id")));
-        var frozen=repo.decode(String.valueOf(c.get("policy_json")),Policy.class);
-        return ledger.pricingCompatible(frozen,policy(row))
-                && active(row) && !AuthorityRepository.flag(row.get("paused")) && number(row,"generation")==number(c,"generation")
-                && !unknownTask(task) && ledger.admits(policy(row)) && ledger.admits(frozen) && unchanged(task,c);
-    }
-    public Policy preparationPolicy(String plan,long expectedRevision) {
-        boundary.lock();var row=policyRow(plan);
-        if(number(row,"revision")!=expectedRevision) throw new IllegalStateException("SOURCE_CHANGED");
-        if(!active(row) || AuthorityRepository.flag(row.get("paused"))) throw new SecurityException("AUTHORIZATION_REQUIRED");
-        return policy(row);
-    }
-    public boolean preparationBudget(Policy policy) {
-        return ledger.admits(policy) && ledger.available(policy.planId(),Dimension.TASKS,"",1);
+        return active(row) && !AuthorityRepository.flag(row.get("paused")) && !unknownTask(task)
+                && unchanged(task,c);
     }
     private boolean unchanged(String id,Map<String,Object> c) {
         var frozen=repo.decode(String.valueOf(c.get("input_json")),Snapshot.class).task();var actual=tasks.find(new TaskId(id)).orElseThrow();
@@ -243,7 +164,7 @@ public class ExecutionGuard {
         if(!managed(task)) return;
         if(!canClaim(task)) throw new IllegalStateException("GUARD_ADMISSION_BLOCKED");
         verifyLease(task,lease,false,true);
-        ledger.reserve(task,lease.attemptId(),repo.decode(String.valueOf(contextRow(task).get("policy_json")),Policy.class));
+        ledger.claimed(task,lease.attemptId(),(String)contextRow(task).get("plan_id"));
     }
     public void starting(String task,Lease lease) {
         if(!managed(task)) {
@@ -251,23 +172,14 @@ public class ExecutionGuard {
             return;
         }
         boundary.lock();var c=contextRow(task);var row=policyRow(String.valueOf(c.get("plan_id")));
-        // A committed claim is in flight. Pause and later budget consumption do not revoke it.
-        if(!active(row) || number(row,"generation")!=number(c,"generation") || unknownTask(task) || !unchanged(task,c))
+        // A committed claim is in flight. Pausing only stops new claims.
+        if(!active(row) || unknownTask(task) || !unchanged(task,c))
             throw new IllegalStateException("GUARD_EXECUTION_BLOCKED");
         verifyLease(task,lease,false,true);ledger.start(task,lease.attemptId());
     }
     public void serialize(String task) { if(managed(task)) boundary.lock(); }
     public void serializePlan(String plan) { boundary.lock(); }
     public void advanceAfterCommit(String plan) { boundary.completionScope(()->{ executionService.getObject().drainGuardedCompletions(plan);return null; }); }
-    public boolean mayAdvance(String task) {
-        var row=policyRow(String.valueOf(contextRow(task).get("plan_id")));
-        return active(row) && !AuthorityRepository.flag(row.get("paused")) && ledger.admits(policy(row));
-    }
-    /** Same admission rule for graph control nodes that have no physical Task yet. */
-    public boolean mayAdvancePlan(String plan) {
-        boundary.lock();var row=policyRow(plan);
-        return active(row) && !AuthorityRepository.flag(row.get("paused")) && ledger.admits(policy(row));
-    }
     public void deferCompletion(String task,String attempt,me.asu.aidev.execution.domain.WorkspaceResult workspace,me.asu.aidev.execution.domain.CompletionReport report) {
         repo.jdbc().update("INSERT INTO execution_completion(attempt_id,task_id,workspace_json,report_json) VALUES(?,?,?,?) ON CONFLICT(attempt_id) DO NOTHING",attempt,task,workspace==null?null:repo.encode(workspace),report==null?null:repo.encode(report));
     }
@@ -293,19 +205,6 @@ public class ExecutionGuard {
                 || running && (!"RUNNING".equals(row.get("state")) || !"RUNNING".equals(row.get("attempt_state")) || row.get("stop_requested_at_epoch_ms")!=null))
             throw new SecurityException("Current owned execution Lease required");
     }
-    public void verifySharedToolLease(String task, Lease lease) {
-        verifyLease(task,lease,true,true);
-        if (!managed(task)) return;
-        var fixed = contextRow(task);
-        var policy = policyRow(String.valueOf(fixed.get("plan_id")));
-        if (!active(policy) || AuthorityRepository.flag(policy.get("paused"))
-                || number(fixed,"generation") != number(policy,"generation") || !unchanged(task,fixed))
-            throw new SecurityException("Current task execution policy does not authorize shared tools");
-        if (WorkTaskService.direct(tasks.find(new TaskId(task)).orElseThrow())
-                && !ledger.operationWithinTaskBudget(lease.attemptId(),false))
-            throw new SecurityException("Task attempt budget cannot admit another shared tool call");
-    }
-
     @Transactional public Context read(String task,Lease lease) { boundary.lock();verifyLease(task,lease,false,true);return context(task); }
     @Transactional public Receipt begin(String task,Begin input) {
         boundary.lock();if(!boundary.instance().equals(input.platformInstanceId())) throw new SecurityException("Platform instance mismatch");
@@ -317,48 +216,42 @@ public class ExecutionGuard {
             return receipt(op,false,"QUERY_ORIGINAL_OUTCOME_ONLY");
         }
         var approvals=repo.jdbc().queryForList("SELECT state,start_digest,consumed_task_id FROM execution_tool_approval WHERE operation_id=?",input.operationId());
-        boolean direct = WorkTaskService.direct(tasks.find(new TaskId(task)).orElseThrow());
         if(!approvals.isEmpty()) {
             var approval=approvals.getFirst();
             if(!"CONSUMED".equals(approval.get("state")) || !digest.equals(approval.get("start_digest")) || !task.equals(approval.get("consumed_task_id")))
                 throw new SecurityException("Exact atomic approval consumption required before start");
         }
-        var c=contextRow(task);var row=policyRow(String.valueOf(c.get("plan_id")));var original=repo.decode(String.valueOf(c.get("policy_json")),Policy.class);var current=policy(row);
-        if (approvals.isEmpty() && input.tool()==Tool.COMMAND && direct
-                && (!original.automaticCommands().contains(input.resource()) || !current.automaticCommands().contains(input.resource())
+        var c=contextRow(task);var row=policyRow(String.valueOf(c.get("plan_id")));var current=policy(row);
+        if (approvals.isEmpty() && input.tool()==Tool.COMMAND
+                && (!current.automaticCommands().contains(input.resource())
                     || AuthorityRepository.flag(row.get("paused"))
                     || !AuthorityRepository.hash(repo.encode(Map.of("commandId",input.resource()))).equals(input.parameterDigest())))
             throw new SecurityException("Direct task commands need explicit approval before start");
-        boolean allowed=active(row) && number(c,"generation")==number(row,"generation") && input.expectedGrantRevision()==current.revision()
-                && !uncertain(task,input.lease().attemptId()) && unchanged(task,c)
-                && permits(original,input,repo.decode(String.valueOf(c.get("input_json")),Snapshot.class).task().baseRevision())
-                && permits(current,input,repo.decode(String.valueOf(c.get("input_json")),Snapshot.class).task().baseRevision());
+        boolean allowed=permits(task,input,c,row,current);
         if(input.tool()==Tool.SHELL) allowed=allowed && tasks.find(new TaskId(task)).orElseThrow().requiredCapabilities().contains(GuardContract.SHELL_CAPABILITY);
-        if(input.tool()==Tool.COMMAND) allowed=allowed && original.commands().stream().anyMatch(cmd->cmd.id().equals(input.resource()) && current.commands().contains(cmd));
+        if(input.tool()==Tool.COMMAND) allowed=allowed && current.commands().stream().anyMatch(cmd->cmd.id().equals(input.resource()));
         if(repo.jdbc().queryForObject("SELECT COUNT(*) FROM execution_meter WHERE attempt_id=? AND settled=FALSE",Long.class,input.lease().attemptId())!=1) allowed=false;
-        if (allowed && direct)
-            allowed=ledger.operationWithinTaskBudget(input.lease().attemptId(),input.tool()==Tool.MODEL);
         repo.jdbc().update("""
                 INSERT INTO execution_operation(operation_id,task_id,attempt_id,worker_id,lease_token,plan_id,request_digest,tool_id,repository_ref,resource,state,started_ms)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
                 """,input.operationId(),task,input.lease().attemptId(),input.lease().workerId(),input.lease().leaseToken(),current.planId(),digest,input.tool().name(),input.repositoryRef(),input.resource(),allowed?"STARTED":"REJECTED",System.currentTimeMillis());
         return new Receipt(PROTOCOL,input.operationId(),allowed?"STARTED":"REJECTED",allowed,allowed?"AUTHORIZED_START":"SCOPE_OR_STATE_DENIED");
     }
-    private boolean permits(Policy policy,Begin input,String baseline) {
+    private boolean permits(String task,Begin input,Map<String,Object> context,Map<String,Object> row,Policy policy) {
+        if(!active(row) || input.expectedGrantRevision()!=policy.revision() || uncertain(task,input.lease().attemptId())
+                || !unchanged(task,context)) return false;
+        String baseline=repo.decode(String.valueOf(context.get("input_json")),Snapshot.class).task().baseRevision();
         return policy.rules().stream().anyMatch(rule->rule.tool()==input.tool() && rule.repositoryRef().equals(input.repositoryRef())
                 && (rule.baseRevision()==null || rule.baseRevision().equals(baseline))
                 && (rule.pathPrefix().isEmpty() || rule.pathPrefix().equals(".") || input.resource().equals(rule.pathPrefix()) || input.resource().startsWith(rule.pathPrefix()+"/")));
     }
-    /** Approval is an extra condition, never a replacement for either frozen or current authority. */
+    /** Approval can only authorize an operation inside the fixed task scope. */
     void requireApprovalScope(String task,Begin input) {
         if(!boundary.instance().equals(input.platformInstanceId())) throw new SecurityException("Platform instance mismatch");
         verifyLease(task,input.lease(),true,true);
         var c=contextRow(task);var row=policyRow(String.valueOf(c.get("plan_id")));
-        var original=repo.decode(String.valueOf(c.get("policy_json")),Policy.class);var current=policy(row);
-        String baseline=repo.decode(String.valueOf(c.get("input_json")),Snapshot.class).task().baseRevision();
-        if(!active(row) || AuthorityRepository.flag(row.get("paused")) || number(c,"generation")!=number(row,"generation")
-                || input.expectedGrantRevision()!=current.revision() || uncertain(task,input.lease().attemptId()) || !unchanged(task,c)
-                || !permits(original,input,baseline) || !permits(current,input,baseline))
+        var current=policy(row);
+        if(AuthorityRepository.flag(row.get("paused")) || !permits(task,input,c,row,current))
             throw new SecurityException("Approval cannot extend execution authority");
     }
     public boolean unknownTask(String task) { return repo.jdbc().queryForObject("SELECT COUNT(*) FROM execution_operation WHERE task_id=? AND state IN ('STARTED','UNKNOWN')",Long.class,task)>0; }
@@ -392,23 +285,22 @@ public class ExecutionGuard {
         repo.jdbc().update("UPDATE execution_operation SET state='RECONCILED',reconciliation_json=?,finished_ms=? WHERE operation_id=?",json,System.currentTimeMillis(),input.operationId());
         repo.jdbc().update("UPDATE execution_meter SET time_unknown=TRUE WHERE attempt_id=? AND settled=FALSE",op.get("attempt_id"));
         repo.audit("PLAN:"+op.get("plan_id"),null,input.operationId(),boundary.human(),"EXECUTION_EFFECT_RECONCILED",AuthorityRepository.hash(json));
-        return Map.of("state","RECONCILED","replay",false,"budgetExposureRetained",true);
+        return Map.of("state","RECONCILED","replay",false);
     }
     /** Guarded lost leases remain occupied and non-replayable until actual quiescence is confirmed. */
     public boolean retainExpired(String task,String attempt) {
         if(!managed(task)) return false;boundary.lock();
         repo.jdbc().update("UPDATE execution_operation SET state='UNKNOWN' WHERE attempt_id=? AND state='STARTED'",attempt);
-        // No operation can start before RUNNING. An unstarted claim holds its reservation,
-        // but confirmed cancellation can settle its known zero execution without inventing usage.
+        // Only a started attempt can have unverified execution or model usage.
         repo.jdbc().update("UPDATE execution_meter SET usage_unknown=TRUE,time_unknown=TRUE WHERE attempt_id=? AND settled=FALSE AND started_ms IS NOT NULL",attempt);
         return true;
     }
     public void finishing(String task,Lease lease,boolean success) {
         if(!managed(task)) return;boundary.lock();
-        if (success && WorkTaskService.direct(tasks.find(new TaskId(task)).orElseThrow())) {
+        if (success) {
             var frozen=contextRow(task);
             var current=policyRow(String.valueOf(frozen.get("plan_id")));
-            if (!active(current) || number(frozen,"generation")!=number(current,"generation") || !unchanged(task,frozen))
+            if (!active(current) || !unchanged(task,frozen))
                 throw new SecurityException("Current task authorization is required to accept delivery");
         }
         if(unknownTask(task)) throw new IllegalStateException("UNKNOWN_EFFECT_OR_IN_FLIGHT_OPERATION_RETAINS_RESOURCES");

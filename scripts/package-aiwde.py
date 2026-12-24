@@ -19,7 +19,6 @@ EXTERNAL_SOURCES = {
 }
 SHARED = ("__init__.py", "codex.py", "images.py", "support.py", "windows_process.py")
 ADAPTERS = ("__init__.py", "manager_model.py", "model_runtime.py", "model_catalog.py",
-            "model_auth_protocol.py", "oauth_primitives.py", "private_config.py",
             "desktop_launcher.py", "desktop_browser.py", "desktop_webview.py")
 PROFILES = ("general-work.toml", "workspace-work.toml")
 

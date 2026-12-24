@@ -1,6 +1,6 @@
 # aiw-de Control Plane API
 
-全部现行 API 统一使用 `/api/r1/...`。旧 r6/r7/r8、未编号 API 及 UI 下的旧 API 不保留兼容路由；外部客户端须同步升级。Worker 基础路径为 `/api/r1/worker-protocol/v1`。原计划编辑、问题答复和工作流计划 API 分别迁至 `/api/r1/plan-editor/...` 与 `/api/r1/workflow-plans/...`，继续要求原人工会话、CSRF 和角色校验。HTML 页面及表单重定向继续使用 `/ui/...`。
+核心业务接口位于 `/api/r1/...`、`/api/tasks`、`/api/skills` 和 `/api/client-work`。员工协议基础路径为 `/api/r1/worker-protocol/v1`。
 
 本文档描述仓库当前 Spring MVC 控制器实现的 HTTP 接口，作为独立、按接口和 DTO 查阅的参考，与现有 API 用户手册互补。目前项目未集成 springdoc/Swagger，也没有可供其生成的 OpenAPI 文档。路径以应用根路径为基准，部署时可替换主机和端口。
 
@@ -9,12 +9,10 @@
 | 用途 | 接口 |
 | --- | --- |
 | 对接员工注册、领取、续租与完成 | [Worker Protocol v1](#worker-protocol-v1) |
-| 创建或查阅逐步委派计划 | [Workflow plans](#workflow-plans) |
 | 查调度容量、任务和工程门禁 | [查询与 Fleet API](#查询与-fleet-api) |
 | 核对审批目标和结果 | [Approval API](#approval-api) |
 | 创建独立任务及查询尝试和交付 | [Task API](TASK-CONTROL-PLANE.md#task-api) |
 | 查控制台或机器调用的身份要求 | [鉴权与错误](#鉴权与错误) |
-| 接收业务事件、重送和查回执 | [外部工作流](#external-workflow) |
 
 追溯审批或工程门禁使用记录中的原 sourceTaskId。按 subject 查询可定位最近的 Gate 结果，历史决定按原结果引用核对。
 
@@ -27,54 +25,31 @@
 
 ## 鉴权与错误
 
-| 接口组 | 鉴权 |
+| 调用方 | 鉴权 |
 | --- | --- |
-| [独立任务](TASK-CONTROL-PLANE.md#task-api) `/api/tasks` 及其子路径 | 需要已认证的操作员会话，并核对任务或愿望归属。写入需 `X-CSRF-Token` 或 `_csrf`。 |
-| `/api/r1/worker-protocol/v1/**` 中的注册、心跳、领取、启动、结果上报和输出操作 | `AIW_WORKER_TOKEN` 非空时需 `Authorization: Bearer <token>`。已登记的代理 ID 另需 `X-AIW-Delegate-Key`，Worker/lease 校验保留；这些机器操作不要求浏览器 session。 |
-| `/api/r1/worker-protocol/v1/workers/{workerId}` 下的 Drain/Offline | 原 Worker bearer 和专用身份校验仍适用；它们属于管理写入，首次代理启用后另受下述持久人工认证要求保护。 |
-| [外部工作流](#external-workflow) `/api/r1/workflows/{workflowId}/...` | 仅 `aiwde.external-workflow.enabled=true` 时注册。沿用控制台会话，写入需 Operator 及 CSRF。另用 `X-Workflow-Token` 区分 intake 请求凭证和提交凭证。查原报告需管理员会话。 |
-| Agent API：`/api/r1/authority/**` | 人类路由要求已认证 session、CSRF 和当前动作角色；Agent 机器路由要求专属 Agent 凭据、声明的进程 boot、所有者/目标范围。LOCAL 通过本机 loopback 自动登记；REMOTE 使用 Agent 邀请并要求 HTTPS/mTLS。 |
-| 控制台 JSON/文件 API：`/api/r1/goals`、`/api/r1/secretary`、`/api/r1/delegation`、`/api/r1/task-outputs`、`/api/r1/workflow-plans`、`/api/r1/plan-editor` 及其子路径 | 保留控制台 session 边界及认证关闭时原共享本地模式。启用登录时需已认证 session cookie；非 GET/HEAD 请求需 `_csrf`，并校验当前动作角色和所有者。首次代理启用要求已配置人工登录，启用后不能通过停用代理或重启取消此持久认证要求。 |
-| 其余 `/api/r1/` 管理写入，包括 Fleet、审批、工程及知识操作 | 首次代理启用前保留原本地信任策略；首次启用后持久要求人工 session 与 CSRF（`X-CSRF-Token` 或 `_csrf`）：审批决定需 Approver，删除需 Admin，其余写入需 Operator。该写入规则不额外改变普通旧 GET 的读取认证策略。 |
-
-Worker 协议和 Worker output 的错误格式：`{"code":"bad_request|state_conflict","message":"...","timestamp":"..."}`，分别对应 400 和 409；无效 token 返回 401。Fleet API 使用相同结构。Workflow Plan 管理 API 错误体是纯文本，常见状态为 400、403、404、409。具体状态也可能受底层 Spring 异常处理影响。
+| 浏览器 | 使用当前账号会话，写入验证 `X-CSRF-Token` 或 `_csrf`。业务接口校验账号角色和数据归属。 |
+| 秘书 | 提交专用 Bearer 凭据、`X-AIW-Agent` 和 `X-AIW-Agent-Boot`。Plane 从配对记录查询代表的账号，沿用该账号业务权限。 |
+| 员工 | 使用独立的员工协议凭据。执行请求核对员工身份、任务和租约。 |
 
 ## Agent 配对与授权
 
-Control Plane 将秘书等外部程序作为通用 Agent 管理，路由、身份和审计记录不使用“秘书”概念。Agent 通过 `/ui/agents` 建立一次性配对；Control Plane 不保存 Agent 回调地址，也不主动连接 Agent。人类权限管理和 Agent 授权控制位于 `/ui/authority`。
+本机和远程秘书在「Agent 管理」完成一次配对确认。待确认的秘书只能建立程序会话并读取连接状态。批准后可调用共享业务接口，直到账号停用或撤销配对。配对和证书管理使用直接登录的账号会话。
 
-REMOTE 配对的 Agent 先处于 `PENDING` 且禁用，只能建立禁用进程会话并读取连接状态。一次受登录、CSRF 和角色保护的 Control Plane 确认会在同一事务中批准身份并启用当前进程；初始 Grant 可选。任何失败都保持待批准和禁用。待批准身份不能调用其它 Agent API。REMOTE Agent 重启后会声明新的进程 boot，默认禁用，必须由人类在 Control Plane 重新启用；证书轮换也须人工批准新指纹后建立新会话并重新启用。
+本机登记仅接受直接回环连接。远程配对使用邀请、HTTPS 和客户端证书。 `GET /api/r1/authority/connection-state` 的 `capabilities.ownerAuthorityV1` 标记账号代理模式。客户端可用同一 Bearer 凭据访问共享业务路径，比如 `POST /api/tasks`、`POST /api/r1/authority/questions/reply`。工作目录、命令、任务状态等参数仍按相应业务接口核对。 [远程 mTLS](AGENT-MTLS-DEPLOYMENT.md) · [授权与审计](../ACTION-PERMISSIONS.md)
 
-LOCAL Secretary 无须交互式 Owner 登录或配对码。Plane 需预先配置管理员密码及 `ADMIN` 角色（默认用户名 `admin`）；秘书不会请求或保存该密码。它通过 `POST /api/r1/authority/agents/local/register` 直接从 loopback 登记，Control Plane 将其绑定到配置的管理员 Owner，并在新进程会话确认后自动启用当前进程及计划/任务默认权限。此端点拒绝浏览器来源和转发代理请求，不得经反向代理发布。LOCAL 的每个进程重启会重新确认会话；REMOTE 的手动审批流程不变。已撤销的凭据不能恢复；后续管理动作仍受对应权限控制。
+## 秘书任务提交回执
 
-LOCAL 自动登记只接受直接 loopback HTTP，不配置客户端证书，也不得通过任何反向代理发布。REMOTE 档案要求 HTTPS、受信任的 Agent 客户端证书、配对时固定的证书指纹，以及 Agent 对 Control Plane 服务端证书的校验；不得降级为 HTTP。服务器 keystore/truststore、Agent 证书环境变量和轮换边界见[远程 Agent mTLS 部署说明](AGENT-MTLS-DEPLOYMENT.md)。指南含 Windows PowerShell、Linux/macOS 的自建私有 CA 和证书签发示例；生产环境应使用组织 PKI。
-
-Agent 状态变更消息仅包含固定事件类型、资源 ID、版本和投递元数据；Agent 使用当前授权的 API 拉取最新资源后确认消息。消息不携带可执行任务、私人对话、完整提示词、密钥或资源快照，也不会自行授权或执行动作。稳定契约见 [Control Plane API OpenSpec](../../openspec/specs/control-plane-api/spec.md) 与 [Secretary Agent OpenSpec](../../openspec/specs/secretary/spec.md)。
-
-## Agent 普通文字任务
-
-`GET /api/r1/authority/connection-state` 返回 `capabilities.ordinaryTasksV1: true` 表示 Plane 支持此接口。三个任务接口使用专用 `Authorization: Bearer <凭据>`、`X-AIW-Agent` 和 `X-AIW-Agent-Boot`，沿用现有 LOCAL／mTLS 及配对启用校验。
-
-在「Agent 权限 → 动作授权」为目标 Agent 选择「创建普通文字任务」（`TASK_CREATE`），设置期限与累计次数。动作范围为 `ALL`，仅能在当前 Owner 下创建独立文字任务。首次创建检查授权有效性并计次；已启用的原 Agent 可继续读取已有回执和任务状态。此接口的业务范围限于创建与查看文字任务。
+以下接口提供适合秘书核对原请求的简洁响应。`capabilities.ordinaryTasksV1` 标记这组接口。
 
 | 接口 | 用途 |
 | --- | --- |
-| `POST /api/r1/authority/tasks` | 接收 JSON。必填 `requestId` 为规范 UUID，`instruction` 最多 8,000 字符，`acceptance` 可选且最多 2,000 字符。首尾空白归一化，空验收项按省略处理。 |
-| `GET /api/r1/authority/tasks/{taskId}` | 从该 Agent 和 Owner 的原创建记录查询任务状态。 |
-| `GET /api/r1/authority/tasks/by-request/{requestId}` | 通过原提交 UUID 查回任务 ID 和当前状态。 |
+| `POST /api/r1/authority/tasks` | 创建普通任务。接收规范 UUID `requestId`、最多 8,000 字符的 `instruction`、可选的 `acceptance`（最多 2,000 字符）。 |
+| `GET /api/r1/authority/tasks/{taskId}` | 查询该秘书当初提交的任务回执。 |
+| `GET /api/r1/authority/tasks/by-request/{requestId}` | 用原请求编号查任务。 |
 
-三个接口成功均返回 `200`，字段为 `requestId`、`taskId`、`platformInstanceId`、`ownerId`、`agentId`、`state`、`version`、`summary` 和 `taskPath`。`summary` 取已完成任务的报告摘要，其余状态为 `null`。`taskPath` 是用户在 Plane 中打开任务的页面路径。
+响应包含 `requestId`、`taskId`、`platformInstanceId`、`ownerId`、`agentId`、`state`、`version`、`summary` 和 `taskPath`。同一 Plane、账号、秘书和请求编号的等效重送返回原任务。内容不同返回 409。连接中断或返回 5xx 时，先查原请求编号。
 
-相同 Plane、Owner、Agent 和请求 ID 下，等效内容重送返回原任务及当前状态。首次受理将任务、回执和计次一并提交。连接中断、超时或服务返回 `5xx` 时，先查询原 `requestId`，必要时用原 ID 和内容重送。
-
-| 状态 | 含义 |
-| --- | --- |
-| `401` | Agent 凭据、传输身份或进程 boot 校验失败。 |
-| `403` | 身份未启用或缺少当前有效的创建授权。业务错误码为 `AGENT_TASK_DENIED`。 |
-| `404` | 当前身份没有对应任务记录，或记录引用的任务已不可读取。错误码为 `AGENT_TASK_NOT_FOUND`。 |
-| `409` | 原请求 ID 已用于不同内容。错误码为 `AGENT_TASK_CONFLICT`。 |
-| `422` | 请求字段或内容无效。错误码为 `AGENT_TASK_INVALID`。 |
-| `503` | 存储结果待核对。错误码为 `AGENT_TASK_UNCONFIRMED`。 |
+无效凭据或进程标识返回 401。未确认、停用或账号归属变化返回 403。原回执不存在返回 404。参数无效返回 422。存储结果待核对返回 503。
 
 ## 员工复盘
 
@@ -89,44 +64,27 @@ Agent 状态变更消息仅包含固定事件类型、资源 ID、版本和投�
 
 提交时带上读取到的 `evidence.attemptId`、`evidenceDigest`、`expectedRevision`（首次为 0，之后用 `review.revision`）、`humanVerdict`、`rationale`（1 至 1000 字符）以及可选的 `lesson`（最多 2000 字符）。正式报告允许 `PASS` 或 `REPAIR_REQUIRED`，执行失败只允许 `FAILED`。无权访问的员工或尝试返回 404，证据、版本冲突或已解散员工写入返回 409，输入不合要求返回 422。
 
-按原成员保存接口采用经验时，`settings.experience[]` 可在 `sourceRun` 和 `text` 之外附上 `review: {attemptId, revision}`。新增引用须与该员工最新复盘的来源和经验正文完全匹配。同一尝试只可引用一次，已保存的旧版本可原样保留。未带 `review` 的原有手工经验按既有规则处理。详见[员工复盘](WEB-CONSOLE.md#member-reviews)。
-
-## 本次工作流的知识库引用
-
-[启用只读连接](DEPLOYMENT-AND-OPERATIONS.md#workflow-knowledge)后，以下 POST 使用配置的管理员会话和 `X-CSRF-Token`。路径以 `/api/r1/workflows` 为前缀。
-
-| 路径 | 输入和结果 |
-| --- | --- |
-| `/knowledge/search` | 传 `query`，1 至 200 字。返回最多 5 条可引用的 `items` 及 `complete`、`hasMore`。搜索摘要仅用于定位。 |
-| `/knowledge/preview` | 传 `documentId`、`revision`。返回全文、来源和 `reference`，其中包含文档编号、版本和 `digest`。 |
-| `/start` | 原请求可增加 `knowledge`，值为预览返回的 `reference`。服务端重新读取并比对，成功后以 `knowledge` 资料随本次执行交付，时间线增加 `KNOWLEDGE` 记录。 |
-
-无权使用连接返回 403，引用参数无效返回 422。原库资料不可用、内容已变或版本不符返回 409，连接失败或响应无效返回 503。未选择资料的启动请求沿用原流程。详见[使用说明](TASKS-AND-WORKFLOWS.md#workflow-knowledge)。
+保存角色经验时，`settings.experience[]` 使用 `{taskId, text, review: {attemptId, revision}}`。新增引用须和该任务的最新人工复盘及经验正文完全匹配。同一尝试只可引用一次，已采用的旧复盘版本可以原样保留。详见[员工复盘](WEB-CONSOLE.md#member-reviews)。
 
 ## 每周项目简报核验
 
-工作流定义可设 `spec.checkBrief=true`，默认关闭。[可用流程和处理步骤](TASKS-AND-WORKFLOWS.md#weekly-brief)要求每次手动提供原文，`location` 留空。派工时会给出 `source`，即启动输入的 UTF-8 SHA-256，或本次知识库快照在员工资料清单中的 `sourceId`（`knowledge-` 加快照 `digest`）。
+工作流定义可设 `spec.checkBrief=true`，默认关闭。[可用流程和处理步骤](TASKS-AND-WORKFLOWS.md#weekly-brief)要求每次手动提供原文，`location` 留空。派工时会给出 `source`，即启动输入的 UTF-8 SHA-256。
 
 员工交回一个 JSON 对象，包含 `source`、`progress`、`risk`、`decision`。后三项各有非空的 `text` 和 `quote`，每个字段最多 400 字符。引文须包含至少四个文字或数字，并完整出现在本期原文中。资料或权限不足时可返回 `{"blocked":"input"}` 或 `{"blocked":"permission"}`。
 
 `POST /api/r1/workflows/brief/check` 用操作员会话和 `X-CSRF-Token` 试算。传原文 `input` 和报告字符串 `report`，分别最多 32000 和 8000 字符。响应禁止缓存，含 `version`、`passed`、`issue` 和逐项的 `items`。不创建执行。正式执行在员工报告 `PASS` 后写入同样内容的 `BRIEF_CHECK` 事件。未通过时写入 `DRAFT_RESULT` 并等待退修要求，通过后写入 `RESULT` 并等待本人验收。
 
-## 经理巡察与委托摘要
+## 经理巡察与改进建议
 
-`GET /api/r1/workflows/executions/{id}/progress` 只读当前操作员账号可见的执行记录，返回 `executionId`、派工目标 `goal`、执行状态 `state`、有效的 `taskId` 与 `taskState`、员工 `verdict`、最多 480 个 Unicode 码点的 `report` 及 `shortened`、查询时间 `observedMs`。过期租约可显示 `INTERRUPTED`。执行与任务状态可能不同。接口不推进工作流、不触发故障处置，也不返回客户验收或收款结论。
-
-以下相对路径以 `/api/r1/team-members/improvements` 为前缀。使用当前控制台操作员会话，写入带 `X-CSRF-Token`，决定还需批准权限。账号来自会话。所有比较和采用都使用服务端保存的草稿与案例。
+管理请求使用当前控制台会话。「采纳」需要批准权限及 `X-CSRF-Token`。
 
 | 请求 | 行为与输入 |
 | --- | --- |
-| `GET ?page=0` | 先列待处理建议。每页 20 项，返回 `pending`、`items`、`more` |
-| `POST /scan` | 传空对象，返回本账号新增建议数 `created`。不调用模型 |
-| `GET /{id}` | 查看问题、证据、草稿、比较和决定。可编辑时用 `?ref=...` 从指定共用 Skill 预览新草稿，预览没有已保存的 `digest` |
-| `POST /{id}/draft` | 传 `expectedRevision`、`memberRevision`、`ref`、`baseVersion`、`baseDigest`、`content`。草稿变化会清除旧比较 |
-| `POST /{id}/evaluate` | 传 `expectedRevision`、`digest` 和 `language`（`zh` 或 `en`）。仅限已保存或上次比较失败的草稿。同步调用经理，需先获得用户对内容及可能费用的确认 |
-| `POST /{id}/decision` | 传 `expectedRevision`、`action`（`APPROVE` 或 `DISMISS`）、可选 `note`（最多 1000 字符）。批准须带本次完整比较对应的 `digest` |
+| `GET /api/r1/team-members/improvements?page=0` | 按当前复盘计算重复问题。每页 20 项，返回 `items`、`total`、`more` |
+| `GET /api/r1/team-members/{memberId}/improvements/{id}` | 查看问题、来源及可编辑建议，可用 `?ref=...` 选择符合条件的 Skill |
+| `POST /api/r1/team-members/{memberId}/improvements/{id}/adopt` | 传 `ref`、`memberRevision`、`baseVersion`、`baseDigest`、`content`。复盘与版本仍有效时创建新版本，返回 `ref`、`version` |
 
-使用最近一次响应的 `item.revision`。版本冲突、进行中的重复提交和已关闭建议的重复决定会被拒绝。丢失响应后读取原建议核实。评估不在数据库事务中等待模型，只有保留相同草稿、相同案例和有效版本的完整结果可供批准。新 Skill 版本、决定与审计同一事务提交。参见[操作指南](WEB-CONSOLE.md#manager-improvements)。
+采用时会再次核对复盘、角色和 Skill 基准版本。新 Skill 版本与审计在同一事务提交。丢失响应可到团队成员的 Skill 版本历史核对。见[操作指南](WEB-CONSOLE.md#manager-improvements)。
 
 ## Worker Protocol v1
 
@@ -328,13 +286,6 @@ GET /api/r1/fleet/dashboard?detailLimit=20
 
 成功响应字段包括 `sourceTaskId`、`sourceTaskType`、`subjectType`、`subjectId`、`status`、repository/revision/publication 信息、`changedFiles`、`review` 与 `verification` 证据（各含 `taskId`、`verdict`、`summary`）及 `closedAt`。
 
-### Knowledge documents
-
-- `GET /api/r1/knowledge/documents`：查询文档。可选查询参数 `repositoryRef`、`runId`、`q`；`limit` 默认 50。
-- `GET /api/r1/knowledge/documents/{id}`：读取文档；不存在返回 404。
-
-两者返回 `KnowledgeDocument`（列表或单个对象）。属性由领域 DTO 定义，示意列表响应为 `[ {"id":"DOC-1"} ]`；此处不代表对象只有 `id` 一个属性。
-
 ## Web Console 管理 API
 
 控制台接口使用已认证的 Web Console 会话，并核对角色和数据归属。非 GET/HEAD 请求需 `_csrf` 参数。HTML 页面与表单仍在 `/ui/**`，沿用相同会话和 CSRF 要求。
@@ -462,4 +413,4 @@ Web Console 页面包括 `/ui/tasks`、`/ui/workflows`、`/ui/plans`、`/ui/work
 
 ## 代码来源与维护
 
-本参考根据 `src/main/java/me/asu/aidev/**/protocol/http` 当前控制器及 DTO 整理。请求/响应 DTO 或路由变化时应同步更新本文档；动态领域 DTO（例如 `FleetDashboard`、`WorkflowPlanSpec`、`KnowledgeDocument`、输出注册模型）的完整字段仍以对应 Java 类型为准。
+本参考根据 `src/main/java/me/asu/aidev/**/protocol/http` 当前控制器及 DTO 整理。请求/响应 DTO 或路由变化时应同步更新本文档；动态领域 DTO（例如 `FleetDashboard`、`WorkflowPlanSpec`、输出注册模型）的完整字段仍以对应 Java 类型为准。

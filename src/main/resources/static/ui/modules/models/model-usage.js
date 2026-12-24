@@ -7,17 +7,13 @@
   const summaryWords=()=>window.aiwI18n?.group('modelUsage.summary') ?? {};
   const sourceWords=()=>window.aiwI18n?.group('modelUsage.source') ?? {};
   const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
-  const repairWords=()=>window.aiwI18n?.group('modelUsage.repair') ?? {};
-  const reviewStageWords=()=>window.aiwI18n?.group('modelUsage.review') ?? {};
   const number=value=>value==null?words().unknown:Number.isSafeInteger(value)?value.toLocaleString(window.aiwI18n?.locale||'en'):words().unknown;
   const amount=(value,currency)=>Number.isSafeInteger(value)?(value/1000000).toLocaleString(window.aiwI18n?.locale||'en',{maximumFractionDigits:6})+' '+currency:null;
   const actionWords=()=>window.aiwI18n?.group('modelUsage.actions') ?? {};
-  const linkedTaskWords=()=>window.aiwI18n?.t('modelUsage.linkedTask');
-  let snapshot=null, generation=0, busy=false, sources=null, sourceError=false, sourceGeneration=0, actionBusy=false, actionResult=null, actionTask=null;
+  let snapshot=null, generation=0, busy=false, sources=null, sourceError=false, sourceGeneration=0, actionBusy=false, actionResult=null;
   function renderActionResult(host){
     const a=actionWords();
-    if(actionResult)host.append(node('p',actionResult==='REPAIR_REQUESTED'?(linkedTaskWords()):(a[actionResult]||a.failed)));
-    if(actionTask)host.append(node('code',actionTask));
+    if(actionResult)host.append(node('p',a[actionResult]||a.failed));
   }
   function renderSources(){
     const w=sourceWords(),host=$('model-price-status');
@@ -26,30 +22,26 @@
     const a=actionWords();
     host.replaceChildren();
     for(const row of sources.length?sources:[{provider:'openai',status:'PENDING'},{provider:'deepseek',status:'PENDING'}]){
-      const locale=window.aiwI18n?.locale||'en';
-      const repair=(repairWords())[row.repair_stage]
-        ||(reviewStageWords())[row.repair_stage];
-      const repairStatus=['VERIFYING','INSTALLING','INSTALLED','VERIFICATION_FAILED','AWAITING_ADMIN','APPROVED_BY_ADMIN','REJECTED_BY_ADMIN','REVIEW_AGAIN'].includes(row.repair_stage);
-      const status=row.repair_needed||repairStatus?(repair||w.repair):({PENDING:w.pending,RUNNING:w.running,OBSERVED_INCOMPLETE:w.observed,FAILED:w.failed}[row.status]||w.unavailable);
+      const status=({PENDING:w.pending,RUNNING:w.running,OBSERVED:w.cached,OBSERVED_INCOMPLETE:w.observed,
+        FAILED:w.failed,DISABLED:a.DISABLED})[row.status]||w.unavailable;
       const last=row.last_success_ms?' · '+w.last+': '+new Date(row.last_success_ms).toLocaleString(window.aiwI18n?.locale||'en'):'';
       const published=Number.isSafeInteger(row.published_rule_count)&&row.published_rule_count>0?w.published.replace('{count}',number(row.published_rule_count)):'';
       const line=node('div',null,'observations-heading'),label=node('span',row.provider+' · '+status+published+last);
-      if(row.status==='FAILED'&&row.failure_code)label.append(node('small',' · '+a.reason+': '+(row.structure_reason||row.failure_code)));
+      if(row.status==='FAILED'&&row.failure_code)label.append(node('small',' · '+a.reason+': '+(row.failure_code)));
       line.append(label);
-      for(const action of ['retry','repair']){
-        if(action==='repair'&&row.status!=='FAILED')continue;
-        const button=node('button',a[action],'btn ghost');button.type='button';button.disabled=actionBusy||row.status==='RUNNING';
-        button.addEventListener('click',()=>priceAction(row.provider,action));line.append(button);
+      if(row.status!=='DISABLED'){
+        const button=node('button',a.retry,'btn ghost');button.type='button';button.disabled=actionBusy||row.status==='RUNNING';
+        button.addEventListener('click',()=>priceAction(row.provider));line.append(button);
       }
       host.append(line);
     }
     renderActionResult(host);
   }
-  async function priceAction(provider,action){
-    if(actionBusy)return;actionBusy=true;actionResult=null;actionTask=null;renderSources();
+  async function priceAction(provider){
+    if(actionBusy)return;actionBusy=true;actionResult=null;renderSources();
     try{
-      const response=await fetch('/api/r1/authority/execution-configurations/price-action',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({provider,action})});
-      if(!response.ok)throw new Error('failed');const result=await response.json();actionResult=result.state;actionTask=typeof result.taskId==='string'?result.taskId:null;
+      const response=await fetch('/api/r1/authority/execution-configurations/price-action',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({provider,action:'retry'})});
+      if(!response.ok)throw new Error('failed');const result=await response.json();actionResult=result.state;
     }catch(error){actionResult='failed';}
     finally{actionBusy=false;await loadSources();renderSources();}
   }

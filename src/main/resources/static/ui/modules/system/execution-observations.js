@@ -16,7 +16,6 @@
     const box=node('details',null,'observations-detail');box.append(node('summary','配置与交付依据'));
     const facts=node('dl',null,'configuration-readout');
     field(facts,'事务',entry.planId);field(facts,'任务',entry.taskId);field(facts,'尝试',entry.attemptId);
-    field(facts,'固定配置',entry.configuration?entry.configuration.id+' / v'+entry.configuration.revision+' / '+entry.configuration.digest:null);
     field(facts,'模型配置',entry.profileId?entry.profileId+' / '+(entry.profileVersion||'版本未记录'):null);
     field(facts,'运行后端',entry.runtime);field(facts,'主技能',entry.primarySkill);
     field(facts,'失败分类',entry.failureCategory);field(facts,'结果版本',entry.resultRevision);
@@ -46,7 +45,7 @@
     for(const entry of snapshot.entries) {
       const row=node('tr'),task=node('td'),state=node('td'),model=node('td'),tokens=node('td'),usage=node('td');
       task.append(node('strong',entry.title));
-      task.append(node('small',entry.methodName?'工作方法：'+entry.methodName:'主技能：'+label(entry.primarySkill)+'（无固定方法名称）'));
+      task.append(node('small','主技能：'+label(entry.primarySkill)));
       task.append(detail(entry));
       state.append(node('strong','尝试：'+label(entry.attemptState)),node('small','任务：'+label(entry.taskState)),node('small','上报结论：'+label(entry.reportedVerdict)));
       state.append(node('small','第 '+number(entry.attemptNo)+' 次尝试'));
@@ -55,7 +54,7 @@
       if(entry.usageUnknown)flag(tokens,'用量标记：未知');
       else if(entry.startedAt==null)flag(tokens,'尚未开始计量');
       usage.append(node('strong',entry.elapsedMs==null?'耗时未知':number(entry.elapsedMs)+' 毫秒'));
-      usage.append(node('small',entry.costMicros==null?'费用未知':number(entry.costMicros)+' 微单位'+(entry.priceUnit?' / '+entry.priceUnit:'（计价单位未记录）')));
+      usage.append(node('small',entry.costMicros==null?(entry.settled && entry.priceUnit ? '费用待核对' : '费用未知'):number(entry.costMicros)+' 微单位'+(entry.priceUnit?' / '+entry.priceUnit:'（计价单位未记录）')));
       usage.append(node('small',entry.settled?'已结算记录':'尚未结算'));
       if(entry.timeUnknown)flag(usage,'耗时标记：未知（可能已有校正值）');
       row.append(task,state,model,tokens,usage);body.append(row);

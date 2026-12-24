@@ -6,7 +6,7 @@
 
 | 要做什么 | 指南 |
 | --- | --- |
-| 用许愿池澄清需求、授权目录并派工 | [许愿池](current-zh/TASKS-AND-WORKFLOWS.md#goal-workshop) |
+| 评估 Control Plane 现有功能 | [当前功能清单](current-zh/CURRENT-FEATURES.md) |
 | 提交任务、运行工作流、检查执行与交付 | [任务与工作流](current-zh/TASKS-AND-WORKFLOWS.md) |
 | 准备员工、匹配技能与组合角色 | [员工能力与角色](current-zh/WORKER-CAPABILITIES.md) |
 | 编写任务说明和图表 | [Cherry Markdown](current-zh/CHERRY-MARKDOWN-SYNTAX.md) · [Archyne／Mermaid](current-zh/ARCHYNE-MERMAID-SYNTAX.md) · [可导入示例](templates/MARKDOWN-MERMAID-DEMO.md) |

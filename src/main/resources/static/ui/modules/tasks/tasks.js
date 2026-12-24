@@ -16,7 +16,7 @@
   const retryEditor = $('task-retry-editor'), retryInput = $('task-retry-instruction');
   const retryForm = $('task-retry-form'), retryStatus = $('task-retry-status');
   const params=new URLSearchParams(location.search);
-  const goalId=params.get('goalId'), execution=params.get('execution');
+  const execution=params.get('execution');
   const search=$('task-search'), state=$('task-state');
   state.value=params.get('state')||'';
   search.value=params.get('q')||'';
@@ -101,8 +101,6 @@
     if (!desktop.has(create)) {
       originalDraft = composerSnapshot();
       create.hidden = false;
-      if (create.elements.workspace?.value === 'write' && $('task-budget-config')?.dataset.required === 'true')
-        $('task-advanced').open = true;
     }
     desktop.open(create, {
       title: '新建任务', icon: 'tasks', maxWidth: 1080,
@@ -137,7 +135,7 @@
   $('task-close-compose').onclick = async () => {
     if (!pending && await canDiscardComposer()) desktop.close(create);
   };
-  const controllable=task=>task && (task.subjectType==='user-task' || task.subjectType==='goal-task');
+  const controllable=task=>task && task.subjectType==='user-task';
   function node(tag, text) {
     const element = document.createElement(tag);
     element.textContent = text;
@@ -261,7 +259,7 @@
     const request = ++detailRequest;
     const detail = await api(path(id));
     if (request !== detailRequest) return;
-    const {task, attempts, dependsOn, role, successorTaskId, sharedTools, budgets} = detail;
+    const {task, attempts, dependsOn, role, successorTaskId} = detail;
     const changedTask = selected?.id.value !== id;
     if (changedTask) {
       control.reset();
@@ -308,68 +306,6 @@
     result.append(instruction);
     showMarkdown(instruction, task.instruction);
     if (dependsOn.length) result.append(node('p', '前置任务 · ' + dependsOn.map(item => item.value).join(', ')));
-    if (controllable(task) && task.requiredCapabilities.includes('shared-http-tools-v1')) {
-      const tools = node('details','');
-      tools.append(node('summary','共享工具与操作凭据'));
-      const endpoint = '/api/r1/tools/tasks/' + encodeURIComponent(task.id.value);
-      const admin = create.dataset.admin === 'true';
-      for (const ref of sharedTools) {
-        const row = node('p',ref.id + ' · v' + ref.revision);
-        if (admin) {
-          const revoke = node('button','撤销授权');
-          revoke.type = 'button';
-          revoke.className = 'btn ghost';
-          revoke.onclick = () => perform(async () => {
-            if (!await window.aiwConfirm('撤销后，员工无法用当前任务领取此工具的新操作。', {title:'撤销工具授权'})) return;
-            await api(endpoint + '/revoke',ref);
-            await show(task.id.value);
-          });
-          row.append(' ',revoke);
-        }
-        tools.append(row);
-      }
-      const view = node('div','');
-      const load = node('button','读取操作回执');
-      load.type = 'button';
-      load.className = 'btn ghost';
-      load.onclick = () => perform(async () => {
-        const operations = await api(endpoint + '/operations');
-        view.replaceChildren();
-        for (const item of operations) {
-          const row = node('p',item.toolId + ' · ' + item.operationId + ' · ' + item.state);
-          view.append(row);
-          if (admin && ['UNKNOWN','STARTED'].includes(item.state)) {
-            const form = node('form',''), reason = node('input',''), reconcile = node('button','确认已核对');
-            reason.required = true;
-            reason.maxLength = 1000;
-            reason.setAttribute('aria-label','所核对的外部结果或凭据');
-            reason.placeholder = '填写所核对的凭据';
-            reconcile.type = 'submit';
-            reconcile.className = 'btn ghost';
-            form.append(reason,reconcile);
-            form.onsubmit = event => {
-              event.preventDefault();
-              perform(async () => {
-                await api(endpoint + '/reconcile',{operationId:item.operationId,reason:reason.value});
-                form.remove();
-                row.textContent = item.toolId + ' · ' + item.operationId + ' · RECONCILED';
-              });
-            };
-            view.append(form);
-          }
-        }
-        if (!operations.length) view.append(node('p','尚无操作回执。'));
-      });
-      tools.append(load,view);
-      result.append(tools);
-    }
-    const dimensions = {TASKS:'任务数', TIME_MS:'时间（毫秒）', COST_MICROS:'费用（百万分之一计价单位）'};
-    for (const budget of budgets || []) {
-      if (budget.limit_value == null) continue;
-      const label = dimensions[budget.dimension] || budget.dimension;
-      result.append(node('p', label + ' · 已用 ' + budget.used_value + ' / ' + budget.limit_value
-        + ' · 已预留 ' + budget.reserved_value + (budget.unknown_count ? ' · 有待核对用量' : '')));
-    }
     if (successorTaskId) {
       const link = node('a','打开接续任务');
       link.href = '/ui/tasks?task='+encodeURIComponent(successorTaskId);
@@ -434,6 +370,12 @@
         acceptance.append(review);
       }
       result.append(acceptance);
+    }
+    if (detail.progress?.interrupted && controllable(task)) {
+      const recover = node('a', window.aiwI18n?.t('execution.recovery.open') || '核对中断');
+      recover.className = 'btn ghost';
+      recover.href = '/ui/authority?' + new URLSearchParams({stopTask:task.id.value}) + '#execution-recovery';
+      result.append(recover);
     }
     const retry = controllable(task) && (task.state === 'FAILED' && latest?.state === 'FAILED'
       || task.state === 'COMPLETED' && detail.managerAcceptance?.verdict === 'CHANGES_REQUIRED' && !detail.correctionTaskId);
@@ -541,7 +483,7 @@
     const previous = picker.value;
     picker.replaceChildren(new Option('选择任务', ''));
     for (const task of tasks) {
-      if (task.subjectType !== (goalId ? 'goal-task' : 'user-task') || dependencies.has(task.id.value)) continue;
+      if (task.subjectType !== 'user-task' || dependencies.has(task.id.value)) continue;
       picker.add(new Option(summary(task) + ' · ' + statusNames(task.state), task.id.value));
     }
     if ([...picker.options].some(option => option.value === previous)) picker.value = previous;
@@ -565,7 +507,6 @@
   async function refresh(background = false) {
     const generation = ++refreshGeneration;
     const filter = new URLSearchParams({view:'console'});
-    if (goalId) filter.set('goalId', goalId);
     if (execution) filter.set('execution', execution);
     const snapshot = await api(endpoint + '?' + filter);
     if (generation !== refreshGeneration || background && pending) return;
@@ -791,14 +732,7 @@
     }
   }
   const checks = $('task-checks');
-  function reservedCheckContinuations() {
-    return create.elements.approvalProfile.value === 'never' ? 0 : checks.children.length;
-  }
-  function updateContinuationHint() {
-    if (!checks) return;
-    const extra = Number(create.elements.extraContinuations.value || 0);
-    const reserved = reservedCheckContinuations();
-    $('task-budget-continuations').textContent = `预算覆盖起始任务及 ${reserved + extra} 次接续，其中 ${reserved} 次预留给命令审批。`;
+  function updateApprovalHelp() {
     $('task-command-approval-help').textContent = {
       always:'每次运行固定命令前都需要批准。',
       risk:'已知的工具版本查询可直接运行。测试、构建和其他命令仍需批准。',
@@ -806,19 +740,16 @@
     }[create.elements.approvalProfile.value];
   }
   function syncWorkspace() {
-    if (!create.elements.workspace) return;
+    if (!create.elements.workspace || !checks) return;
     const enabled = create.elements.workspace.value === 'write';
     if (create.elements.workingDirectory) {
       $('task-directory-field').hidden = !enabled;
       create.elements.workingDirectory.disabled = !enabled;
     }
     $('task-workspace-options').hidden = !enabled;
-    const withBudget = enabled && ($('task-budget-config').dataset.required === 'true' || create.elements.configureBudget?.checked);
-    const fields = $('task-budget-fields');
-    fields.hidden = !withBudget;
-    for (const input of fields.querySelectorAll('input')) input.disabled = !withBudget;
+    for (const input of $('task-price-fields').querySelectorAll('input')) input.disabled = !enabled;
     for (const input of checks.querySelectorAll('input,textarea')) input.disabled = !enabled;
-    updateContinuationHint();
+    updateApprovalHelp();
   }
   if (checks) {
     for (const choice of create.elements.workspace) {
@@ -827,9 +758,7 @@
         syncWorkspace();
       };
     }
-    create.elements.extraContinuations.oninput = updateContinuationHint;
-    for (const choice of create.elements.approvalProfile) choice.onchange = updateContinuationHint;
-    if (create.elements.configureBudget) create.elements.configureBudget.onchange = syncWorkspace;
+    for (const choice of create.elements.approvalProfile) choice.onchange = updateApprovalHelp;
     $('task-add-check').onclick = () => {
       if (checks.children.length >= 16) {
         createStatus.textContent = '最多添加 16 项命令检查。';
@@ -846,38 +775,28 @@
       row.querySelector('button').onclick = () => {
         row.remove();
         requestId = null;
-        updateContinuationHint();
+        updateApprovalHelp();
         $('task-add-check').focus();
       };
       checks.append(row);
-      updateContinuationHint();
+      updateApprovalHelp();
       row.querySelector('input').focus();
       requestId = null;
     };
     syncWorkspace();
   }
-  function readBudget(data) {
-    if (data.get('workspace') !== 'write' || $('task-budget-fields').hidden) return null;
-    const money = name => {
-      const value = data.get(name);
-      return value?.trim() ? Math.round(Number(value) * 1_000_000) : null;
-    };
-    const unit = data.get('priceUnit').trim(), revision = data.get('priceRevision').trim();
-    const inputPerMillion = money('inputRate'), cachedPerMillion = money('cacheRate'), outputPerMillion = money('outputRate');
-    if (!unit || !revision || [inputPerMillion,cachedPerMillion,outputPerMillion].includes(null)) {
+  function readPrice(data) {
+    if (data.get('workspace') !== 'write') return null;
+    const rates = ['inputRate','cacheRate','outputRate'].map(name => data.get(name)?.trim() || '');
+    if (rates.every(value => !value)) return null;
+    const unit = data.get('priceUnit')?.trim();
+    if (!unit || rates.some(value => !value)) {
       $('task-advanced').open = true;
       $('task-price-fields').open = true;
-      throw Error('请填写计价单位、费率来源和三项模型单价。');
+      throw Error(window.aiwI18n?.t('execution.price.required-fields') || '请填写计价单位和三项单价。');
     }
-    const costMicros = money('totalCost'), attemptCostMicros = money('attemptCost');
-    const timeMs = Number(data.get('totalMinutes')) * 60000, attemptTimeMs = Number(data.get('attemptMinutes')) * 60000;
-    if (!attemptCostMicros || !costMicros || !attemptTimeMs || !timeMs || costMicros < attemptCostMicros || timeMs < attemptTimeMs) {
-      $('task-advanced').open = true;
-      throw Error('请填写正数预算，并确保总时间、总费用各自不低于单次上限。');
-    }
-    return {timeMs, tasks:1 + reservedCheckContinuations() + Number(data.get('extraContinuations') || 0),
-      costMicros, attemptTimeMs, attemptCostMicros,
-      price:{unit, revision, inputPerMillion, cachedPerMillion, outputPerMillion}};
+    const [inputPerMillion,cachedPerMillion,outputPerMillion] = rates.map(value => Math.round(Number(value) * 1_000_000));
+    return {unit, inputPerMillion, cachedPerMillion, outputPerMillion};
   }
   create.onsubmit = event => {
     event.preventDefault();
@@ -894,11 +813,7 @@
           permissionProfile:'workspace', timeoutMs:Number(value('timeout')) * 1000,
           outputBytes:65536, memoryBytes:268435456, processLimit:8};
       }) : [];
-      const budget = readBudget(data);
-      const sharedTools = data.getAll('sharedTools').map(value => {
-        const [id, revision] = value.split('@');
-        return {id, revision:Number(revision)};
-      });
+      const price = readPrice(data);
       const instruction = editorValue(create.elements.instruction).trim();
       const acceptance = editorValue(create.elements.acceptance).trim();
       if (!instruction) {
@@ -906,10 +821,10 @@
         throw Error('请填写任务说明。');
       }
       if (!taskContentFits(instruction, acceptance)) throw Error(taskContentLimitMessage);
-      const task = await api(endpoint, {requestId, goalId, instruction, acceptance,
+      const task = await api(endpoint, {requestId, instruction, acceptance,
         dependsOn:[...dependencies.keys()].map(value => ({value})), memberId:data.get('memberId') || null,
         workspace:writable, workingDirectory:data.get('workingDirectory')?.trim() || null,
-        requiredChecks, budget, sharedTools, commandApprovalMode:writable ? data.get('approvalProfile').toUpperCase() : null});
+        requiredChecks, price, commandApprovalMode:writable ? data.get('approvalProfile').toUpperCase() : null});
       desktop.close(create);
       await show(task.id.value, true);
       await refresh();
@@ -984,7 +899,7 @@
       await refresh();
     });
   };
-  if(goalId||execution)$('task-list-title').textContent=goalId?'此目标的任务':'此执行的任务记录';
+  if(execution)$('task-list-title').textContent='此执行的任务记录';
   if (execution) $('task-open-compose').hidden = true;
   if (!execution && (location.hash === '#task-create' || params.has('member'))) openComposer();
   window.addEventListener('hashchange', () => {

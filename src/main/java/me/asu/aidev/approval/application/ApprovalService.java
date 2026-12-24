@@ -114,7 +114,7 @@ public class ApprovalService {
         ApprovalRequest current = approvals.find(command.approvalRequestId())
                 .orElseThrow(() -> new NoSuchElementException("approval request not found: " + command.approvalRequestId().value()));
         ApprovalStatus target = command.decision().terminalStatus();
-        if(delegation!=null) delegation.changing("APPROVAL:"+current.sourceTaskId().value());
+        if(delegation!=null) delegation.requireHumanMutation();
         String actor = command.decidedBy().strip();
         String note = normalize(command.note());
 

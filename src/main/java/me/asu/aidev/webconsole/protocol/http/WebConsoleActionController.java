@@ -1,26 +1,27 @@
 package me.asu.aidev.webconsole.protocol.http;
 
 import jakarta.servlet.http.HttpSession;
-import me.asu.aidev.webconsole.application.WebConsoleActionService;
+import me.asu.aidev.fleet.application.FleetAdmissionBudgetService;
+import me.asu.aidev.worker.application.WorkerService;
+import me.asu.aidev.worker.domain.WorkerId;
 import me.asu.aidev.webconsole.security.WebConsoleSecurityService;
-import java.nio.charset.StandardCharsets;
-import java.util.function.Supplier;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
-import org.springframework.web.util.UriUtils;
 
 @Controller
 @RequestMapping("/ui")
 public class WebConsoleActionController {
-    private final WebConsoleActionService actions;
+    private final FleetAdmissionBudgetService scheduling;
+    private final WorkerService workers;
     private final WebConsoleSecurityService security;
 
-    public WebConsoleActionController(WebConsoleActionService actions, WebConsoleSecurityService security) {
-        this.actions = actions;
+    public WebConsoleActionController(FleetAdmissionBudgetService scheduling, WorkerService workers, WebConsoleSecurityService security) {
+        this.scheduling = scheduling;
+        this.workers = workers;
         this.security = security;
     }
 
@@ -28,14 +29,14 @@ public class WebConsoleActionController {
     public String drainWorker(@PathVariable String workerId, HttpSession session, RedirectAttributes flash) {
         security.requireOperator(session);
         return execute(flash, "redirect:/ui/workers", "Worker is draining and will receive no new work.",
-                () -> actions.drainWorker(workerId));
+                () -> workers.drain(new WorkerId(workerId)));
     }
 
     @PostMapping("/workers/{workerId}/offline")
     public String offlineWorker(@PathVariable String workerId, HttpSession session, RedirectAttributes flash) {
         security.requireOperator(session);
         return execute(flash, "redirect:/ui/workers", "Worker marked offline.",
-                () -> actions.offlineWorker(workerId));
+                () -> workers.offline(new WorkerId(workerId)));
     }
 
     @PostMapping("/system/fleet-scheduling")
@@ -44,7 +45,7 @@ public class WebConsoleActionController {
                                   HttpSession session, RedirectAttributes flash) {
         security.requireOperator(session);
         return execute(flash, "redirect:/ui/system", "Fleet scheduling limit updated.",
-                () -> actions.updateFleetScheduling(maxParallelism, security.actor(session), reason));
+                () -> scheduling.updateMaxParallelism(maxParallelism, security.actor(session), reason));
     }
 
     private static String execute(RedirectAttributes flash, String redirect, String success, Runnable operation) {

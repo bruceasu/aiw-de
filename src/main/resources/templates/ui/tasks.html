@@ -219,41 +219,17 @@
                   <div id="task-checks"></div>
                   <button class="btn ghost" type="button" id="task-add-check">添加命令检查</button>
                 </fieldset>
-                <fieldset class="task-options" id="task-budget-config" th:data-required="${taskBudgetRequired}">
-                  <legend th:text="${taskBudgetRequired} ? '执行预算（必填）' : '执行预算'"></legend>
-                  <p class="help" th:if="${taskBudgetRequired}">任务和接续共用总预算。每次领取会先预留单次额度，结算后才释放未用余额。</p>
-                  <p class="help" th:unless="${taskBudgetRequired}">当前部署仅记录用量。</p>
-                  <label class="task-choice" th:unless="${taskBudgetRequired}"><input type="checkbox" name="configureBudget">为此次任务设置参考预算</label>
-                  <div id="task-budget-fields" th:hidden="${!taskBudgetRequired}">
-                    <div class="task-number-grid">
-                      <label class="field">单次时间（分钟）<input type="number" name="attemptMinutes" min="1" max="1440" step="1" value="15"></label>
-                      <label class="field">总时间（分钟）<input type="number" name="totalMinutes" min="1" max="10080" step="1" value="45"></label>
-                      <label class="field">单次费用上限<input type="number" name="attemptCost" min="0.000001" max="1000000" step="0.000001" inputmode="decimal"></label>
-                      <label class="field">总费用上限<input type="number" name="totalCost" min="0.000001" max="1000000" step="0.000001" inputmode="decimal"></label>
-                    </div>
-                    <p class="help" id="task-budget-continuations"></p>
-                    <details class="task-options" id="task-price-fields">
-                      <summary>计价快照</summary>
-                      <p class="help">填写部署实际使用的模型单价。金额栏均用同一种计价单位。</p>
-                      <div class="task-number-grid">
-                        <label class="field">额外接续次数（选填）<input type="number" name="extraContinuations" min="0" max="99" step="1" value="0"></label>
-                        <label class="field">计价单位<input name="priceUnit" maxlength="32" value="USD"></label>
-                        <label class="field">费率来源或版本<input name="priceRevision" maxlength="100"></label>
-                        <label class="field">每百万输入 Token<input type="number" name="inputRate" min="0" max="1000000" step="0.000001"></label>
-                        <label class="field">每百万缓存输入 Token<input type="number" name="cacheRate" min="0" max="1000000" step="0.000001"></label>
-                        <label class="field">每百万输出 Token<input type="number" name="outputRate" min="0" max="1000000" step="0.000001"></label>
-                      </div>
-                    </details>
+                <details class="task-options" id="task-price-fields">
+                  <summary data-i18n-key="execution.price.optional">手动计价（可选）</summary>
+                  <p class="help" data-i18n-key="execution.price.help">用于记录费用估算。单价只保存在本次 Plane 进程的记忆体。</p>
+                  <div class="task-number-grid">
+                    <label class="field">计价单位<input name="priceUnit" maxlength="32" value="USD"></label>
+                    <label class="field">每百万输入 Token<input type="number" name="inputRate" min="0" max="1000000" step="0.000001"></label>
+                    <label class="field">每百万缓存输入 Token<input type="number" name="cacheRate" min="0" max="1000000" step="0.000001"></label>
+                    <label class="field">每百万输出 Token<input type="number" name="outputRate" min="0" max="1000000" step="0.000001"></label>
                   </div>
-                </fieldset>
+                </details>
               </div>
-            </section>
-            <section class="task-options" th:unless="${#lists.isEmpty(taskSharedTools)}">
-              <h3>共享工具 <span class="muted">选填</span></h3>
-              <label class="task-choice" th:each="tool : ${taskSharedTools}">
-                <input type="checkbox" name="sharedTools" th:value="${tool.id + '@' + tool.revision}">
-                <span th:text="${tool.title + ' · v' + tool.revision}"></span>
-              </label>
             </section>
           </details>
           <div class="task-submit form-actions">
@@ -391,5 +367,5 @@
   <p id="task-diagram-status" role="status" aria-live="polite"></p>
   <div id="task-diagram-frame"></div>
 </dialog>
-<script src="/ui/modules/tasks/tasks.js?v=secretary-desktop-1" defer></script>
+<script src="/ui/modules/tasks/tasks.js?v=usage-only" defer></script>
 </body></html>

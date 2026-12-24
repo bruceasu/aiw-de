@@ -2,7 +2,7 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org"><body>
 <nav class="desktop-shell" th:fragment="nav(active)" aria-label="Control Plane" th:attr="data-desktop-area=${active},data-desktop-user=${consolePrincipal}">
   <link rel="stylesheet" href="/ui/vendor/winbox-0.2.82/winbox.min.css">
-  <link rel="stylesheet" href="/ui/modules/desktop/desktop.css?v=secretary-desktop-1">
+  <link rel="stylesheet" href="/ui/modules/desktop/desktop.css?v=profile-window-1">
   <div class="desktop-menu-bar">
   <details class="desktop-menu" data-desktop-menu>
   <summary class="desktop-brand" aria-label="All applications"><span>AIW</span><strong>Control Plane</strong></summary>
@@ -13,21 +13,17 @@
   <a th:if="${canOperate}" th:classappend="${active == 'client-work' ? 'active' : ''}" data-console-icon="goals" href="/ui/client-work">Client work</a>
   <a th:if="${canOperate}" th:classappend="${active == 'tasks' ? 'active' : ''}" data-console-icon="tasks" href="/ui/tasks">Tasks</a>
   <a th:if="${canOperate}" th:classappend="${active == 'schedules' ? 'active' : ''}" data-console-icon="tasks" href="/ui/schedules">定时任务</a>
-  <a th:if="${canOperate}" th:classappend="${active == 'discussions' ? 'active' : ''}" data-console-icon="questions" href="/ui/discussions">Discussions</a>
   </div>
   <div class="desktop-menu-group" role="group" aria-label="Team and capabilities"><span>Team and capabilities</span>
   <a th:classappend="${active == 'workers' ? 'active' : ''}" data-console-icon="workers" href="/ui/workers">Employees</a>
   <a th:if="${canOperate}" th:classappend="${active == 'skills' ? 'active' : ''}" data-console-icon="skills" href="/ui/skills">Skills</a>
-  <a th:if="${canOperate}" th:classappend="${active == 'tools' ? 'active' : ''}" data-console-icon="tools" href="/ui/tools">工具目录</a>
-  <a th:if="${canOperate}" th:classappend="${active == 'agent-factory' ? 'active' : ''}" data-console-icon="agent-factory" href="/ui/agent-factory">Agent factory</a>
   </div>
   <div class="desktop-menu-group" role="group" aria-label="Administration"><span>Administration</span>
   <a th:classappend="${active == 'agents' ? 'active' : ''}" data-console-icon="agents" href="/ui/agents">Agent 管理</a>
-  <a th:classappend="${active == 'authority' ? 'active' : ''}" data-console-icon="authority" href="/ui/authority">Agent 权限</a>
+  <a th:classappend="${active == 'authority' ? 'active' : ''}" data-console-icon="authority" href="/ui/authority">操作记录</a>
   <a th:classappend="${active == 'system' ? 'active' : ''}" data-console-icon="system" href="/ui/system">System</a>
   </div>
   <div class="desktop-account">
-    <a th:if="${consoleAuthEnabled and canOperate}" class="btn ghost small-btn" href="/ui/telegram">Telegram</a>
     <span th:text="${consoleAuthEnabled ? consoleRole : 'Local access'}">Local access</span>
     <a th:unless="${consoleAuthEnabled}" class="btn ghost small-btn" href="/ui/login">Sign in</a>
     <form th:if="${consoleAuthEnabled and !consoleLocalMode}" action="/ui/logout" method="post">
@@ -78,7 +74,7 @@
   </dialog>
   <section id="console-preferences" data-preferences-dialog hidden>
     <div class="workspace-confirm__body"><p>Changes apply immediately and are saved in this browser.</p>
-      <section class="preference-group"><h3>Appearance</h3><label class="field"><span>Window background opacity</span><div class="preference-range"><input type="range" min="55" max="100" step="0.1" value="61.8" data-preference-opacity aria-label="Window background opacity"><output data-preference-opacity-value data-i18n-skip>61.8%</output></div></label><p class="help">One setting for all floating windows. Default: 61.8%.</p></section>
+      <section class="preference-group"><h3>Appearance</h3><label class="field"><span>Window background opacity</span><div class="preference-range"><input type="range" min="55" max="100" step="0.1" value="61.8" data-preference-opacity aria-label="Window background opacity"><output data-preference-opacity-value data-i18n-skip>61.8%</output></div></label><p class="help">Default opacity: 61.8%.</p></section>
       <section class="preference-group"><h3>Language</h3><label class="field" for="console-locale">Display language<select id="console-locale" aria-label="Language" data-i18n-skip><option value="en">English</option><option value="zh">简体中文</option></select></label></section>
       <section class="preference-group"><h3>Date and time</h3><label class="preference-check"><input type="checkbox" data-preference="showTime" checked><span>Show time in the top bar</span></label><label class="preference-check"><input type="checkbox" data-preference="showDate" checked><span>Show date and time zone in the top bar</span></label></section>
       <section class="preference-group"><h3>Motion</h3><label class="preference-check"><input type="checkbox" data-preference="animations" checked><span>Enable animations</span></label><p class="help">System reduced motion settings always take precedence.</p><p class="callout warn-callout" data-system-motion-note hidden>Your system currently reduces motion. Animations remain disabled.</p></section>
@@ -93,7 +89,7 @@
   <script src="/ui/modules/desktop/desktop-windows.js?v=secretary-desktop-1" defer></script>
 </nav>
 <th:block th:fragment="localeScripts">
-  <script src="/ui/modules/i18n/i18n.js?v=message-json-8" defer></script>
+  <script src="/ui/modules/i18n/i18n.js?v=message-json-12" defer></script>
   <script src="/ui/modules/desktop/preferences.js?v=message-json-1" defer></script>
 </th:block>
 <header class="module-header" th:fragment="topbar(title, subtitle)">

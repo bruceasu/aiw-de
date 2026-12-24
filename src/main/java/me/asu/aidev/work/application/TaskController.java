@@ -14,11 +14,9 @@ import me.asu.aidev.execution.guard.GuardContract;
 import me.asu.aidev.execution.guard.ExecutionGuard;
 import me.asu.aidev.execution.guard.TaskChecks;
 import me.asu.aidev.execution.run.ExecutionRuns;
-import me.asu.aidev.execution.tools.SharedToolAccess;
 import me.asu.aidev.execution.skills.SkillFileContract;
 import me.asu.aidev.worker.application.TeamMembers;
 import me.asu.aidev.execution.application.TaskHandoffs;
-import me.asu.aidev.goal.jdbc.GoalRepository;
 import me.asu.aidev.webconsole.security.WebConsoleSecurityService;
 import me.asu.aidev.work.domain.*;
 import me.asu.aidev.work.port.TaskDependencyRepository;
@@ -35,36 +33,27 @@ import org.springframework.web.servlet.view.RedirectView;
 
 @RestController
 public class TaskController {
-    public record Create(String requestId, String goalId, String instruction, String acceptance,
+    public record Create(String requestId, String instruction, String acceptance,
                          Set<TaskId> dependsOn, String memberId, Boolean workspace,
-                         List<GuardContract.Command> requiredChecks, GuardContract.Budget budget,
-                         List<SharedToolAccess.Ref> sharedTools, String issueId, String workingDirectory,
+                         List<GuardContract.Command> requiredChecks, GuardContract.Price price,
+                         String issueId, String workingDirectory,
                          TaskChecks.ApprovalMode commandApprovalMode) {
         public Create {
             workspace = Boolean.TRUE.equals(workspace);
             requiredChecks = requiredChecks == null ? List.of() : List.copyOf(requiredChecks);
             commandApprovalMode = commandApprovalMode == null ? TaskChecks.ApprovalMode.ALWAYS : commandApprovalMode;
-            sharedTools = sharedTools == null ? List.of() : List.copyOf(sharedTools);
             workingDirectory = workingDirectory == null || workingDirectory.isBlank() ? null : workingDirectory.strip();
-            if (sharedTools.size() > 8 || sharedTools.stream().map(SharedToolAccess.Ref::id).distinct().count() != sharedTools.size())
-                throw new IllegalArgumentException("Choose up to eight distinct shared tools");
         }
-        public Create(String requestId, String goalId, String instruction, String acceptance,
-                      Set<TaskId> dependsOn, String memberId, Boolean workspace,
-                      List<GuardContract.Command> requiredChecks, GuardContract.Budget budget,
-                      List<SharedToolAccess.Ref> sharedTools) {
-            this(requestId, goalId, instruction, acceptance, dependsOn, memberId, workspace, requiredChecks, budget, sharedTools, null, null, null);
-        }
-        public Create(String requestId, String goalId, String instruction, String acceptance,
+        public Create(String requestId, String instruction, String acceptance,
                       Set<TaskId> dependsOn, String memberId, boolean workspace) {
-            this(requestId, goalId, instruction, acceptance, dependsOn, memberId, workspace, List.of(), null, List.of());
+            this(requestId, instruction, acceptance, dependsOn, memberId, workspace, List.of(), null, null, null, null);
         }
-        public Create(String requestId, String goalId, String instruction, String acceptance, Set<TaskId> dependsOn) {
-            this(requestId, goalId, instruction, acceptance, dependsOn, null, false);
+        public Create(String requestId, String instruction, String acceptance, Set<TaskId> dependsOn) {
+            this(requestId, instruction, acceptance, dependsOn, null, false);
         }
-        public Create(String requestId, String goalId, String instruction, String acceptance,
+        public Create(String requestId, String instruction, String acceptance,
                       Set<TaskId> dependsOn, String memberId) {
-            this(requestId, goalId, instruction, acceptance, dependsOn, memberId, false);
+            this(requestId, instruction, acceptance, dependsOn, memberId, false);
         }
     }
     public record Change(long version, String reason) {}
@@ -84,14 +73,13 @@ public class TaskController {
                            Long lastProgressAt, Long operationStartedAt, String attemptId) {}
     public record ConsoleTasks(List<WorkTask> tasks, Map<String,Progress> progress) {}
     public record Detail(WorkTask task, List<TaskId> dependsOn, List<Attempt> attempts, Role role, String successorTaskId,
-                         List<SharedToolAccess.Ref> sharedTools, List<Map<String,Object>> budgets, String editableInstruction,
+                         String editableInstruction,
                          Acceptance managerAcceptance, String correctionTaskId, Progress progress, String workingDirectory) {}
 
     private static final String WORKSPACE_INSTRUCTION = "\n\nExecution limits: Use only the assigned task directory. ";
     private static final int TASK_CONTENT_LIMIT = 64 * 1024;
 
     private final WebConsoleSecurityService security;
-    private final GoalRepository goals;
     private final WorkTaskService work;
     private final WorkTaskRepository tasks;
     private final TaskDependencyRepository dependencies;
@@ -103,18 +91,16 @@ public class TaskController {
     private final ExecutionLocations locations;
     private final ExecutionRuns runs;
     private final ExecutionGuard guard;
-    private final SharedToolAccess sharedTools;
     private final ManagerProfileSelection manager;
     private final TransactionTemplate transactions;
 
-    public TaskController(WebConsoleSecurityService security, GoalRepository goals, WorkTaskService work,
+    public TaskController(WebConsoleSecurityService security, WorkTaskService work,
                           WorkTaskRepository tasks, TaskDependencyRepository dependencies,
                           TaskExecutionService execution, JdbcTemplate jdbc, AuthorityBoundary authority, TeamMembers members,
-                          TaskWorkspace workspace, ExecutionGuard guard, SharedToolAccess sharedTools,
+                          TaskWorkspace workspace, ExecutionGuard guard,
                           ManagerProfileSelection manager, TransactionTemplate transactions, ExecutionLocations locations,
                           ExecutionRuns runs) {
         this.security = security;
-        this.goals = goals;
         this.work = work;
         this.tasks = tasks;
         this.dependencies = dependencies;
@@ -126,7 +112,6 @@ public class TaskController {
         this.locations = locations;
         this.runs = runs;
         this.guard = guard;
-        this.sharedTools = sharedTools;
         this.manager = manager;
         this.transactions = transactions;
     }
@@ -144,8 +129,6 @@ public class TaskController {
         model.addObject("taskWorkspaceEnabled", admin);
         model.addObject("localTaskDirectory", admin && security.localRequest(request));
         model.addObject("canOpenTaskDirectory", admin && security.localRequest(request) && System.getenv("SystemRoot") != null);
-        model.addObject("taskBudgetRequired", workspace.budgetRequired());
-        model.addObject("taskSharedTools", admin ? sharedTools.executable() : List.of());
         return model;
     }
 
@@ -167,19 +150,13 @@ public class TaskController {
     }
 
     @GetMapping("/api/tasks")
-    public List<WorkTask> list(@RequestParam(required = false) String goalId,
-                               @RequestParam(required = false) String execution, HttpSession session) {
-        String actor = operator(session);
-        if (goalId != null && execution != null) throw new IllegalArgumentException("Choose a Goal or an execution.");
-        if (goalId == null) return tasks.findVisible(actor,execution);
-        goals.get(goalId, actor);
-        return tasks.findBySubject(WorkTaskService.GOAL_TASK, goalId);
+    public List<WorkTask> list(@RequestParam(required = false) String execution, HttpSession session) {
+        return tasks.findVisible(operator(session),execution);
     }
 
     @GetMapping(value = "/api/tasks", params = "view=console")
-    public ConsoleTasks consoleTasks(@RequestParam(required = false) String goalId,
-                                     @RequestParam(required = false) String execution, HttpSession session) {
-        var visible = list(goalId, execution, session);
+    public ConsoleTasks consoleTasks(@RequestParam(required = false) String execution, HttpSession session) {
+        var visible = list(execution, session);
         return new ConsoleTasks(visible, progress(visible));
     }
 
@@ -187,36 +164,26 @@ public class TaskController {
     @Transactional
     public WorkTask create(@RequestBody Create input, HttpSession session) {
         String actor = operator(session);
-        if (input.workspace() || !input.sharedTools().isEmpty()) security.requireAdmin(session);
-        if (!input.workspace() && (!input.requiredChecks().isEmpty() || input.budget() != null || input.workingDirectory() != null))
-            throw new IllegalArgumentException("Required checks, budgets and a working directory need a writable workspace task");
+        if (input.workspace()) security.requireAdmin(session);
+        if (!input.workspace() && (!input.requiredChecks().isEmpty() || input.price() != null || input.workingDirectory() != null))
+            throw new IllegalArgumentException("Required checks, a unit price and a working directory need a writable workspace task");
         String directory = null;
         if (input.workingDirectory() != null) {
             if (!security.localOnly()) throw new SecurityException("指定工作目录仅限本机管理控制台");
             directory = locations.localDirectory(input.workingDirectory());
         }
-        if (!input.workspace() && !input.sharedTools().isEmpty() && workspace.budgetRequired())
-            throw new IllegalArgumentException("Shared tools need a budgeted workspace task in enforced accounting mode");
         // Serialize assignment with member edits and retirement.
         authority.lock();
         if (input.issueId() != null) throw new IllegalArgumentException("Issues are managed in the Personal Secretary");
-        String goal = input.goalId();
-        if (goal != null) {
-            var draft = goals.get(goal, actor);
-            goals.lock(draft);
-            if (draft.deleted()) throw new IllegalStateException("Cannot add work to a deleted Goal");
-        }
         var request = input.requestId() == null ? UUID.randomUUID() : UUID.fromString(input.requestId());
         var id = new TaskId("task-" + UUID.nameUUIDFromBytes((actor + "\n" + request).getBytes(StandardCharsets.UTF_8)));
-        String subjectType = goal == null ? WorkTaskService.USER_TASK : WorkTaskService.GOAL_TASK;
-        String subjectId = goal == null ? actor : goal;
         var predecessors = input.dependsOn() == null ? Set.<TaskId>of() : Set.copyOf(input.dependsOn());
         if (predecessors.size() > 32 || predecessors.contains(id)) throw new IllegalArgumentException("Invalid Task dependencies");
         for (var predecessor : predecessors) {
             // Creation only points to existing tasks. Dependencies cannot be edited afterwards.
             var earlier = owned(predecessor, actor);
-            if (!subjectType.equals(earlier.subjectType()) || !subjectId.equals(earlier.subjectId()))
-                throw new SecurityException("Task dependencies must belong to the same Goal or standalone owner");
+            if (!WorkTaskService.USER_TASK.equals(earlier.subjectType()) || !actor.equals(earlier.subjectId()))
+                throw new SecurityException("Task dependencies must belong to the same owner");
             if (input.workspace() && owned(me.asu.aidev.execution.guard.TaskLineage.current(jdbc, predecessor), actor).state() != TaskState.COMPLETED)
                 throw new IllegalStateException("Workspace tasks require completed dependencies to freeze their results");
         }
@@ -231,9 +198,7 @@ public class TaskController {
             if (!Objects.equals(input.memberId(), member == null ? null : member.id()))
                 throw new IllegalStateException("This request already has a different employee role");
             if (input.workspace() && TaskWorkspace.enabled(existing.get()))
-                workspace.checkReplay(existing.get(), input.requiredChecks(), input.budget(), automaticCommands);
-            if (!Set.copyOf(input.sharedTools()).equals(Set.copyOf(sharedTools.originalBindings(id.value()))))
-                throw new IllegalStateException("This request already has different shared tools");
+                workspace.checkReplay(existing.get(), input.requiredChecks(), input.price(), automaticCommands);
         } else if (input.memberId() != null) {
             member = members.forRun(actor, input.memberId(), List.of());
             if (!member.settings().allowedProfiles().isEmpty())
@@ -243,7 +208,6 @@ public class TaskController {
         String instruction = taskContent(input.instruction(), input.acceptance());
         String skill = input.workspace() ? "workspace-work" : "general-work";
         var capabilities = new HashSet<>(Set.of(skill));
-        if (!input.sharedTools().isEmpty()) capabilities.add(SharedToolAccess.CAPABILITY);
         if (input.workspace()) {
             capabilities.addAll(workspace.capabilities(input.requiredChecks(), automaticCommands));
             instruction += WORKSPACE_INSTRUCTION
@@ -260,16 +224,15 @@ public class TaskController {
                 instruction += "\nRole acceptance criteria:\n" + member.settings().acceptance();
             capabilities.addAll(member.settings().requiredCapabilities());
             capabilities.add(SkillFileContract.CAPABILITY);
-            if (!members.materials(member, List.of()).isEmpty()) capabilities.add("task-materials-v1");
+            if (!members.materials(member).isEmpty()) capabilities.add("task-materials-v1");
         }
-        if (input.workspace() && existing.isEmpty()) workspace.authorize(id, actor, input.requiredChecks(), input.budget(), automaticCommands);
-        var created = work.createIfAbsent(new CreateWorkTaskCommand(id, TaskType.EXTERNAL_WORK, subjectType, subjectId,
+        if (input.workspace() && existing.isEmpty()) workspace.authorize(id, actor, input.requiredChecks(), input.price(), automaticCommands);
+        var created = work.createIfAbsent(new CreateWorkTaskCommand(id, TaskType.EXTERNAL_WORK, WorkTaskService.USER_TASK, actor,
                 Set.copyOf(capabilities), skill, instruction, input.workspace() ? "workspace" : null,
                 null, TaskPriority.NORMAL, predecessors));
         if (existing.isEmpty()) {
             if (directory != null) locations.allocate("task:" + id.value(), directory);
             if (member != null) members.assignDirect(id.value(), actor, member);
-            sharedTools.bind(id.value(), input.sharedTools());
             if (input.workspace()) workspace.freeze(id, member);
         }
         return created;
@@ -347,8 +310,7 @@ public class TaskController {
         if (original.state() != TaskState.COMPLETED || acceptance == null || !"CHANGES_REQUIRED".equals(acceptance.verdict()))
             throw new IllegalStateException("A delivery rejected by the manager is required");
         var request = input.task();
-        if (request == null || request.requestId() == null || !Objects.equals(request.goalId(),
-                WorkTaskService.GOAL_TASK.equals(original.subjectType()) ? original.subjectId() : null))
+        if (request == null || request.requestId() == null)
             throw new IllegalArgumentException("The correction requires a request ID and the original task's scope");
         var requestedId = new TaskId("task-" + UUID.nameUUIDFromBytes(
                 (actor + "\n" + UUID.fromString(request.requestId())).getBytes(StandardCharsets.UTF_8)));
@@ -396,7 +358,6 @@ public class TaskController {
             throw new IllegalStateException("Only a reported failure can be retried; inspect any expired attempt first");
         Instant now = Instant.now();
         if (TaskWorkspace.enabled(task)) workspace.checkRetry(task.id());
-        if (task.requiredCapabilities().contains(SharedToolAccess.CAPABILITY)) sharedTools.requireSettled(id);
         if (input.instruction() != null) {
             String updated = taskContent(input.instruction(), null);
             if (!updated.equals(editableInstruction(task, member))) {
@@ -436,9 +397,6 @@ public class TaskController {
         Role role = member == null ? null : new Role(member.id(), member.revision(), member.name());
         String successor = WorkTaskService.direct(task) && task.state() == TaskState.CONTINUED
                 ? guard.taskSuccessor(task.id()) : null;
-        var grants = task.requiredCapabilities().contains(SharedToolAccess.CAPABILITY)
-                ? sharedTools.bindings(task.id().value()) : List.<SharedToolAccess.Ref>of();
-        var budgets = TaskWorkspace.enabled(task) ? guard.context(task.id().value()).budgets() : List.<Map<String,Object>>of();
         var acceptance = WorkTaskService.direct(task) && !history.isEmpty() ? jdbc.query("""
                 SELECT action,reason FROM work_task_control_event
                  WHERE task_id=? AND attempt_id=? AND action IN (
@@ -454,7 +412,7 @@ public class TaskController {
                  ORDER BY created_at_epoch_ms DESC, correction_task_id DESC LIMIT 1
                 """, String.class, task.id().value()).stream().findFirst().orElse(null);
         var location = WorkTaskService.direct(task) ? locations.taskLocation(task) : null;
-        return new Detail(task, dependencies.findDependencies(task.id()), history, role, successor, grants, budgets,
+        return new Detail(task, dependencies.findDependencies(task.id()), history, role, successor,
                 editable, acceptance, correction, progress(List.of(task)).get(task.id().value()),
                 location == null || location.cleaned() ? null : location.location());
     }

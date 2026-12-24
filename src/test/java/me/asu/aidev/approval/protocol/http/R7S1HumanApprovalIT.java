@@ -98,7 +98,7 @@ class R7S1HumanApprovalIT {
                 new CompletionReport(CompletionVerdict.PASS, "Verification passed.\nAIW_VERDICT: PASS"));
 
         String requestBody = """
-                {"sourceTaskId":"R7-S1-IMPL-1","requestedBy":"control-plane","channel":"TELEGRAM","channelRef":"chat:123"}
+                {"sourceTaskId":"R7-S1-IMPL-1","requestedBy":"control-plane","channel":"API","channelRef":"approval:test"}
                 """;
         HttpResponse<String> requested = post("/api/r1/approvals", requestBody);
         assertThat(requested.statusCode()).isEqualTo(200);
@@ -108,8 +108,8 @@ class R7S1HumanApprovalIT {
         assertThat(pending.path("status").asText()).isEqualTo("PENDING");
         assertThat(pending.path("sourceTaskId").asText()).isEqualTo(implementationId.value());
         assertThat(pending.path("resultRevision").asText()).isEqualTo(RESULT);
-        assertThat(pending.path("channel").asText()).isEqualTo("TELEGRAM");
-        assertThat(pending.path("channelRef").asText()).isEqualTo("chat:123");
+        assertThat(pending.path("channel").asText()).isEqualTo("API");
+        assertThat(pending.path("channelRef").asText()).isEqualTo("approval:test");
 
         HttpResponse<String> duplicate = post("/api/r1/approvals", requestBody);
         assertThat(duplicate.statusCode()).isEqualTo(200);

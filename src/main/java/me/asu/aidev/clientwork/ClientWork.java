@@ -109,10 +109,8 @@ public class ClientWork {
     private boolean ownsTask(String actor,String id) {
         return !db.jdbc().queryForList("""
                 SELECT t.id FROM work_task t
-                WHERE t.id=? AND ((t.subject_type='user-task' AND t.subject_id=?)
-                   OR (t.subject_type='goal-task' AND EXISTS
-                       (SELECT 1 FROM goal_draft g WHERE g.id=t.subject_id AND g.actor=?)))
-                """,String.class,id,actor,actor).isEmpty();
+                WHERE t.id=? AND t.subject_type='user-task' AND t.subject_id=?
+                """,String.class,id,actor).isEmpty();
     }
 
     private ClientDelivery.Source source(Record record) {

@@ -11,10 +11,10 @@ Control Plane 是 Java 模块化单体。构建由根目录 Maven 项目管理�
 | `execution` | 原子领取、租约令牌、Attempt、续租、完成与失败上报、到期恢复。 |
 | `workflow` | 工作流定义及执行、Plan 确认与推进、图编排和人工节点；流程记录引用具体任务。 |
 | `development`、`software` | 工程评审、验证和 Gate，以及软件交付的原始证据投影。 |
-| `approval`、`authority` | 人工审批、代理动作、授权和身份边界。Telegram 可转送审批。 |
+| `approval`、`authority` | 人工审批、代理动作、授权和身份边界。秘书可按既有授权提交审批。 |
 | `fleet` | 飞队的容量、任务阻塞分类、调度设置及其历史。 |
 
-平台数据库保存业务状态及其变更。员工持有执行环境，通过协议提交有租约的变化。领取时先筛选就绪和能力，再检查策略、并发与容量，最后用事务将 `READY` 原子更新为 `CLAIMED`。改动排序不会代替领取的并发控制。对于旧式 Run，请同时查看 Run、Fleet 和员工准入；全局容量调整不抢占已有租约。 [Worker Protocol](CONTROL-PLANE-API.md#worker-protocol-v1) · [Fleet 调度](CONTROL-PLANE-API.md#fleet-scheduling)
+平台数据库保存业务状态及其变更。员工持有执行环境，通过协议提交有租约的变化。领取时先筛选就绪和能力，再检查策略、并发与容量，最后用事务将 `READY` 原子更新为 `CLAIMED`。改动排序不会代替领取的并发控制。全局容量调整不抢占已有租约。 [Worker Protocol](CONTROL-PLANE-API.md#worker-protocol-v1) · [Fleet 调度](CONTROL-PLANE-API.md#fleet-scheduling)
 
 任务完成须匹配原员工、任务和租约。报告可用于推动业务流程，或者通过 formal verdict 提出返工。新尝试独立保留，依赖和审核继续引用原来确定的生产者。需要审批时，按 `sourceTaskId` 对照 Gate、结果版本和对应的审批请求。 [独立任务与交付](TASK-CONTROL-PLANE.md) · [Approval API](CONTROL-PLANE-API.md#approval-api)
 

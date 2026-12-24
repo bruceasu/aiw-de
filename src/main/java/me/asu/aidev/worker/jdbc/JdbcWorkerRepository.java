@@ -24,7 +24,7 @@ public class JdbcWorkerRepository implements WorkerRepository {
         int changed = jdbc.update("""
                 UPDATE worker
                    SET runtime_type=?, capabilities=?, max_concurrency=?, status='ACTIVE',
-                       last_heartbeat_at_epoch_ms=?, updated_at_epoch_ms=?
+                       last_heartbeat_at_epoch_ms=?, updated_at_epoch_ms=?, retired_at_epoch_ms=NULL, retired_by=NULL
                  WHERE id=?
                 """, worker.runtimeType(), CapabilitySetCodec.encode(worker.capabilities()), worker.maxConcurrency(),
                 worker.lastHeartbeatAt().toEpochMilli(), worker.updatedAt().toEpochMilli(), worker.id().value());
@@ -74,7 +74,7 @@ public class JdbcWorkerRepository implements WorkerRepository {
         return jdbc.query("""
                 SELECT id,runtime_type,capabilities,max_concurrency,active_leases,status,
                        registered_at_epoch_ms,last_heartbeat_at_epoch_ms,updated_at_epoch_ms
-                  FROM worker WHERE status='ACTIVE'
+                  FROM worker WHERE status='ACTIVE' AND retired_at_epoch_ms IS NULL
                    AND last_heartbeat_at_epoch_ms >= ?
                 """ + (requireCapacity ? " AND active_leases < max_concurrency" : ""),
                 (rs, row) -> new Worker(new WorkerId(rs.getString("id")), rs.getString("runtime_type"),
@@ -90,7 +90,7 @@ public class JdbcWorkerRepository implements WorkerRepository {
         return jdbc.update("""
                 UPDATE worker
                    SET active_leases=active_leases+1, updated_at_epoch_ms=?
-                 WHERE id=? AND status='ACTIVE' AND active_leases < max_concurrency
+                 WHERE id=? AND status='ACTIVE' AND retired_at_epoch_ms IS NULL AND active_leases < max_concurrency
                 """, updatedAt.toEpochMilli(), workerId.value()) == 1;
     }
 

@@ -2,6 +2,8 @@ package me.asu.aidev.execution.config;
 
 import java.util.*;
 import me.asu.aidev.authority.AuthorityRepository;
+import me.asu.aidev.ai.application.AiProfileCatalog;
+import me.asu.aidev.work.domain.TaskType;
 import me.asu.aidev.execution.guard.GuardContract;
 import me.asu.aidev.work.history.HistoricalPlans;
 import me.asu.aidev.work.history.WorkflowPlan;
@@ -13,11 +15,11 @@ import static me.asu.aidev.execution.config.ConfigurationContract.*;
 public class ConfigurationUiOptions {
     private final AuthorityRepository repo;
     private final ExecutionConfigurations configs;
-    private final AgentFactory factory;
+    private final AiProfileCatalog ai;
     private final HistoricalPlans plans;
 
-    public ConfigurationUiOptions(AuthorityRepository repo,ExecutionConfigurations configs,AgentFactory factory,HistoricalPlans plans) {
-        this.repo=repo;this.configs=configs;this.factory=factory;this.plans=plans;
+    public ConfigurationUiOptions(AuthorityRepository repo,ExecutionConfigurations configs,AiProfileCatalog ai,HistoricalPlans plans) {
+        this.repo=repo;this.configs=configs;this.ai=ai;this.plans=plans;
     }
     public record RepositoryChoice(String ref,List<String> baselines) {}
     public record PlanChoice(String id,String title,long policyRevision,boolean paused,boolean revoked,long expiresAt,
@@ -26,7 +28,6 @@ public class ConfigurationUiOptions {
     public record TaskProgress(String taskId,String state) {}
     public record AssetChoice(String kind,String ref,String version,String digest,String repositoryRef,String title) {}
     public record SavedChoice(String repositoryRef,String methodName,PreparedConfigRef reference) {}
-    public record DraftChoice(Intent intent) {}
 
     public Map<String,Object> snapshot() {
         return snapshot(configs.currentOwner());
@@ -76,9 +77,10 @@ public class ConfigurationUiOptions {
                     candidate.method().resultKind(),candidate.skills(),candidate.knowledge(),candidate.toolRequirements());
             saved.add(new SavedChoice(candidate.repositoryRef(),candidate.method().name(),ref));
         }
-        var drafts=repo.jdbc().queryForList("SELECT intent_json FROM execution_preparation WHERE owner_id=? ORDER BY intent_id,intent_version",String.class,owner)
-                .stream().map(raw->new DraftChoice(repo.decode(raw,Intent.class))).toList();
-        return Map.of("ownerId",owner,"plans",choices,"models",factory.supportedProfiles(),"assets",assets,"saved",saved,"drafts",drafts,
+        var models=ai.approved(TaskType.EXTERNAL_WORK).stream()
+                .filter(p->Set.of("openai-agents","codex-app-server").contains(p.profile().runtime())
+                        && AiProfileCatalog.supportsWorkerRuntime(p.profile())).toList();
+        return Map.of("ownerId",owner,"plans",choices,"models",models,"assets",assets,"saved",saved,
                 "taskProgress",tasks.stream().map(t->new TaskProgress(t.id(),t.state())).toList(),
                 "upstream",tasks.stream().filter(t->t.state().equals("COMPLETED")).toList());
     }

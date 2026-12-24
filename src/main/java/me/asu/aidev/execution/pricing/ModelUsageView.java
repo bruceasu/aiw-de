@@ -24,22 +24,21 @@ public class ModelUsageView {
     }
 
     private Snapshot read(String owner, Query query, boolean detailed) {
-        String actor = repo.actor(owner);
+        repo.actor(owner);
         if (query == null) throw new IllegalArgumentException("MODEL_USAGE_QUERY_REQUIRED");
         String plan = filter(query.planId()), task = filter(query.taskId());
         var args = new ArrayList<Object>();
-        args.add(owner); args.add(actor);
+        args.add(owner);
         String scope = """
               FROM model_usage_request u JOIN work_task t ON t.id=u.task_id
               LEFT JOIN execution_context x ON x.task_id=t.id
               LEFT JOIN execution_policy p ON p.plan_id=x.plan_id
-              LEFT JOIN flexible_workflow_plan f ON t.subject_type='flexible-plan' AND f.id=t.subject_id
               LEFT JOIN model_usage_estimate e ON e.attempt_id=u.attempt_id AND e.request_id=u.request_id
                     AND e.estimate_revision=(SELECT MAX(e2.estimate_revision) FROM model_usage_estimate e2
                            WHERE e2.attempt_id=u.attempt_id AND e2.request_id=u.request_id)
-             WHERE (p.owner_id=? OR f.created_by=?)
+             WHERE p.owner_id=?
             """;
-        if (plan != null) { scope += " AND COALESCE(p.plan_id,f.id)=?"; args.add(plan); }
+        if (plan != null) { scope += " AND p.plan_id=?"; args.add(plan); }
         if (task != null) { scope += " AND u.task_id=?"; args.add(task); }
         var totals = repo.jdbc().queryForMap("""
             SELECT COUNT(*) AS calls, SUM(u.input_tokens) AS known_input, SUM(u.cached_tokens) AS known_cached,
@@ -55,7 +54,7 @@ public class ModelUsageView {
                    u.connection_kind,u.price_scope,u.service_tier,u.started_ms,u.finished_ms,u.state,
                    u.input_tokens,u.cached_tokens,u.output_tokens,u.cache_write_tokens,
                    e.currency,e.cost_micros,e.snapshot_id,e.rule_id,e.calculated_ms,
-                   COALESCE(p.plan_id,f.id) AS plan_id
+                   p.plan_id AS plan_id
             """ + scope + " ORDER BY u.started_ms DESC,u.attempt_id,u.request_id LIMIT 100", args.toArray()):List.of();
         return new Snapshot("aiw.model-usage.v1", owner, System.currentTimeMillis(), detailed?100:0, totals, List.copyOf(currencies), List.copyOf(rows));
     }

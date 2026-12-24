@@ -35,39 +35,6 @@
       }
     } finally { confirmingForms.delete(form); }
   });
-  const deletionDialog = document.querySelector('[data-workspace-delete-dialog]');
-  let pendingDeletion = null;
-  if (deletionDialog) {
-    document.addEventListener('click', event => {
-      const summary = event.target.closest('summary');
-      const choice = summary?.parentElement;
-      if (!choice?.matches('details[data-delete-confirm]') ||
-          typeof deletionDialog.showModal !== 'function') return;
-      event.preventDefault();
-      const repository = choice.dataset.deleteConfirm === 'repository';
-      deletionDialog.querySelector('[data-delete-title]').textContent = repository
-        ? 'Remove repository registration?' : 'Delete Workspace registration?';
-      deletionDialog.querySelector('[data-delete-copy]').textContent = repository
-        ? 'The repository registration will be removed. Its directory, local link, Git clone, and files will stay on disk.'
-        : 'The Workspace registration will be removed. Files, directories, links, and clones on disk will stay.';
-      deletionDialog.querySelector('[data-delete-target-display]').textContent = choice.dataset.deleteTarget || '';
-      pendingDeletion = choice.querySelector('form');
-      deletionDialog.showModal();
-      deletionDialog.querySelector('[data-delete-cancel]').focus();
-    });
-    deletionDialog.querySelector('[data-delete-cancel]').addEventListener('click', () => deletionDialog.close());
-    deletionDialog.addEventListener('close', () => { pendingDeletion = null; });
-    deletionDialog.addEventListener('click', event => {
-      if (event.target === deletionDialog) deletionDialog.close();
-    });
-    deletionDialog.querySelector('[data-delete-accept]').addEventListener('click', () => {
-      if (!pendingDeletion) return;
-      const form = pendingDeletion;
-      pendingDeletion = null;
-      deletionDialog.close();
-      form.requestSubmit();
-    });
-  }
   document.addEventListener('submit', event => {
     if (event.defaultPrevented) return;
     const button = event.submitter || event.target.querySelector('button[type="submit"]');

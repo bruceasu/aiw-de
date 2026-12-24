@@ -1,7 +1,7 @@
 package me.asu.aidev.execution.config;
 
 import java.util.*;
-import me.asu.aidev.goal.application.GoalImages;
+import me.asu.aidev.work.application.ImageAttachments;
 import me.asu.aidev.authority.*;
 import me.asu.aidev.execution.guard.ExecutionGuard;
 import org.springframework.stereotype.Service;
@@ -55,24 +55,20 @@ public class ExecutionWorkbench {
         boundary.lock();String owner=owner();text(input.requestId(),80);text(input.action(),24);
         String digest=AuthorityRepository.hash(repo.encode(input));Object previous=oldReceipt(owner,input.requestId(),digest);if(previous!=null)return previous;
         var task=ownedAttempt(owner,input.taskId(),input.attemptId());
-        var images=GoalImages.checked(input.images());
-        if(!images.isEmpty()&&!Set.of("SEND","BRANCH").contains(input.action()))throw new IllegalArgumentException("Choose a message or branch for the images.");
+        var images=ImageAttachments.checked(input.images());
+        if(!images.isEmpty()&&!"SEND".equals(input.action()))throw new IllegalArgumentException("Images must be attached to a message.");
         if(number(task,"attempt_revision")!=input.instructionRevision())throw new IllegalStateException("Original Attempt revision changed");
         Object result=switch(input.action()) {
-            case "SEND" -> enqueue(owner,input,task);
+            case "SEND" -> enqueue(owner,input,task,images);
             case "CANCEL" -> cancel(owner,input);
-            case "BRANCH" -> branch(owner,input,task);
-            case "SELECT","DISCARD" -> choose(owner,input);
             default -> throw new IllegalArgumentException("Unknown workbench action");
         };
-        if(!images.isEmpty())repo.jdbc().update("INSERT INTO execution_workbench_images VALUES(?,?,?,?)",
-                owner,input.taskId(),((Map<?,?>)result).get("id"),repo.encode(images));
         repo.jdbc().update("INSERT INTO execution_workbench_receipt VALUES(?,?,?,?)",owner,input.requestId(),digest,repo.encode(result));
         return result;
     }
-    private Object enqueue(String owner,HumanCommand input,Map<String,Object> task) {
+    private Object enqueue(String owner,HumanCommand input,Map<String,Object> task,List<ImageAttachments.Image> images) {
         var session=session(owner,input.taskId(),input.attemptId());
-        if(input.images()!=null&&!input.images().isEmpty()&&!"python-api-images".equals(session.get("runtime")))
+        if(!images.isEmpty()&&!"python-api-images".equals(session.get("runtime")))
             throw new IllegalStateException("当前员工连接不支持图片补充。");
         if(!"RUNNING".equals(session.get("phase"))||!"RUNNING".equals(task.get("task_state"))||!"RUNNING".equals(task.get("attempt_state"))||task.get("stop_requested_at_epoch_ms")!=null
                 ||!Objects.equals(task.get("current_lease"),task.get("attempt_lease"))||number(task,"lease_expires_at_epoch_ms")<=System.currentTimeMillis())
@@ -83,9 +79,9 @@ public class ExecutionWorkbench {
         if(count>=128)throw new IllegalStateException("This Attempt input record is full");
         String id="input-"+AuthorityRepository.hash(owner+":"+input.requestId()).substring(0,20);long now=System.currentTimeMillis();
         repo.jdbc().update("""
-                INSERT INTO execution_workbench_message(id,owner_id,task_id,attempt_id,instruction_revision,request_id,mode,state,body,digest,sequence_no,created_ms,updated_ms)
-                VALUES(?,?,?,?,?,?,?,'QUEUED',?,?,?,?,?)
-                """,id,owner,input.taskId(),input.attemptId(),input.instructionRevision(),input.requestId(),input.mode(),input.text(),AuthorityRepository.hash(input.text()),count+1,now,now);
+                INSERT INTO execution_workbench_message(id,owner_id,task_id,attempt_id,instruction_revision,request_id,mode,state,body,images_json,digest,sequence_no,created_ms,updated_ms)
+                VALUES(?,?,?,?,?,?,?,'QUEUED',?,?,?,?,?,?)
+                """,id,owner,input.taskId(),input.attemptId(),input.instructionRevision(),input.requestId(),input.mode(),input.text(),images.isEmpty()?null:repo.encode(images),AuthorityRepository.hash(input.text()),count+1,now,now);
         return Map.of("id",id,"state","QUEUED");
     }
     private Object cancel(String owner,HumanCommand input) {
@@ -95,35 +91,6 @@ public class ExecutionWorkbench {
             throw new IllegalStateException("Only an input not yet reserved can be withdrawn");
         return Map.of("id",input.messageId(),"state","CANCELLED");
     }
-    private Object branch(String owner,HumanCommand input,Map<String,Object> task) {
-        text(input.title(),120);text(input.text(),8000);
-        if(input.parentId()!=null)node(owner,input.taskId(),input.parentId());
-        if(repo.jdbc().queryForObject("SELECT COUNT(*) FROM execution_exploration WHERE owner_id=? AND task_id=?",Long.class,owner,input.taskId())>=100)
-            throw new IllegalStateException("Task exploration record is full");
-        if(input.resultRevision()!=null&&!input.resultRevision().equals(task.get("result_revision")))
-            throw new IllegalArgumentException("Only this Attempt's existing result revision can be attached");
-        String id="branch-"+AuthorityRepository.hash(owner+":"+input.requestId()).substring(0,20);
-        repo.jdbc().update("INSERT INTO execution_exploration VALUES(?,?,?,?,?,?,?,?,?,?,?)",id,owner,input.taskId(),input.attemptId(),input.instructionRevision(),input.parentId(),input.title(),input.text(),input.resultRevision(),boundary.human(),System.currentTimeMillis());
-        return Map.of("id",id,"state","RECORDED");
-    }
-    private void node(String owner,String task,String id) {
-        text(id,96);
-        if(repo.jdbc().queryForObject("SELECT COUNT(*) FROM execution_exploration WHERE owner_id=? AND task_id=? AND id=?",Long.class,owner,task,id)!=1)
-            throw new SecurityException("Exploration parent must belong to the same owned task");
-    }
-    private Object choose(String owner,HumanCommand input) {
-        node(owner,input.taskId(),input.messageId());text(input.text(),2000);
-        if(repo.jdbc().queryForObject("SELECT COUNT(*) FROM execution_exploration_choice WHERE owner_id=? AND node_id=?",Long.class,owner,input.messageId())>=128)
-            throw new IllegalStateException("Exploration choice record is full");
-        repo.jdbc().update("INSERT INTO execution_exploration_choice VALUES(?,?,?,?,?,?,?)",owner,input.requestId(),input.messageId(),input.action(),input.text(),boundary.human(),System.currentTimeMillis());
-        return Map.of("id",input.messageId(),"decision",input.action());
-    }
-    public Object branchHistory(BranchQuery input) {
-        String owner=owner();node(owner,input.taskId(),input.nodeId());
-        return Map.of("protocol",PROTOCOL,"ownerId",owner,"nodeId",input.nodeId(),"history",repo.jdbc().queryForList(
-                "SELECT decision,reason,actor,created_ms FROM execution_exploration_choice WHERE owner_id=? AND node_id=? ORDER BY created_ms DESC LIMIT 128",owner,input.nodeId()));
-    }
-
     @Transactional public Batch machine(String task,MachineCommand input) {
         boundary.lock();Objects.requireNonNull(input.lease());guard.verifyLease(task,input.lease(),true,true);
         var fixed=guard.context(task);String owner=fixed.ownerId(),attempt=input.lease().attemptId();
@@ -154,7 +121,7 @@ public class ExecutionWorkbench {
             throw new IllegalStateException("An original reserved batch still requires confirmation");
         boolean drain="DRAIN".equals(input.action());
         if(!drain&&!"STEER".equals(input.mode()))throw new IllegalArgumentException("Only STEER is reserved during an active run");
-        var rows=repo.jdbc().queryForList("SELECT id,mode,body,digest,sequence_no FROM execution_workbench_message WHERE attempt_id=? AND state='QUEUED'"+(drain?"":" AND mode='STEER'")+" ORDER BY sequence_no LIMIT 8",attempt);
+        var rows=repo.jdbc().queryForList("SELECT id,mode,body,digest,sequence_no,images_json FROM execution_workbench_message WHERE attempt_id=? AND state='QUEUED'"+(drain?"":" AND mode='STEER'")+" ORDER BY sequence_no LIMIT 8",attempt);
         if(rows.isEmpty()) {
             if(drain) {
                 if(repo.jdbc().queryForObject("SELECT COUNT(*) FROM execution_operation WHERE attempt_id=? AND state IN ('STARTED','UNKNOWN')",Long.class,attempt)>0)
@@ -166,18 +133,15 @@ public class ExecutionWorkbench {
         }
         var messages=new ArrayList<Input>();
         for(var row:rows) {
-            String id=(String)row.get("id");
-            var images=repo.jdbc().query("""
-                SELECT i.images FROM execution_workbench_images i JOIN execution_workbench_message m
-                  ON m.id=i.ref_id AND m.owner_id=i.owner_id AND m.task_id=i.task_id
-                 WHERE m.id=? AND m.attempt_id=?
-                """,(rs,n)->repo.decode(rs.getString(1),GoalImages.Image[].class),id,attempt);
-            messages.add(new Input(id,(String)row.get("mode"),(String)row.get("body"),(String)row.get("digest"),
-                    number(row,"sequence_no"),images.isEmpty()?List.of():List.of(images.getFirst())));
-            if(!images.isEmpty())break;
+            var message=input(row);
+            messages.add(message);
+            if(!message.images().isEmpty())break;
         }
-        String json=repo.encode(messages),digest=AuthorityRepository.hash(json);long now=System.currentTimeMillis();
-        repo.jdbc().update("INSERT INTO execution_workbench_batch VALUES(?,?,?,?,?,NULL,'RESERVED',?)",attempt,input.batchId(),drain?"DRAIN":"STEER",digest,json,now);
+        String digest=AuthorityRepository.hash(repo.encode(messages));long now=System.currentTimeMillis();
+        repo.jdbc().update("""
+                INSERT INTO execution_workbench_batch(attempt_id,batch_id,mode,digest,state,created_ms)
+                VALUES(?,?,?,?,'RESERVED',?)
+                """,attempt,input.batchId(),drain?"DRAIN":"STEER",digest,now);
         for(var message:messages) {
             if(repo.jdbc().update("UPDATE execution_workbench_message SET state='RESERVED',batch_id=?,updated_ms=? WHERE attempt_id=? AND id=? AND state='QUEUED'",input.batchId(),now,attempt,message.id())!=1)
                 throw new IllegalStateException("Input reservation changed");
@@ -205,14 +169,26 @@ public class ExecutionWorkbench {
         repo.jdbc().update("UPDATE execution_workbench_session SET updated_ms=? WHERE attempt_id=?",System.currentTimeMillis(),attempt);
         return batch(row);
     }
+    private Input input(Map<String,Object> row) {
+        String images=(String)row.get("images_json");
+        return new Input((String)row.get("id"),(String)row.get("mode"),(String)row.get("body"),
+                (String)row.get("digest"),number(row,"sequence_no"),
+                images==null?List.of():List.of(repo.decode(images,ImageAttachments.Image[].class)));
+    }
     private Batch batch(Map<String,Object> row) {
-        String json=(String)row.get("contents_json");if(!AuthorityRepository.hash(json).equals(row.get("digest")))throw new IllegalStateException("Reserved input content changed");
-        return new Batch(PROTOCOL,"RUNNING",(String)row.get("batch_id"),(String)row.get("digest"),(String)row.get("state"),List.of(repo.decode(json,Input[].class)));
+        String batchId=(String)row.get("batch_id"),digest=(String)row.get("digest");
+        var messages=repo.jdbc().queryForList("""
+                SELECT id,mode,body,digest,sequence_no,images_json FROM execution_workbench_message
+                 WHERE attempt_id=? AND batch_id=? ORDER BY sequence_no
+                """,row.get("attempt_id"),batchId).stream().map(this::input).toList();
+        if(!AuthorityRepository.hash(repo.encode(messages)).equals(digest))
+            throw new IllegalStateException("Reserved input content changed");
+        return new Batch(PROTOCOL,"RUNNING",batchId,digest,(String)row.get("state"),messages);
     }
     private Batch empty(String phase) { return new Batch(PROTOCOL,phase,null,null,"NONE",List.of()); }
-    public List<GoalImages.Image> images(BranchQuery input) {
-        return repo.jdbc().query("SELECT images FROM execution_workbench_images WHERE owner_id=? AND task_id=? AND ref_id=?",
-                (rs,n)->List.of(repo.decode(rs.getString(1),GoalImages.Image[].class)),owner(),input.taskId(),input.nodeId())
+    public List<ImageAttachments.Image> images(ImageQuery input) {
+        return repo.jdbc().query("SELECT images_json FROM execution_workbench_message WHERE owner_id=? AND task_id=? AND id=? AND images_json IS NOT NULL",
+                (rs,n)->List.of(repo.decode(rs.getString(1),ImageAttachments.Image[].class)),owner(),input.taskId(),input.messageId())
                 .stream().findFirst().orElse(List.of());
     }
     private static long number(Map<String,Object> row,String key) { return ((Number)row.get(key)).longValue(); }
@@ -251,14 +227,8 @@ public class ExecutionWorkbench {
                   FROM execution_operation o JOIN execution_policy p ON p.plan_id=o.plan_id
                  WHERE p.owner_id=? AND o.attempt_id=? ORDER BY o.started_ms DESC LIMIT 50
                 """,owner,attempt));
-        result.put("branches",task==null?List.of():repo.jdbc().queryForList("SELECT id,attempt_id,instruction_revision,parent_id,title,body,result_revision,actor,created_ms FROM execution_exploration WHERE owner_id=? AND task_id=? ORDER BY created_ms,id LIMIT 100",owner,task));
-        result.put("imageRefs",task==null?List.of():repo.jdbc().queryForList("SELECT ref_id FROM execution_workbench_images WHERE owner_id=? AND task_id=?",
+        result.put("imageRefs",task==null?List.of():repo.jdbc().queryForList("SELECT id FROM execution_workbench_message WHERE owner_id=? AND task_id=? AND images_json IS NOT NULL",
                 String.class,owner,task));
-        result.put("choices",task==null?List.of():repo.jdbc().queryForList("""
-                SELECT c.node_id,c.decision,c.reason,c.actor,c.created_ms FROM execution_exploration_choice c
-                  JOIN execution_exploration n ON n.id=c.node_id AND n.owner_id=c.owner_id
-                 WHERE c.owner_id=? AND n.task_id=? ORDER BY c.created_ms DESC LIMIT 200
-                """,owner,task));
         return result;
     }
 }

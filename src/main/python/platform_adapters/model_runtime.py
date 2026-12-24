@@ -74,7 +74,7 @@ def complete_text(settings, instruction, images=None):
             request = SimpleNamespace(attempt=call, workspace=workspace, instruction=instruction,
                 model=settings.get("model"), reasoning_effort=settings.get("effort", ""),
                 model_images=images, executable=settings.get("executable") or None,
-                credential_provider=None, approval_mode="never", model_only=True, service_tier=None)
+                approval_mode="never", model_only=True, service_tier=None)
             result = run_turn(request, lambda *_args: None)
     elif settings["provider"] == "openai-agents":
         from openai import OpenAI, DefaultHttpxClient

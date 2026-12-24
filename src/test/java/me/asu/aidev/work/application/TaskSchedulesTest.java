@@ -42,9 +42,7 @@ class TaskSchedulesTest {
     void setUp() {
         var dataSource = new DriverManagerDataSource("jdbc:sqlite:" + directory.resolve("schedules.db")
                 + "?foreign_keys=on&busy_timeout=5000");
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V1__initial_schema.sql"),
-                new ClassPathResource("db/migration/V7__ordinary_task_schedule.sql"),
-                new ClassPathResource("db/migration/V8__monthly_ordinary_task_schedule.sql")).execute(dataSource);
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V1__initial_schema.sql")).execute(dataSource);
         jdbc = new JdbcTemplate(dataSource);
         transactionManager = new DataSourceTransactionManager(dataSource);
         transactions = new TransactionTemplate(transactionManager);
@@ -135,26 +133,6 @@ class TaskSchedulesTest {
         assertThat(taskCount()).isEqualTo(2);
         assertThat(followingYear.list(OWNER, 0).items().getFirst().nextRunMs())
                 .isEqualTo(Instant.parse("2033-02-28T01:00:00Z").toEpochMilli());
-    }
-
-    @Test
-    void migrationPreservesExistingSchedules() {
-        var source = new DriverManagerDataSource("jdbc:sqlite:" + directory.resolve("v7-schedules.db"));
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V7__ordinary_task_schedule.sql")).execute(source);
-        var existing = new JdbcTemplate(source);
-        existing.update("""
-                INSERT INTO ordinary_task_schedule (id,actor,owner_authority,name,prompt,skill_ref,frequency,weekday,
-                  local_time,time_zone,state,next_run_ms,last_run_ms,last_task_id,created_ms)
-                VALUES ('schedule-1','web:owner','authority','Review','Review the notes','custom-review@1',
-                  'WEEKLY',5,'09:00','Asia/Hong_Kong','ACTIVE',400,300,'task-1',100)
-                """);
-        var before = existing.queryForMap("SELECT * FROM ordinary_task_schedule WHERE id='schedule-1'");
-
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V8__monthly_ordinary_task_schedule.sql")).execute(source);
-        var after = existing.queryForMap("SELECT * FROM ordinary_task_schedule WHERE id='schedule-1'");
-        assertThat(after).containsEntry("month_day", null);
-        after.remove("month_day");
-        assertThat(after).containsExactlyInAnyOrderEntriesOf(before);
     }
 
     @Test

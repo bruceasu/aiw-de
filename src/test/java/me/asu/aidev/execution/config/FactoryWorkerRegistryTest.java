@@ -1,6 +1,12 @@
 package me.asu.aidev.execution.config;
 
 import java.nio.file.*;
+import java.time.Instant;
+import java.util.Set;
+import me.asu.aidev.worker.domain.Worker;
+import me.asu.aidev.worker.domain.WorkerId;
+import me.asu.aidev.worker.domain.WorkerStatus;
+import me.asu.aidev.worker.jdbc.JdbcWorkerRepository;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -14,13 +20,12 @@ class FactoryWorkerRegistryTest {
     @BeforeEach void setup() {
         var source=new DriverManagerDataSource("jdbc:sqlite:"+temp.resolve("registry.db"));
         db=new JdbcTemplate(source);
-        db.execute("CREATE TABLE worker(id TEXT PRIMARY KEY,status TEXT,active_leases INTEGER,last_heartbeat_at_epoch_ms BIGINT,updated_at_epoch_ms BIGINT DEFAULT 0)");
+        db.execute("CREATE TABLE worker(id TEXT PRIMARY KEY,status TEXT,active_leases INTEGER,last_heartbeat_at_epoch_ms BIGINT,updated_at_epoch_ms BIGINT DEFAULT 0,retired_at_epoch_ms BIGINT,retired_by TEXT,runtime_type TEXT,capabilities TEXT,max_concurrency INTEGER,registered_at_epoch_ms BIGINT)");
         db.execute("CREATE TABLE work_task(id TEXT PRIMARY KEY,current_worker_id TEXT,state TEXT,skill_ref TEXT,repository_ref TEXT)");
         db.execute("CREATE TABLE execution_attempt(id TEXT PRIMARY KEY,worker_id TEXT,state TEXT)");
         db.execute("CREATE TABLE worker_team_member(id TEXT PRIMARY KEY,state TEXT)");
-        db.execute("CREATE TABLE worker_team_assignment(run_id TEXT,node_key TEXT,member_id TEXT)");
-        db.execute("CREATE TABLE worker_team_task(task_id TEXT PRIMARY KEY,run_id TEXT,node_key TEXT)");
-        db.execute("CREATE TABLE factory_worker_registration(worker_id TEXT PRIMARY KEY,compatibility_key TEXT NOT NULL,retired_at_epoch_ms BIGINT)");
+        db.execute("CREATE TABLE task_member_assignment(task_id TEXT PRIMARY KEY,member_id TEXT)");
+        db.execute("CREATE TABLE factory_worker_registration(worker_id TEXT PRIMARY KEY,compatibility_key TEXT NOT NULL)");
         registry=new FactoryWorkerRegistry(db,new DataSourceTransactionManager(source));
     }
     private void worker(String id,String status,int leases,long heartbeat,boolean factory) {
@@ -28,7 +33,7 @@ class FactoryWorkerRegistryTest {
         if(factory)registry.remember(id,"key");
     }
     private boolean retired(String id) {
-        return db.queryForObject("SELECT COUNT(*) FROM factory_worker_registration WHERE worker_id=? AND retired_at_epoch_ms IS NOT NULL",Integer.class,id)>0;
+        return db.queryForObject("SELECT COUNT(*) FROM worker WHERE id=? AND retired_at_epoch_ms IS NOT NULL",Integer.class,id)>0;
     }
     @Test void retiresOfflineRegistrationAndPreservesHistory() {
         worker("owned","OFFLINE",0,0,true);
@@ -68,7 +73,12 @@ class FactoryWorkerRegistryTest {
     @Test void registrationRestoresExistingIdentity() {
         worker("owned","OFFLINE",0,0,true);registry.retireUnavailable();
         registry.heartbeat("owned");assertThat(retired("owned")).isTrue();
-        registry.registered("owned");
+        db.update("UPDATE worker SET retired_by='owner' WHERE id='owned'");
+        registry.heartbeat("owned");assertThat(retired("owned")).isTrue();
+        Instant now=Instant.now();
+        new JdbcWorkerRepository(db).register(new Worker(new WorkerId("owned"),"python",Set.of(),
+                1,0,WorkerStatus.ACTIVE,now,now,now));
+        assertThat(db.queryForObject("SELECT retired_by FROM worker WHERE id='owned'",String.class)).isNull();
         assertThat(retired("owned")).isFalse();
         assertThat(db.queryForObject("SELECT COUNT(*) FROM factory_worker_registration",Integer.class)).isEqualTo(1);
     }

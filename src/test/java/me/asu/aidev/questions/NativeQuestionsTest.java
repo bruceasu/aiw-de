@@ -34,7 +34,7 @@ class NativeQuestionsTest {
     }
     @BeforeEach void setup() {
         jdbc=new JdbcTemplate(new DriverManagerDataSource("jdbc:sqlite:"+temp.resolve("questions.db")));
-        jdbc.execute("CREATE TABLE authority_lock(id INTEGER,version INTEGER)");jdbc.update("INSERT INTO authority_lock VALUES(1,0)");
+        jdbc.execute("CREATE TABLE authority_metadata(id INTEGER,human_auth_required BOOLEAN)");jdbc.update("INSERT INTO authority_metadata VALUES(1,FALSE)");
         jdbc.execute("CREATE TABLE formal_question_slot(source_task_id TEXT PRIMARY KEY,question_id TEXT,checkpoint_json TEXT,successor_task_id TEXT)");
         jdbc.execute("CREATE TABLE execution_run_session(attempt_id TEXT,task_id TEXT,configuration_capability TEXT)");
         jdbc.update("INSERT INTO execution_run_session VALUES('attempt','plan~work~work-1',?)",config);
@@ -50,7 +50,7 @@ class NativeQuestionsTest {
         when(tasks.transitionState(eq(original.id()),eq(TaskState.WAITING_INPUT),eq(TaskState.CONTINUED),any())).thenReturn(true);
         var reference=new TaskHandoffs.Reference(".ai/handoffs/"+"a".repeat(64)+"/"+"b".repeat(64)+"/manifest.json","d".repeat(64));
         var checkpoint=new Checkpoint(null,null,null,List.of(),"e".repeat(64),store,LOCATION_PROTOCOL,"D:/workspace",reference);
-        question=new Question(LOCATION_PROTOCOL,"question","owner",new Source(SourceKind.NATIVE_PLAN_TASK,"plan",1,original.id().value(),null),"attempt","gap",Kind.PROFESSIONAL,"Which target?","",List.of(),"",1,State.ANSWERED,2,new Answer("Use target A","human","CONSOLE","message",2,false,null),checkpoint,null,null,null);
+        question=new Question(LOCATION_PROTOCOL,"question","owner",new Source(SourceKind.NATIVE_PLAN_TASK,"plan",1,original.id().value(),null),"attempt","gap",Kind.PROFESSIONAL,"Which target?","",List.of(),"",1,State.ANSWERED,2,new Answer("Use target A","human","CONSOLE","message",2,false,null),checkpoint,null,null);
         when(questions.get("question")).thenReturn(question);
         jdbc.update("INSERT INTO formal_question_slot VALUES(?,?,?,NULL)",original.id().value(),"question",repo.encode(checkpoint));
         nativeQuestions=new NativeQuestions(repo,boundary,guard,owners,mock(NativeRunLifecycle.class),tasks,mock(WorkerRepository.class),mock(TaskHandoffs.class),mock(ExecutionLocations.class),dependencies,provider(questions),provider(service),provider(mock(TaskExecutionService.class)));
@@ -75,7 +75,7 @@ class NativeQuestionsTest {
     }
     @Test void aNewTaskIdCannotResetTheOriginalModelChoice() {
         String next=nativeQuestions.apply(question).successorTaskId();
-        var applied=new Question(question.protocol(),question.questionId(),question.ownerId(),question.source(),question.sourceAttemptId(),question.sourceQuestionKey(),question.kind(),question.question(),question.context(),question.options(),question.answerRequirements(),question.requestVersion(),State.APPLIED,question.answerRevision(),question.answer(),question.checkpoint(),null,next,null);
+        var applied=new Question(question.protocol(),question.questionId(),question.ownerId(),question.source(),question.sourceAttemptId(),question.sourceQuestionKey(),question.kind(),question.question(),question.context(),question.options(),question.answerRequirements(),question.requestVersion(),State.APPLIED,question.answerRevision(),question.answer(),question.checkpoint(),next,null);
         when(questions.get("question")).thenReturn(applied);
         var task=mock(WorkTask.class);when(task.id()).thenReturn(new TaskId(next));when(task.subjectType()).thenReturn("flexible-plan");
         var fixed=new me.asu.aidev.ai.application.AiProfileCatalog.NamedProfile("fixed",new me.asu.aidev.ai.application.AiProfileCatalog.Profile("openai","codex-app-server","model-a","high",false,1));

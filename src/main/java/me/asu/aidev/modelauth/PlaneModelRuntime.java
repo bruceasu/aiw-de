@@ -17,8 +17,7 @@ public final class PlaneModelRuntime {
             "__main__.py", "platform_adapters/__init__.py", "platform_adapters/manager_model.py",
             "platform_adapters/desktop_launcher.py", "platform_adapters/desktop_browser.py", "platform_adapters/desktop_webview.py",
             "platform_adapters/model_runtime.py", "platform_adapters/model_catalog.py",
-            "platform_adapters/model_auth_protocol.py", "platform_adapters/oauth_primitives.py",
-            "platform_adapters/private_config.py", "aiw_model/__init__.py", "aiw_model/codex.py",
+            "aiw_model/__init__.py", "aiw_model/codex.py",
             "aiw_model/images.py", "aiw_model/support.py", "aiw_model/windows_process.py");
     private final String python;
     private Path archive;

@@ -90,12 +90,12 @@ The system SHALL detect expired leases and make interrupted work eligible for re
 - **WHEN** a worker stops renewing its lease and the lease expires
 - **THEN** the Control Plane records the interrupted attempt and recovers the task for a later eligible claim
 
-### Requirement: Operator run controls
-The system SHALL support pausing, resuming, recovering, and cancelling an autonomous run. Lowering a runtime concurrency limit SHALL NOT revoke already active leases.
+### Requirement: Fleet concurrency control
+The system SHALL limit new claims using the fleet concurrency setting. Lowering the setting SHALL NOT revoke existing leases.
 
-#### Scenario: Pause an active run
-- **WHEN** an operator pauses a run
-- **THEN** the run stops admitting additional work while already active leases remain subject to their normal completion or expiry handling
+#### Scenario: Lower a limit below current occupancy
+- **WHEN** the new limit is at or below the active lease count
+- **THEN** the Control Plane waits for active leases to finish or expire before allowing more claims
 
 ## Notes
 

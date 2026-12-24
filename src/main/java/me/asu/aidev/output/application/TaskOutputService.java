@@ -14,7 +14,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
-import me.asu.aidev.autonomous.application.WorkspaceRegistry;
+import me.asu.aidev.workspace.application.WorkspaceRegistry;
 import me.asu.aidev.execution.domain.LeaseToken;
 import me.asu.aidev.execution.port.ExecutionAttemptRepository;
 import me.asu.aidev.output.domain.TaskOutputBundle;

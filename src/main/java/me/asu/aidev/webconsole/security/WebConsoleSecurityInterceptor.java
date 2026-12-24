@@ -63,7 +63,8 @@ public class WebConsoleSecurityInterceptor implements HandlerInterceptor {
                 && (HttpMethod.GET.matches(request.getMethod()) || HttpMethod.HEAD.matches(request.getMethod()))) return true;
         boolean page = path.equals("/ui") || path.startsWith("/ui/");
         // MVC registration owns scope; raw URI aliases must never open an early pass.
-        HttpSession session = request.getSession(true);
+        boolean secretary = WebConsoleSecurityService.actingSecretary()!=null;
+        HttpSession session = request.getSession(!secretary);
         security.localLogin(request,session);
         if (!security.authenticated(session)) {
             if (page && (HttpMethod.GET.matches(request.getMethod()) || HttpMethod.HEAD.matches(request.getMethod()))) {
@@ -93,7 +94,7 @@ public class WebConsoleSecurityInterceptor implements HandlerInterceptor {
         request.setAttribute("canOperate", role.canOperate());
         request.setAttribute("canApprove", role.canApprove());
         request.setAttribute("canAdmin", role.canAdmin());
-        request.setAttribute("csrfToken", security.ensureCsrf(session));
+        if (!secretary) request.setAttribute("csrfToken", security.ensureCsrf(session));
         return true;
     }
     @Override public void afterCompletion(HttpServletRequest request,HttpServletResponse response,Object handler,Exception error) {

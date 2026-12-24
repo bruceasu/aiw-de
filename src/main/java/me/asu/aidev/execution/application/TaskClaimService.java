@@ -28,15 +28,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class TaskClaimService {
-    @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.config.FactoryTaskProfiles factoryProfiles;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.authority.AuthorityBoundary workerBoundary;
-    @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.modelauth.ModelConnections modelConnections;
-    private me.asu.aidev.execution.config.ExecutionConfigurations configurations;
-    @Autowired public void setExecutionConfigurations(me.asu.aidev.execution.config.ExecutionConfigurations configurations) { this.configurations=configurations; }
     private me.asu.aidev.execution.guard.ExecutionGuard guard;
     @Autowired private me.asu.aidev.execution.guard.TaskLineage lineage;
     @Autowired
     public void setExecutionGuard(me.asu.aidev.execution.guard.ExecutionGuard guard) { this.guard=guard; }
+    @Autowired private ExecutionLocations locations;
     private final WorkTaskRepository tasks;
     private final WorkerRepository workers;
     private final ExecutionAttemptRepository attempts;
@@ -46,10 +43,6 @@ public class TaskClaimService {
     private final AiProfileCatalog aiProfiles;
     private final Clock clock;
     private final Duration leaseDuration;
-    private me.asu.aidev.goal.application.GoalTaskPolicy goalPolicy;
-
-    @Autowired
-    public void setGoalPolicy(me.asu.aidev.goal.application.GoalTaskPolicy policy) { this.goalPolicy = policy; }
 
     @Autowired
     public TaskClaimService(WorkTaskRepository tasks, WorkerRepository workers,
@@ -89,17 +82,8 @@ public class TaskClaimService {
                         .toList(), now, candidate -> 0);
         for (var schedulingCandidate : rankedCandidates) {
             var candidate = schedulingCandidate.task();
-            boolean configured = configurations != null && configurations.managed(candidate.id().value());
-            boolean fixed = factoryProfiles!=null&&factoryProfiles.read(candidate)!=null;
-            if(fixed&&!factoryProfiles.canClaim(candidate,worker))continue;
-            if(factoryProfiles!=null&&!factoryProfiles.workspaceAvailable(candidate,true))continue;
-            // Factory tasks carry immutable reviewed model guidance in their binding.
-            // Keep ordinary external tasks on the existing global catalog policy.
-            if (configured && !configurations.canClaim(candidate.id().value(), worker)) continue;
-            if ((goalPolicy == null || !goalPolicy.managed(candidate))
-                    && !configured
-                    && !fixed
-                    && !aiProfiles.canRun(candidate.type(), worker.runtimeType())) continue;
+            if (locations != null && !locations.validTaskDirectory(candidate)) continue;
+            if (!aiProfiles.canRun(candidate.type(), worker.runtimeType())) continue;
             boolean allowed = true;
             for (TaskClaimPolicy policy : claimPolicies) {
                 boolean accepted = policy instanceof WorkerTaskClaimPolicy workerPolicy
@@ -108,8 +92,7 @@ public class TaskClaimService {
             }
             if (!allowed) continue;
 
-            // Admission comes before worker capacity so autonomous operations use a stable
-            // run -> worker -> task lock order. reserveExecutionSlot() is the atomic semaphore.
+            // Reserve fleet capacity before locking the worker and claiming the task.
             if (!reserveConcurrency(candidate, now)) continue;
             if (!workers.reserveCapacity(workerId, now)) {
                 releaseConcurrency(candidate, now);
@@ -137,8 +120,6 @@ public class TaskClaimService {
                     ExecutionAttemptState.CLAIMED, null, now, null, null));
             if(guard!=null) guard.claimed(claimedTask.id().value(),new me.asu.aidev.execution.guard.GuardContract.Lease(
                     workerId.value(),attemptId.value(),token.value()));
-            if(configurations!=null) configurations.claimed(claimedTask.id().value(),attemptId.value(),workerId.value());
-            if(modelConnections!=null) modelConnections.claimed(claimedTask,worker);
 
             var inputs = guard!=null && guard.managed(claimedTask.id().value()) ? guard.context(claimedTask.id().value()).snapshot().inputs()
                     : dependencies.findDependencies(claimedTask.id()).stream()

@@ -26,15 +26,16 @@ public class AgentPageController {
                 && security.currentDelegationAuthority(actor, "A11_APPROVE").isBlank())
             throw new SecurityException("Current identified human role required");
         var identities = repo.jdbc().queryForList("""
-                SELECT i.worker_id AS agent_id,i.owner_id,i.identity_kind,i.approval_state,i.connection_profile,i.client_cert_sha256,
-                       i.generation,i.worker_boot,i.enabled_boot
+                SELECT i.worker_id AS agent_id,i.owner_id,i.status,i.connection_profile,i.client_cert_sha256,
+                       i.generation,i.worker_boot
                 FROM authority_identity i JOIN authority_owner o ON o.id=i.owner_id
-                WHERE o.actor=? AND i.identity_kind IN ('AGENT','REVOKED_AGENT') ORDER BY i.worker_id
+                WHERE o.actor=? ORDER BY i.worker_id
                 """, actor);
         identities.forEach(row -> {
-            Object enabledBoot = row.remove("enabled_boot");
-            row.put("enabled", "AGENT".equals(row.get("identity_kind")) && "APPROVED".equals(row.get("approval_state")) && boundary.boot().equals(enabledBoot));
-            row.put("revoked", "REVOKED_AGENT".equals(row.get("identity_kind")));
+            String status=(String)row.get("status");
+            row.put("approval_state",AuthorityBoundary.approvalState(status));
+            row.put("enabled","ENABLED".equals(status));
+            row.put("revoked","REVOKED".equals(status));
         });
         model.addAttribute("agents", identities);
         return "ui/agents";

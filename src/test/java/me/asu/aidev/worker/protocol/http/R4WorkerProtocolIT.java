@@ -58,7 +58,6 @@ class R4WorkerProtocolIT {
         registry.add("aiwde.web-console.auth.password", () -> "test-console-password");
         registry.add("aiwde.plans.temporary-root", () -> DB.toString() + "-locations");
         registry.add("aiwde.plans.execution-store-id", () -> "r4-fixture");
-        registry.add("aiwde.shared-tools.http-endpoints", () -> "https://fixture.invalid/lookup");
     }
 
     @LocalServerPort int port;
@@ -163,8 +162,8 @@ class R4WorkerProtocolIT {
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/ui/tasks").session(browserSession))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(org.hamcrest.Matchers.containsString("task-create")));
-        var parent = direct.create(new TaskController.Create("c72be200-7f21-4021-9dac-edbac1ee9fc2", null, "Prepare a report", null, Set.of()), browserSession);
-        var child = direct.create(new TaskController.Create(null, null, "Review the report", null, Set.of(parent.id())), browserSession);
+        var parent = direct.create(new TaskController.Create("c72be200-7f21-4021-9dac-edbac1ee9fc2", "Prepare a report", null, Set.of()), browserSession);
+        var child = direct.create(new TaskController.Create(null, "Review the report", null, Set.of(parent.id())), browserSession);
         assertThat(child.state()).isEqualTo(TaskState.BLOCKED);
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/tasks/{id}", child.id().value()).session(browserSession))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.dependsOn[0].value").value(parent.id().value()));
@@ -216,10 +215,10 @@ class R4WorkerProtocolIT {
         console.login(outsider);
         outsider.setAttribute(me.asu.aidev.webconsole.security.WebConsoleSecurityService.SESSION_USERNAME, "another-owner");
         assertThatThrownBy(() -> direct.detail(parent.id().value(), outsider)).isInstanceOf(java.util.NoSuchElementException.class);
-        assertThatThrownBy(() -> direct.create(new TaskController.Create(null, null, "Read a private result", null, Set.of(parent.id())), outsider))
+        assertThatThrownBy(() -> direct.create(new TaskController.Create(null, "Read a private result", null, Set.of(parent.id())), outsider))
                 .isInstanceOf(java.util.NoSuchElementException.class);
 
-        var expiring = direct.create(new TaskController.Create(null, null, "Late response", null, Set.of()), browserSession);
+        var expiring = direct.create(new TaskController.Create(null, "Late response", null, Set.of()), browserSession);
         var expired = claimDirect(expiring.id());
         jdbc.update("UPDATE work_task SET lease_acquired_at_epoch_ms=0,lease_expires_at_epoch_ms=1 WHERE id=?", expiring.id().value());
         var late = directLease(expired);
@@ -249,7 +248,7 @@ class R4WorkerProtocolIT {
                 null, List.of("task-materials-v1"), "Include open decisions.");
         var role = members.save(actor, new TeamMembers.Save(memberId, 0, "Brief writer",
                 "Write a weekly brief.", List.of("engineering-artifact-protocol"), "", settings));
-        var create = new TaskController.Create(UUID.randomUUID().toString(), null, "Prepare this week's brief",
+        var create = new TaskController.Create(UUID.randomUUID().toString(), "Prepare this week's brief",
                 "Use three bullets.", Set.of(), memberId);
 
         var outsider = new org.springframework.mock.web.MockHttpSession();
@@ -267,7 +266,7 @@ class R4WorkerProtocolIT {
                 "New responsibilities.", List.of(), "", null));
         assertThat(direct.create(create, browser).id()).isEqualTo(task.id());
         assertThat(direct.detail(task.id().value(), browser).role().revision()).isEqualTo(role.revision());
-        assertThatThrownBy(() -> direct.create(new TaskController.Create(create.requestId(), null,
+        assertThatThrownBy(() -> direct.create(new TaskController.Create(create.requestId(),
                 create.instruction(), create.acceptance(), Set.of()), browser)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> members.state(actor, memberId, edited.revision(), "archive"))
                 .isInstanceOf(IllegalStateException.class);
@@ -298,7 +297,6 @@ class R4WorkerProtocolIT {
         assertThat(direct.detail(task.id().value(), browser).attempts().getFirst().summary()).isEqualTo("Weekly brief prepared");
         var evidence = reviews.page(actor, memberId, "PENDING", 0).cases().getFirst();
         assertThat(evidence.evidence().taskId()).isEqualTo(task.id().value());
-        assertThat(evidence.evidence().runId()).isNull();
         var review = reviews.decide(actor, memberId, new me.asu.aidev.worker.application.MemberReviews.Decision(
                 evidence.evidence().attemptId(), evidence.evidenceDigest(), 0, "PASS",
                 "The open decisions are present.", "Keep an explicit decision checklist."));
@@ -345,8 +343,6 @@ class R4WorkerProtocolIT {
         assertThat(context.planId()).isEqualTo(taskId);
         assertThat(context.originalPolicy().rules()).extracting(rule -> rule.tool().name())
                 .containsExactlyInAnyOrder("READ", "SEARCH", "WRITE", "MODEL");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM flexible_workflow_plan WHERE id=?", Integer.class, taskId)).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM workflow_execution WHERE id=?", Integer.class, taskId)).isZero();
         mvc.perform(submitted)
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.id.value").value(taskId));
@@ -361,20 +357,10 @@ class R4WorkerProtocolIT {
         String csrf = console.ensureCsrf(browser);
         var command = new GuardContract.Command("unit", List.of("python", "-m", "unittest"),
                 ".", "workspace", 10000, 4096, 268435456, 8);
-        var catalog=web.getBean(me.asu.aidev.execution.tools.SharedToolCatalog.class);
-        var shared=web.getBean(me.asu.aidev.execution.tools.SharedToolAccess.class);
-        catalog.save("web:admin",new me.asu.aidev.execution.tools.SharedToolCatalog.Edit(
-                "fixture-lookup",0,me.asu.aidev.execution.tools.SharedToolCatalog.Kind.HTTP,
-                "Fixture lookup","Reads synthetic fixture data","https://fixture.invalid/lookup","lookup","GET",
-                Map.of("type","object","properties",Map.of()),true));
-        var tool = new me.asu.aidev.execution.tools.SharedToolAccess.Ref("fixture-lookup",1);
-        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/ui/tasks").session(browser))
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(
-                        org.hamcrest.Matchers.containsString("Fixture lookup")));
         var submitted = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/tasks")
                         .session(browser).header("X-CSRF-Token", csrf).contentType("application/json")
                         .content(json.writeValueAsString(Map.of("workspace", true, "instruction", "Verify the sample.",
-                                "requiredChecks", List.of(command), "sharedTools", List.of(tool)))))
+                                "requiredChecks", List.of(command)))))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk()).andReturn();
         String task = json.readTree(submitted.getResponse().getContentAsString()).path("id").path("value").asText();
         var guard = web.getBean(me.asu.aidev.execution.guard.ExecutionGuard.class);
@@ -415,10 +401,6 @@ class R4WorkerProtocolIT {
         String next = json.readTree(approved.getResponse().getContentAsString()).path("successorTaskId").asText();
         assertThat(next).startsWith(task + "-resume-");
         assertThat(direct.detail(task, browser).successorTaskId()).isEqualTo(next);
-        assertThat(shared.bindings(next)).containsExactly(tool);
-        shared.revoke("web:admin",task,tool);
-        assertThat(shared.bindings(next)).isEmpty();
-        assertThat(shared.originalBindings(next)).containsExactly(tool);
         var resumed = workerRequest(mvc, "/tasks/claim", Map.of("workerId", "r4-codex-1"), 200);
         assertThat(resumed.path("taskId").asText()).isEqualTo(next);
         assertThat(resumed.path("planId").asText()).isEqualTo(task);
@@ -453,7 +435,6 @@ class R4WorkerProtocolIT {
         assertThat(direct.detail(next, browser).attempts().getFirst().checks().getFirst().status()).isEqualTo("Check passed");
         workerRequest(mvc, "/tasks/" + next + "/complete", completion, 200);
         assertThat(taskService.get(new TaskId(next)).state()).isEqualTo(TaskState.COMPLETED);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM flexible_workflow_plan WHERE id=?", Integer.class, task)).isZero();
         var dependent = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/tasks")
                         .session(browser).header("X-CSRF-Token", csrf).contentType("application/json")
                         .content(json.writeValueAsString(Map.of("workspace", true, "instruction", "Read the verified handoff.",

@@ -6,6 +6,8 @@ import java.security.MessageDigest;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 /** Lightweight browser-console authentication and CSRF support without creating new persistent authority. */
 @Service
@@ -15,6 +17,15 @@ public class WebConsoleSecurityService {
     public static final String SESSION_ROLE = "aiw.web.role";
     public static final String SESSION_CSRF = "aiw.web.csrf";
     private static final String SESSION_EXPLICIT_LOGIN = "aiw.web.explicit-login";
+
+    public record ActingSecretary(String actor, String agentId) {}
+
+    public static ActingSecretary actingSecretary() {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
+                && attributes.getRequest().getAttribute(ActingSecretary.class.getName()) instanceof ActingSecretary secretary)
+            return secretary;
+        return null;
+    }
 
     private final String configuredUsername;
     private final String configuredPassword;
@@ -75,7 +86,7 @@ public class WebConsoleSecurityService {
     }
 
     public boolean explicitlySignedIn(HttpSession session) {
-        return signedIn(session) && loginConfigured() && Boolean.TRUE.equals(session.getAttribute(SESSION_EXPLICIT_LOGIN));
+        return actingSecretary()==null && signedIn(session) && loginConfigured() && Boolean.TRUE.equals(session.getAttribute(SESSION_EXPLICIT_LOGIN));
     }
 
     public boolean authenticated(HttpSession session) {
@@ -83,10 +94,12 @@ public class WebConsoleSecurityService {
     }
 
     public boolean signedIn(HttpSession session) {
-        return session != null && Boolean.TRUE.equals(session.getAttribute(SESSION_AUTHENTICATED));
+        return actingSecretary()!=null || session != null && Boolean.TRUE.equals(session.getAttribute(SESSION_AUTHENTICATED));
     }
 
     public String username(HttpSession session) {
+        var secretary = actingSecretary();
+        if (secretary!=null) return secretary.actor().substring("web:".length());
         if (!signedIn(session)) return "";
         Object value = session.getAttribute(SESSION_USERNAME);
         return value == null ? configuredUsername : value.toString();
@@ -139,6 +152,7 @@ public class WebConsoleSecurityService {
     }
 
     public boolean validCsrf(HttpSession session, String candidate) {
+        if (actingSecretary()!=null) return true; // Explicit Bearer authentication, with no browser session.
         if (candidate == null) return false;
         String expected = ensureCsrf(session);
         return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), candidate.getBytes(StandardCharsets.UTF_8));

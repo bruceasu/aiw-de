@@ -11,8 +11,8 @@ import me.asu.aidev.execution.application.TaskExecutionService;
 import me.asu.aidev.execution.application.TaskHandoffs;
 import me.asu.aidev.execution.domain.*;
 import me.asu.aidev.execution.port.ExecutionAttemptRepository;
-import me.asu.aidev.goal.application.GoalAttachments;
-import me.asu.aidev.goal.application.GoalImages;
+
+import me.asu.aidev.work.application.ImageAttachments;
 import me.asu.aidev.work.application.TaskCompletionResult;
 import me.asu.aidev.work.domain.*;
 import me.asu.aidev.worker.application.WorkerService;
@@ -50,13 +50,13 @@ class PlanLocationProtocolTest {
     @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
     void claimCarriesLocationAndPinnedUpstreamHandoffWithoutWorkspaceAssignment(boolean includePicture) {
         var now = Instant.EPOCH;
-        var caps = includePicture ? Set.of("coding",GoalImages.CAPABILITY) : Set.of("coding");
+        var caps = includePicture ? Set.of("coding",ImageAttachments.CAPABILITY) : Set.of("coding");
         var task = new WorkTask(taskId, TaskType.EXTERNAL_WORK, TaskState.CLAIMED,
                 "flexible-plan", "plan-1", caps, "coding-work-package-executor",
                 "Implement the task", null, null, TaskPriority.NORMAL, 0, now, now);
         String png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jk1sAAAAASUVORK5CYII=";
-        var picture = new GoalImages.Image("receipt","image/png",GoalAttachments.hash(java.util.Base64.getDecoder().decode(png)),png);
-        var expectedImages = includePicture ? List.of(picture) : List.<GoalImages.Image>of();
+        var picture = new ImageAttachments.Image("receipt","image/png",me.asu.aidev.execution.skills.SkillFileContract.hash(java.util.Base64.getDecoder().decode(png)),png);
+        var expectedImages = includePicture ? List.of(picture) : List.<ImageAttachments.Image>of();
         var questionImages=mock(me.asu.aidev.questions.QuestionImages.class);
         when(questionImages.forTask(task)).thenReturn(expectedImages);
         var provider=mock(org.springframework.beans.factory.ObjectProvider.class);

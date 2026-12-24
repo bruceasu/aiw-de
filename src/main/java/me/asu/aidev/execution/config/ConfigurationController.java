@@ -14,11 +14,7 @@ public class ConfigurationController {
     @org.springframework.beans.factory.annotation.Autowired private CapabilityPacks capabilityPacks;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.pricing.ModelUsageView modelUsage;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.pricing.ModelPriceCatalog modelPrices;
-    @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.pricing.ModelPriceCollectionState modelPriceCollection;
-    @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.pricing.ModelPriceRepairReview modelPriceRepairReview;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.pricing.ModelPriceCollectionScheduler priceCollectionScheduler;
-    @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.pricing.ModelPriceRepairMaterials priceRepairMaterials;
-    @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.pricing.ModelPriceRepairDispatch priceRepairDispatch;
     public ConfigurationController(AuthorityRepository repo,ExecutionConfigurations configs,ConfigurationUiOptions uiOptions) { this.repo=repo;this.configs=configs;this.uiOptions=uiOptions; }
     private <T> T read(String raw,Class<T> type) { if(raw.length()>32768) throw new IllegalArgumentException("Bounded declarative request required");return repo.decode(raw,type); }
     public record Empty() {}
@@ -27,11 +23,8 @@ public class ConfigurationController {
         configs.currentOwner();
         var input=read(raw,PriceAction.class);
         if(input==null || input.provider()==null || !Set.of("openai","deepseek").contains(input.provider())) throw new IllegalArgumentException("PRICE_PROVIDER_INVALID");
-        if("retry".equals(input.action())) return Map.of("state",priceCollectionScheduler.retry(input.provider()));
-        if(!"repair".equals(input.action())) throw new IllegalArgumentException("PRICE_ACTION_INVALID");
-        String material=priceRepairMaterials.prepare(input.provider());
-        String task=material==null?null:priceRepairDispatch.enqueue(material);
-        return task==null?Map.of("state","REPAIR_UNAVAILABLE"):Map.of("state","REPAIR_REQUESTED","taskId",task);
+        if(!"retry".equals(input.action())) throw new IllegalArgumentException("PRICE_ACTION_INVALID");
+        return Map.of("state",priceCollectionScheduler.retry(input.provider()));
     }
     @PostMapping("/api/r1/authority/execution-configurations/assets") public Object asset(@RequestBody String raw) { return configs.registerAsset(read(raw,Asset.class)); }
     private boolean role(String kind) {
@@ -58,26 +51,21 @@ public class ConfigurationController {
     @PostMapping("/api/r1/authority/execution-configurations/propose") public Object propose(@RequestBody String raw,@RequestParam(defaultValue="method") String kind) {
         return role(kind)?configs.proposeRole(read(raw,ComposedRoles.Definition.class)):configs.propose(read(raw,Assembly.class));
     }
-    @PostMapping("/api/r1/authority/execution-configurations/price-repair-decision") public Object priceRepairDecision(@RequestBody String raw) {
-        return modelPriceRepairReview.decide(configs.currentOwner(),read(raw,me.asu.aidev.execution.pricing.ModelPriceRepairReview.Decision.class));
-    }
     @PostMapping("/api/r1/authority/execution-configurations/state") public Object state(@RequestBody String raw,@RequestParam(defaultValue="method") String kind) {
         if("capability-packs".equals(kind)) {read(raw,Empty.class);return capabilityPacks.list();}
         if("capability-pack".equals(kind)) return capabilityPacks.lookup(read(raw,CapabilityPacks.Lookup.class));
         if("workbench".equals(kind)) return workbench.snapshot(configs.observations(),read(raw,WorkbenchContract.Query.class));
         if("workbench-receipt".equals(kind)) return workbench.receipt(read(raw,WorkbenchContract.ReceiptQuery.class));
-        if("branch-history".equals(kind)) return workbench.branchHistory(read(raw,WorkbenchContract.BranchQuery.class));
-        if("workbench-images".equals(kind))return workbench.images(read(raw,WorkbenchContract.BranchQuery.class));
+        if("workbench-images".equals(kind))return workbench.images(read(raw,WorkbenchContract.ImageQuery.class));
         if("observations".equals(kind)) { read(raw,Empty.class);return configs.observations(); }
         if("model-usage".equals(kind)) return modelUsage.read(configs.currentOwner(),read(raw,me.asu.aidev.execution.pricing.ModelUsageView.Query.class));
-        if("model-price-status".equals(kind)) { read(raw,Empty.class);configs.currentOwner();return Map.of("protocol","aiw.model-price-status.v1","sources",modelPriceCollection.status()); }
-        if("model-price-repair-review".equals(kind)) { read(raw,Empty.class);return modelPriceRepairReview.read(configs.currentOwner()); }
+        if("model-price-status".equals(kind)) { read(raw,Empty.class);configs.currentOwner();return Map.of("protocol","aiw.model-price-status.v1","sources",priceCollectionScheduler.status()); }
         if(role(kind)) return configs.role(read(raw,PreparedConfigRef.class));
         read(raw,Empty.class);String owner=configs.currentOwner();
         return Map.of("protocol",PROTOCOL,"categories",configs.categories(),"methods",configs.catalogue().methods(),
                 "assets",configs.catalogue().assets().stream().map(Asset::reference).toList(),"uiOptions",uiOptions.snapshot(),"roles",configs.roleChoices(owner),"capabilityPacks",capabilityPacks.list(),
                 "configurations",repo.jdbc().queryForList("SELECT id,revision,digest,repository_ref FROM execution_configuration WHERE owner_id=? ORDER BY id,revision",owner),
-                "workers",repo.jdbc().queryForList("SELECT c.worker_id,w.runtime_type,w.status,c.capabilities_json FROM execution_worker_configuration c JOIN worker w ON w.id=c.worker_id WHERE NOT EXISTS (SELECT 1 FROM factory_worker_registration f WHERE f.worker_id=w.id AND f.retired_at_epoch_ms IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM worker_registration_retirement r WHERE r.worker_id=w.id) ORDER BY c.worker_id"));
+                "workers",repo.jdbc().queryForList("SELECT c.worker_id,w.runtime_type,w.status,c.capabilities_json FROM execution_worker_configuration c JOIN worker w ON w.id=c.worker_id WHERE w.retired_at_epoch_ms IS NULL ORDER BY c.worker_id"));
     }
     @PostMapping("/api/r1/worker-protocol/v1/workers/{worker}/configuration") public void register(@PathVariable String worker,@RequestBody String raw) {
         var input=read(raw,WorkerRegistration.class);if(!worker.equals(input.workerId())) throw new SecurityException("Exact worker identity required");configs.registerWorker(input);

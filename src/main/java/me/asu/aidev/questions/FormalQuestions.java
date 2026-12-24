@@ -25,29 +25,26 @@ public class FormalQuestions {
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.application.TaskHandoffs handoffs;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.execution.application.ExecutionLocations locations;
     private final AuthorityRepository repo;private final AuthorityBoundary boundary;private final ExecutionGuard guard;
-    private final ExecutionYieldService yields;private final ExecutionLedger ledger;private final WorkTaskRepository tasks;
+    private final ExecutionYieldService yields;private final WorkTaskRepository tasks;
     private final HistoricalPlans plans;private final WebConsoleSecurityService security;
     private final ObjectProvider<SourceResolver> resolvers;
     public FormalQuestions(AuthorityRepository repo,AuthorityBoundary boundary,ExecutionGuard guard,ExecutionYieldService yields,
-            ExecutionLedger ledger,WorkTaskRepository tasks,HistoricalPlans plans,WebConsoleSecurityService security,ObjectProvider<SourceResolver> resolvers) {
-        this.repo=repo;this.boundary=boundary;this.guard=guard;this.yields=yields;this.ledger=ledger;this.tasks=tasks;this.plans=plans;this.security=security;this.resolvers=resolvers;
+            WorkTaskRepository tasks,HistoricalPlans plans,WebConsoleSecurityService security,ObjectProvider<SourceResolver> resolvers) {
+        this.repo=repo;this.boundary=boundary;this.guard=guard;this.yields=yields;this.tasks=tasks;this.plans=plans;this.security=security;this.resolvers=resolvers;
     }
-    public Question get(String id) {return get(id,true);}
-    private Question get(String id,boolean includeImageBytes) {
+    public Question get(String id) {
         var r=repo.jdbc().queryForMap("SELECT * FROM formal_question WHERE id=?",id);
         var q=repo.decode(String.valueOf(r.get("payload_json")),Question.class);
         var answer=r.get("answer_json")==null?null:repo.decode(String.valueOf(r.get("answer_json")),Answer.class);
-        if(!includeImageBytes&&answer!=null&&!answer.images().isEmpty())answer=new Answer(answer.rawAnswer(),answer.actor(),answer.channel(),
-                answer.messageId(),answer.revision(),answer.delegated(),answer.overrideReason(),answer.images().stream()
-                .map(i->new me.asu.aidev.goal.application.GoalImages.Image(i.id(),i.mime(),i.sha256(),null)).toList());
         return new Question(q.protocol(),q.questionId(),q.ownerId(),q.source(),q.sourceAttemptId(),q.sourceQuestionKey(),q.kind(),q.question(),q.context(),q.options(),q.answerRequirements(),
                 ((Number)r.get("request_version")).longValue(),State.valueOf(String.valueOf(r.get("state"))),((Number)r.get("answer_revision")).longValue(),
-                answer,q.checkpoint(),q.authorization(),
+                answer,q.checkpoint(),
                 (String)r.get("successor_task_id"),(String)r.get("blocked_reason"));
     }
-    public String owner(String plan) {
+    private String owner(String plan) {
         var rows=repo.jdbc().queryForList("SELECT owner_id FROM execution_policy WHERE plan_id=?",String.class,plan);
-        if(rows.size()==1)return rows.getFirst();return nativeOwners.owner(plan);
+        if(rows.size()!=1)throw new SecurityException("Exact execution policy owner required");
+        return rows.getFirst();
     }
     @Transactional public Source source(String task,Lease lease) {
         if(!guard.managed(task)) {
@@ -58,28 +55,21 @@ public class FormalQuestions {
         var graph=resolvers.orderedStream().map(r->r.sourceFor(task,c.ownerId())).filter(Objects::nonNull).toList();
         if(graph.size()>1) throw new IllegalStateException("Ambiguous graph task source");if(graph.size()==1) return graph.getFirst();
         if(t.subjectType().equals("flexible-plan")) return new Source(SourceKind.LEGACY_PLAN_TASK,c.planId(),plans.get(c.planId()).version(),task,null);
-        if(t.subjectType().equals("configured-plan")) return new Source(SourceKind.LEGACY_PLAN_TASK,c.planId(),c.grantRevision(),task,null);
         var sources=resolvers.orderedStream().map(r->r.sourceFor(task,c.ownerId())).filter(Objects::nonNull).toList();
         if(sources.size()!=1) throw new IllegalArgumentException("Unsupported or ambiguous task source");return sources.getFirst();
     }
-    public void human(String owner,String action) {
+    private void human(String owner,String action) {
         guard.owner(owner);if(security.currentDelegationAuthority(boundary.human(),action).isEmpty()) throw new SecurityException("Current human role required");
     }
-    public void readHuman(String owner) {
+    private void readHuman(String owner) {
         guard.owner(owner);if(security.currentDelegationAuthority(boundary.human(),"A19_ANSWER").isEmpty()&&security.currentDelegationAuthority(boundary.human(),"A18_BUDGET").isEmpty()) throw new SecurityException("Current owner operation or approval role required to read work questions");
     }
-    @Transactional public Object humanList(String plan,String questionId) {
-        boundary.lock();String owner=owner(plan);readHuman(owner);
-        return questionId==null?list(plan,false):answerImages(owner,plan,questionId);
+    @Transactional(readOnly=true) public Question humanQuestion(String questionId) {
+        GuardContract.text(questionId,128);
+        var question=get(questionId);
+        readHuman(question.ownerId());
+        return question;
     }
-    public Object answerImages(String owner,String plan,String questionId) {
-        var rows=repo.jdbc().queryForList("SELECT answer_json FROM formal_question WHERE plan_id=? AND owner_id=? AND id=? AND answer_json IS NOT NULL",
-                String.class,plan,owner,questionId);
-        return Map.of("images",repo.decode(rows.stream().findFirst().orElseThrow(),Answer.class).images());
-    }
-    public List<Question> list(String plan) {return list(plan,true);}
-    public List<Question> list(String plan,boolean includeImageBytes) {return repo.jdbc().queryForList("SELECT id FROM formal_question WHERE plan_id=? ORDER BY created_ms,id",String.class,plan)
-            .stream().map(id->get(id,includeImageBytes)).toList();}
     private SourceResolver resolver(Source source) {
         var found=resolvers.orderedStream().filter(r->r.kind()==source.kind()).toList();
         if(found.size()!=1) throw new IllegalStateException("Question source resolver unavailable or ambiguous");return found.getFirst();
@@ -99,10 +89,7 @@ public class FormalQuestions {
             if(me.asu.aidev.work.history.WorkflowTaskPosition.parse(p,task.id()).isEmpty()) throw new IllegalArgumentException("Unknown workflow slot");
             return AuthorityRepository.hash(repo.encode(p.spec()));
         }
-        if(!task.subjectType().equals("configured-plan")||repo.jdbc().queryForObject("SELECT COUNT(*) FROM execution_task_configuration WHERE task_id=?",Long.class,source.taskId())!=1)
-            throw new IllegalArgumentException("Unsupported existing task source");
-        if(opening && c.grantRevision()!=source.planVersion()) throw new IllegalStateException("Prepared plan policy changed");
-        return AuthorityRepository.hash(c.planId()+":"+c.configurationDigest());
+        throw new IllegalArgumentException("Unsupported existing task source");
     }
     private Question insert(Question q,String sourceDigest,String requestDigest) {
         long now=System.currentTimeMillis();repo.jdbc().update("INSERT INTO formal_question(id,owner_id,plan_id,source_key,source_digest,request_digest,payload_json,state,request_version,created_ms,updated_ms) VALUES(?,?,?,?,?,?,?,'OPEN',1,?,?)",
@@ -136,7 +123,7 @@ public class FormalQuestions {
         var permit=guard.begin(taskId,new Begin(GuardContract.PROTOCOL,c.instanceId(),input.lease(),operation,Tool.QUESTION,original.repositoryRef(),".",digest,c.grantRevision()));
         if(!permit.execute()) throw new SecurityException("Question permission required");
         String id="Q-"+UUID.randomUUID();
-        var q=new Question(QuestionContract.PROTOCOL,id,c.ownerId(),input.source(),input.lease().attemptId(),input.sourceQuestionKey(),Kind.PROFESSIONAL,input.question(),input.context(),input.options(),input.answerRequirements(),1,State.OPEN,0,null,checkpoint,null,null,null);
+        var q=new Question(QuestionContract.PROTOCOL,id,c.ownerId(),input.source(),input.lease().attemptId(),input.sourceQuestionKey(),Kind.PROFESSIONAL,input.question(),input.context(),input.options(),input.answerRequirements(),1,State.OPEN,0,null,checkpoint,null,null);
         insert(q,sourceDigest,digest);
         repo.jdbc().update("INSERT INTO formal_question_slot(source_task_id,question_id,checkpoint_json) VALUES(?,?,?)",taskId,id,repo.encode(checkpoint));
         guard.finish(taskId,new Finish(input.lease(),operation,"SUCCEEDED",AuthorityRepository.hash(id),"question:"+id,null));
@@ -155,64 +142,38 @@ public class FormalQuestions {
         return Map.of("question",q,"yield",yieldInput(q,lease),"yieldState",repo.jdbc().queryForObject("SELECT state FROM execution_yield WHERE task_id=?",String.class,task));
     }
     @Transactional public Object acknowledge(String task,GuardContract.Yield input) { boundary.lock();var result=yields.acknowledge(task,input);var q=get(input.operationId());if(!Objects.equals(q.source().taskId(),task)) throw new IllegalArgumentException("Question yield mismatch");return result; }
-    @Transactional public Question budget(BudgetQuestion input) {
-        boundary.lock();String owner=owner(input.planId());human(owner,"A18_BUDGET");return insertBudget(input,owner);
+    @Transactional public Question humanReply(Reply input) {
+        boundary.lock();
+        var question=get(input.questionId());
+        human(question.ownerId(),"A19_ANSWER");
+        return answer(input,question,boundary.human());
     }
-    /** Trusted platform request only. Never authorizes an increment or impersonates a human. */
-    @Transactional public Question requestBudget(BudgetQuestion input,String expectedOwner) {
-        boundary.lock();if(!owner(input.planId()).equals(expectedOwner)) throw new SecurityException("Budget request owner mismatch");
-        var a=input.authorization();var rows=ledger.snapshot(input.planId()).stream().filter(r->r.get("dimension").equals(a.dimension().name())&&Objects.equals(r.get("loop_id"),a.loopId()==null?"":a.loopId())).toList();
-        if(rows.size()!=1) throw new IllegalStateException("Configure the required limit first");var row=rows.getFirst();
-        if(row.get("limit_value")==null||((Number)row.get("unknown_count")).longValue()!=0)throw new IllegalStateException("Configure or reconcile this dimension first");
-        var policy=repo.decode((String)guard.policyRow(input.planId()).get("policy_json"),GuardContract.Policy.class);
-        long needed=switch(a.dimension()){case LOOP_BACKJUMPS,TASKS->1;case TIME_MS->policy.budget().attemptTimeMs();case COST_MICROS->policy.budget().attemptCostMicros();};
-        if(java.math.BigInteger.valueOf(((Number)row.get("used_value")).longValue()).add(java.math.BigInteger.valueOf(((Number)row.get("reserved_value")).longValue())).add(java.math.BigInteger.valueOf(needed)).compareTo(java.math.BigInteger.valueOf(((Number)row.get("limit_value")).longValue()))<=0)throw new IllegalStateException("No measured admission gap for this request");
-        if(Math.addExact(((Number)row.get("limit_value")).longValue(),a.amount())!=a.cumulativeCeiling())throw new IllegalArgumentException("Exact cumulative request required");
-        return insertBudget(input,expectedOwner);
-    }
-    private Question insertBudget(BudgetQuestion input,String owner) {
-        var policy=guard.policyRow(input.planId());
-        if(((Number)policy.get("revision")).longValue()!=input.policyRevision()) throw new IllegalStateException("Policy changed");
-        var source=new Source(SourceKind.LEGACY_PLAN_TASK,input.planId(),input.policyRevision(),null,null);String key="budget:"+input.authorization().requestId();
-        var previous=repo.jdbc().queryForList("SELECT id,request_digest FROM formal_question WHERE owner_id=? AND plan_id=? AND source_key=?",owner,input.planId(),key);
-        String digest=AuthorityRepository.hash(repo.encode(input));if(!previous.isEmpty()) {if(!digest.equals(previous.getFirst().get("request_digest"))) throw new IllegalStateException("AUTHORIZATION_REQUEST_CONFLICT");return get(String.valueOf(previous.getFirst().get("id")));}
-        return insert(new Question(QuestionContract.PROTOCOL,"Q-"+UUID.randomUUID(),owner,source,null,key,Kind.AUTHORIZATION,input.question(),"Exact requested increment: "+repo.encode(input.authorization()),List.of("APPROVE","REJECT"),"Approve only this request and scope.",1,State.OPEN,0,null,null,input.authorization(),null,null),String.valueOf(policy.get("digest")),digest);
-    }
-    @Transactional public Question humanReply(Reply input) { boundary.lock();var q=get(input.questionId());human(q.ownerId(),q.kind()==Kind.AUTHORIZATION?"A18_BUDGET":"A19_ANSWER");return answer(input,q.ownerId(),boundary.human(),"CONSOLE",false); }
-    /** Only called from the existing action admission transaction, or an authenticated human transport. */
-    public Question answer(Reply input,String owner,String actor,String channel,boolean delegated) {
-        boundary.lock();var q=get(input.questionId());if(!q.ownerId().equals(owner)||q.requestVersion()!=input.requestVersion()) throw new SecurityException("Question owner or request version changed");
+    private Question answer(Reply input,Question q,String actor) {
+        String owner=q.ownerId();
+        String channel="CONSOLE";
+        if(q.requestVersion()!=input.requestVersion()) throw new SecurityException("Question request version changed");
         String digest=AuthorityRepository.hash(repo.encode(input));var prior=repo.jdbc().queryForList("SELECT * FROM formal_question_inbox WHERE owner_id=? AND channel=? AND message_id=?",owner,channel,input.messageId());
         if(!prior.isEmpty()) {if(!digest.equals(prior.getFirst().get("request_digest"))) throw new IllegalStateException("ANSWER_MESSAGE_CONFLICT");return repo.decode(String.valueOf(prior.getFirst().get("receipt_json")),Question.class);}
         if(q.state()==State.SUPERSEDED) throw new IllegalStateException("Question superseded");
-        if(q.kind()==Kind.AUTHORIZATION&&!input.images().isEmpty())throw new IllegalArgumentException("Budget decisions require an exact approval choice.");
         boolean same=q.answer()!=null&&q.answer().rawAnswer().equals(input.rawAnswer())&&q.answer().images().equals(input.images());
         if(q.state()==State.APPLIED&&same){receipt(owner,channel,input,digest,q);return q;}
-        if(q.kind()==Kind.PROFESSIONAL) {
-            String expected=repo.jdbc().queryForObject("SELECT source_digest FROM formal_question WHERE id=?",String.class,q.questionId());
-            if(!expected.equals(validate(q.source(),owner,false))) throw new IllegalStateException("Question source changed");
-            if(!input.images().isEmpty()&&q.source().taskId()!=null)
-                questionImages.withAnswer(tasks.find(new TaskId(q.source().taskId())).orElseThrow(),input.images());
-        }
+        String expected=repo.jdbc().queryForObject("SELECT source_digest FROM formal_question WHERE id=?",String.class,q.questionId());
+        if(!expected.equals(validate(q.source(),owner,false))) throw new IllegalStateException("Question source changed");
+        if(!input.images().isEmpty()&&q.source().taskId()!=null)
+            questionImages.withAnswer(tasks.find(new TaskId(q.source().taskId())).orElseThrow(),input.images());
         if(q.answer()!=null) {
             if(same) {receipt(owner,channel,input,digest,q);return q;}
-            if(q.state()==State.APPLIED||delegated||!q.answer().delegated()||input.overrideReason()==null||!Objects.equals(input.expectedAnswerRevision(),q.answerRevision())) throw new IllegalStateException("ANSWER_REVISION_CONFLICT");
+            if(q.state()==State.APPLIED||!q.answer().delegated()||input.overrideReason()==null||!Objects.equals(input.expectedAnswerRevision(),q.answerRevision())) throw new IllegalStateException("ANSWER_REVISION_CONFLICT");
         }
-        var a=new Answer(input.rawAnswer(),actor,channel,input.messageId(),q.answerRevision()+1,delegated,input.overrideReason(),input.images());
+        var a=new Answer(input.rawAnswer(),actor,channel,input.messageId(),q.answerRevision()+1,false,input.overrideReason(),input.images());
         if(repo.jdbc().update("UPDATE formal_question SET state='ANSWERED',answer_revision=?,answer_json=?,updated_ms=? WHERE id=? AND state IN ('OPEN','ANSWERED') AND answer_revision=?",a.revision(),repo.encode(a),System.currentTimeMillis(),q.questionId(),q.answerRevision())!=1) throw new IllegalStateException("ANSWER_CHANGED");
         repo.jdbc().update("INSERT INTO formal_question_answer VALUES(?,?,?)",q.questionId(),a.revision(),repo.encode(a));
-        if(q.kind()==Kind.AUTHORIZATION) {
-            if(!Set.of("APPROVE","REJECT").contains(a.rawAnswer())) throw new IllegalArgumentException("Exact authorization choice required");
-            if(delegated) throw new SecurityException("Budget answers require A18 admission, never A19");
-            if(a.rawAnswer().equals("APPROVE")) ledger.increment(q.authorization().increment(q.source().planId()),actor);
-            applied(q.questionId(),a.revision(),null);
-        }
         var result=get(q.questionId());receipt(owner,channel,input,digest,result);return result;
     }
     private void receipt(String owner,String channel,Reply input,String digest,Question q) { repo.jdbc().update("INSERT INTO formal_question_inbox VALUES(?,?,?,?,?,?)",owner,channel,input.messageId(),q.questionId(),digest,repo.encode(q)); }
     public void applied(String id,long revision,String successor) { if(repo.jdbc().update("UPDATE formal_question SET state='APPLIED',successor_task_id=?,blocked_reason=NULL,updated_ms=? WHERE id=? AND state='ANSWERED' AND answer_revision=?",successor,System.currentTimeMillis(),id,revision)!=1) throw new IllegalStateException("Question application changed"); }
     @Transactional public void consume(String id) {
-        boundary.lock();var q=get(id);if(q.state()!=State.ANSWERED||q.kind()!=Kind.PROFESSIONAL) return;
+        boundary.lock();var q=get(id);if(q.state()!=State.ANSWERED) return;
         String expected=repo.jdbc().queryForObject("SELECT source_digest FROM formal_question WHERE id=?",String.class,id);
         if(!expected.equals(validate(q.source(),q.ownerId(),false))) {block(id,"SOURCE_CHANGED");return;}
         if(q.source().kind()==SourceKind.NATIVE_PLAN_TASK) {
@@ -232,7 +193,7 @@ public class FormalQuestions {
         String next=root+"-resume-"+n;var now=Instant.now();
         var capabilities=new HashSet<>(old.requiredCapabilities());capabilities.add(q.checkpoint().storageCapability());
         var images=questionImages==null?q.answer().images():questionImages.withAnswer(old,q.answer().images());
-        if(!images.isEmpty())capabilities.add(me.asu.aidev.goal.application.GoalImages.CAPABILITY);
+        if(!images.isEmpty())capabilities.add(me.asu.aidev.work.application.ImageAttachments.CAPABILITY);
         var task=new WorkTask(new TaskId(next),old.type(),TaskState.READY,old.subjectType(),old.subjectId(),Set.copyOf(capabilities),old.skillRef(),
                 old.instruction()+"\nFormal question: "+q.question()+"\nOriginal answer: "+q.answer().rawAnswer(),old.repositoryRef(),q.checkpoint().resultRevision(),old.priority(),0,now,now);
         var refs=List.of(checkpointRef(q),new FrozenRef("question",q.questionId(),Long.toString(q.answerRevision()),AuthorityRepository.hash(repo.encode(q.answer()))));
@@ -249,27 +210,5 @@ public class FormalQuestions {
             if(!"ACKNOWLEDGED".equals(row.get("state"))||!ref.sha256().equals(AuthorityRepository.hash(repo.encode(checkpoint)))||!ref.revision().equals(checkpoint.revision())) throw new IllegalStateException("Registered checkpoint changed");
             result.add(Map.of("reference",ref,"checkpoint",checkpoint,"checkpointJson",String.valueOf(row.get("checkpoint_json")),"attemptId",get(String.valueOf(row.get("question_id"))).sourceAttemptId()));
         }return List.copyOf(result);
-    }
-    @Transactional public Object control(String plan,long revision,String action) {
-        boundary.lock();human(owner(plan),"A19_ANSWER");
-        if(repo.jdbc().queryForObject("SELECT COUNT(*) FROM execution_policy WHERE plan_id=?",Long.class,plan)==0)throw new IllegalStateException("Use the native Plan controls or the exact execution run controls");
-        var result=guard.control(plan,revision,action.equals("cancel")?"revoke":action);
-        if(action.equals("cancel")) {
-            long now=System.currentTimeMillis();
-            repo.jdbc().update("UPDATE execution_attempt SET stop_requested_at_epoch_ms=COALESCE(stop_requested_at_epoch_ms,?) WHERE state IN ('CLAIMED','RUNNING') AND task_id IN (SELECT task_id FROM execution_context WHERE plan_id=?)",now,plan);
-            repo.jdbc().update("UPDATE work_task SET state='CANCELLED',version=version+1,updated_at_epoch_ms=? WHERE state IN ('READY','BLOCKED','WAITING_INPUT') AND id IN (SELECT task_id FROM execution_context WHERE plan_id=?)",now,plan);
-            repo.jdbc().update("UPDATE formal_question SET state='SUPERSEDED',blocked_reason='CANCEL_REQUESTED',updated_ms=? WHERE plan_id=? AND state IN ('OPEN','ANSWERED')",now,plan);
-        }resolvers.orderedStream().forEach(r->r.planControlled(plan,action));return result;
-    }
-    @Transactional public Object progress(String plan) {
-        boundary.lock();readHuman(owner(plan));
-        if(repo.jdbc().queryForObject("SELECT COUNT(*) FROM execution_policy WHERE plan_id=?",Long.class,plan)==0) {
-            var bound=repo.jdbc().queryForMap("SELECT source_version FROM plan_run_owner WHERE plan_id=?",plan);
-            var policy=Map.of("kind","NATIVE","revision",bound.get("source_version"),"state",plans.get(plan).state());
-            var active=repo.jdbc().queryForList("SELECT t.id,t.state,a.stop_requested_at_epoch_ms,a.stop_acknowledged_at_epoch_ms FROM work_task t LEFT JOIN execution_attempt a ON a.task_id=t.id AND a.attempt_no=t.attempt_no WHERE t.subject_type='flexible-plan' AND t.subject_id=? ORDER BY t.id",plan);
-            return Map.of("policy",policy,"budgets",List.of(),"tasks",active,"questions",list(plan,false),"stopSemantics","Native turn boundary; exact run receipts and Plan controls remain separate");
-        }
-        var active=repo.jdbc().queryForList("SELECT t.id,t.state,a.stop_requested_at_epoch_ms,a.stop_acknowledged_at_epoch_ms FROM work_task t JOIN execution_context c ON c.task_id=t.id LEFT JOIN execution_attempt a ON a.task_id=t.id AND a.attempt_no=t.attempt_no WHERE c.plan_id=? ORDER BY t.id",plan);
-        return Map.of("policy",guard.policyRow(plan),"budgets",ledger.snapshot(plan),"tasks",active,"questions",list(plan,false),"stopSemantics","WAITING_STOP_CONFIRMATION until actual acknowledgment; UNKNOWN effects require human reconciliation");
     }
 }

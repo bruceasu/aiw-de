@@ -124,7 +124,7 @@
       const instruction=text('details');instruction.dataset.section='instruction';instruction.open=opened.has('instruction');instruction.append(text('summary',t('Task')),text('pre',current.instruction));if(current.instruction_truncated)instruction.append(text('p',t('Instruction truncated for this view.'),'help'));host.append(instruction);
       const links=text('div',null,'workers-links'),params=new URLSearchParams({view:'workbench',source:current.workbench_source,plan:current.plan_id,task:current.task_id,attempt:current.attempt_id});
       link(links,'Open full workbench','/ui/configurations?'+params);
-      if(interrupted)link(links,'Review interrupted execution','/ui/authority?'+new URLSearchParams({stopTask:current.task_id})+'#authority-audit');
+      if(interrupted)link(links,'Review interrupted execution','/ui/authority?'+new URLSearchParams({stopTask:current.task_id})+'#execution-recovery');
       else if(current.phase)link(links,'Execution controls in workbench','/ui/configurations?'+params+'#worker-run');else host.append(text('p',t('No live control channel recorded.'),'help'));
       link(links,'View execution history','/ui/tasks?execution='+encodeURIComponent(current.plan_id));
       if(current.pending)link(links,'Open questions and approvals','/ui/questions?planId='+encodeURIComponent(current.plan_id));host.append(links);

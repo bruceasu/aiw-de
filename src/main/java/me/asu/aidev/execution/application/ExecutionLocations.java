@@ -6,7 +6,6 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
 import java.util.List;
 import java.util.NoSuchElementException;
-import me.asu.aidev.authority.AuthorityRepository;
 import me.asu.aidev.work.domain.WorkTask;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,15 +16,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ExecutionLocations {
     private final JdbcTemplate jdbc;
-    private final AuthorityRepository records;
     private final Path temporaryRoot;
     @org.springframework.beans.factory.annotation.Autowired private me.asu.aidev.authority.AuthorityBoundary authority;
     @Value("${aiwde.plans.execution-store-id:}")
     private String executionStoreId="";
 
-    public ExecutionLocations(JdbcTemplate jdbc, AuthorityRepository records,
+    public ExecutionLocations(JdbcTemplate jdbc,
             @Value("${aiwde.plans.temporary-root:data/plan-locations}") String root) {
-        this.jdbc=jdbc; this.records=records; this.temporaryRoot=Path.of(root).toAbsolutePath().normalize();
+        this.jdbc=jdbc; this.temporaryRoot=Path.of(root).toAbsolutePath().normalize();
     }
     public String executionStoreId() {
         return executionStoreId.isBlank()?"plane-"+authority.instance():executionStoreId.strip();
@@ -46,6 +44,20 @@ public class ExecutionLocations {
         return stored("task:" + directScope(task));
     }
 
+    public boolean validTaskDirectory(WorkTask task) {
+        if (!me.asu.aidev.work.application.WorkTaskService.direct(task) || !"workspace-work".equals(task.skillRef()))
+            return true;
+        var assigned = taskLocation(task);
+        if (assigned == null) return true;
+        if (assigned.cleaned()) return false;
+        if (assigned.temporary()) return true;
+        try {
+            return assigned.location().equals(localDirectory(assigned.location()));
+        } catch (IllegalArgumentException invalidDirectory) {
+            return false;
+        }
+    }
+
     public String localDirectory(String value) {
         try {
             Path path = Path.of(value.strip());
@@ -63,9 +75,7 @@ public class ExecutionLocations {
     public String forTask(WorkTask task) {
         if (me.asu.aidev.work.application.WorkTaskService.direct(task))
             return allocate("task:" + directScope(task), null);
-        var specification = savedSpecification(task.subjectId());
-        if (specification.isEmpty()) return allocate(task.subjectType()+":"+task.subjectId(), null);
-        return allocate(task.subjectId(), declaredLocation(specification.getFirst()));
+        return allocate(task.subjectType()+":"+task.subjectId(), null);
     }
     public List<String> stoppedAttempts(WorkTask task) {
         if (me.asu.aidev.work.application.WorkTaskService.direct(task)) {
@@ -92,16 +102,8 @@ public class ExecutionLocations {
     public record View(String location,boolean temporary,boolean cleaned) {}
     public View view(String planId) {
         var found = stored(planId);
-        if (found != null) return found;
-        var specification = savedSpecification(planId);
-        if (specification.isEmpty()) throw new NoSuchElementException("Execution scope not found");
-        return new View(declaredLocation(specification.getFirst()), false, false);
-    }
-    private List<String> savedSpecification(String id) {
-        return jdbc.queryForList("SELECT spec_json FROM flexible_workflow_plan WHERE id=?", String.class, id);
-    }
-    private String declaredLocation(String specification) {
-        return records.decode(specification, com.fasterxml.jackson.databind.JsonNode.class).path("location").textValue();
+        if (found == null) throw new NoSuchElementException("Execution scope not found");
+        return found;
     }
     private View stored(String scope) {
         var found=jdbc.query("SELECT location,temporary,cleaned_at_epoch_ms FROM plan_execution_location WHERE scope_id=?",

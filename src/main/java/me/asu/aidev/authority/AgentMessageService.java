@@ -30,7 +30,7 @@ public class AgentMessageService {
         if (!Set.of("GRANT_CHANGED", "PERMISSION_CHANGED").contains(eventType)
                 || agentId == null || resourceId == null || resourceId.isBlank() || resourceId.length() > 256 || version < 1)
             throw new IllegalArgumentException("Invalid state-change reference");
-        if (repo.jdbc().queryForObject("SELECT COUNT(*) FROM authority_identity WHERE worker_id=? AND identity_kind='AGENT'", Long.class, agentId) != 1)
+        if (repo.jdbc().queryForObject("SELECT COUNT(*) FROM authority_identity WHERE worker_id=? AND status<>'REVOKED'", Long.class, agentId) != 1)
             return;
         String dedupe = AuthorityRepository.hash(eventType + "\n" + resourceId + "\n" + version);
         long now = System.currentTimeMillis();
@@ -43,7 +43,8 @@ public class AgentMessageService {
     @Transactional
     public List<Delivery> claim(AuthorityBoundary.Principal principal, int requestedLimit) {
         if (requestedLimit < 1 || requestedLimit > 50) throw new IllegalArgumentException("Message batch must be between 1 and 50");
-        boundary.lock();
+        boundary.lockAgent(principal.worker());
+        boundary.requireCurrentAgent(principal);
         long now = System.currentTimeMillis();
         String agent = principal.worker();
         repo.jdbc().update("UPDATE agent_message_outbox SET state='DEAD',last_error='EXPIRED',lease_until_ms=NULL WHERE agent_id=? AND state<>'ACKNOWLEDGED' AND expires_ms<=?", agent, now);
@@ -74,7 +75,8 @@ public class AgentMessageService {
     @Transactional
     public Map<String, Object> acknowledge(AuthorityBoundary.Principal principal, String id, String token) {
         if (token == null || token.length() < 32 || token.length() > 128) throw new SecurityException("Delivery token required");
-        boundary.lock();
+        boundary.lockAgent(principal.worker());
+        boundary.requireCurrentAgent(principal);
         var rows = repo.jdbc().queryForList("SELECT agent_id,state,lease_hash,lease_until_ms,expires_ms FROM agent_message_outbox WHERE id=?", id);
         if (rows.size() != 1 || !principal.worker().equals(rows.getFirst().get("agent_id"))) throw new SecurityException("Message is not addressed to this Agent");
         var row = rows.getFirst();
@@ -91,7 +93,7 @@ public class AgentMessageService {
     }
 
     public List<DeadMessage> dead(String agentId, String actor) {
-        String owner = repo.jdbc().queryForObject("SELECT owner_id FROM authority_identity WHERE worker_id=? AND identity_kind='AGENT'", String.class, agentId);
+        String owner = repo.jdbc().queryForObject("SELECT owner_id FROM authority_identity WHERE worker_id=? AND status<>'REVOKED'", String.class, agentId);
         if (!Objects.equals(repo.actor(owner), actor)) throw new SecurityException("Current Owner must select the Agent");
         return repo.jdbc().query("SELECT id,event_type,resource_id,resource_version,attempts,created_ms,expires_ms,last_error FROM agent_message_outbox WHERE agent_id=? AND state='DEAD' ORDER BY created_ms DESC",
                 (rs, n) -> new DeadMessage(rs.getString("id"), rs.getString("event_type"), rs.getString("resource_id"),
@@ -100,9 +102,9 @@ public class AgentMessageService {
 
     @Transactional
     public void retryDead(String agentId, String messageId, String actor) {
-        String owner = repo.jdbc().queryForObject("SELECT owner_id FROM authority_identity WHERE worker_id=? AND identity_kind='AGENT'", String.class, agentId);
+        boundary.lockAgent(agentId);
+        String owner = repo.jdbc().queryForObject("SELECT owner_id FROM authority_identity WHERE worker_id=? AND status<>'REVOKED'", String.class, agentId);
         if (!Objects.equals(repo.actor(owner), actor)) throw new SecurityException("Current Owner must select the Agent");
-        boundary.lock();
         long now = System.currentTimeMillis();
         if (repo.jdbc().update("UPDATE agent_message_outbox SET state='READY',attempts=0,available_ms=?,expires_ms=?,lease_until_ms=NULL,lease_hash=NULL,last_error=NULL WHERE id=? AND agent_id=? AND state='DEAD'",
                 now, now + MESSAGE_TTL_MS, messageId, agentId) != 1) throw new IllegalStateException("Dead message changed; refresh before retrying");

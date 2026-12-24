@@ -3,7 +3,6 @@ package me.asu.aidev.execution.guard;
 import java.time.Instant;
 import java.util.*;
 import me.asu.aidev.authority.*;
-import me.asu.aidev.execution.config.FactoryTaskProfiles;
 import me.asu.aidev.execution.port.TaskConcurrencyBudget;
 import me.asu.aidev.work.domain.*;
 import me.asu.aidev.work.port.WorkTaskRepository;
@@ -17,19 +16,15 @@ import static me.asu.aidev.execution.guard.GuardContract.*;
 @Service
 public class ExecutionYieldService {
     @org.springframework.beans.factory.annotation.Autowired
-    private org.springframework.beans.factory.ObjectProvider<me.asu.aidev.execution.config.ExecutionConfigurations> configurations;
+    private me.asu.aidev.execution.skills.SkillFiles skillFiles;
     @org.springframework.beans.factory.annotation.Autowired
     private me.asu.aidev.worker.application.TeamMembers members;
-    @org.springframework.beans.factory.annotation.Autowired
-    private me.asu.aidev.execution.tools.SharedToolAccess sharedTools;
     private final AuthorityRepository repo;private final AuthorityBoundary boundary;private final ExecutionGuard guard;
     private final ExecutionLedger ledger;private final WorkTaskRepository tasks;private final WorkerRepository workers;
     private final List<TaskConcurrencyBudget> concurrency;
-    private final FactoryTaskProfiles factoryProfiles;
     public ExecutionYieldService(AuthorityRepository repo,AuthorityBoundary boundary,ExecutionGuard guard,ExecutionLedger ledger,
-            WorkTaskRepository tasks,WorkerRepository workers,List<TaskConcurrencyBudget> concurrency,FactoryTaskProfiles factoryProfiles) {
+            WorkTaskRepository tasks,WorkerRepository workers,List<TaskConcurrencyBudget> concurrency) {
         this.repo=repo;this.boundary=boundary;this.guard=guard;this.ledger=ledger;this.tasks=tasks;this.workers=workers;this.concurrency=concurrency;
-        this.factoryProfiles=factoryProfiles;
     }
     @Transactional public Object prepare(String task,Yield input) {
         boundary.lock();String digest=AuthorityRepository.hash(repo.encode(input));
@@ -52,8 +47,6 @@ public class ExecutionYieldService {
         guard.verifyLease(task,input.lease(),false,false);
         if(guard.unknownTask(task)) throw new IllegalStateException("Confirm every tool/process outcome before releasing resources");
         var now=Instant.now();var t=tasks.find(new TaskId(task)).orElseThrow();
-        if (t.requiredCapabilities().contains(me.asu.aidev.execution.tools.SharedToolAccess.CAPABILITY))
-            sharedTools.requireSettled(task);
         if(t.state()!=TaskState.YIELDING) throw new IllegalStateException("Not yielding");
         if(repo.jdbc().queryForMap("SELECT stop_requested_at_epoch_ms FROM execution_attempt WHERE id=?",input.lease().attemptId()).get("stop_requested_at_epoch_ms")!=null) {
             stopped(task,input.lease());repo.jdbc().update("UPDATE execution_yield SET state='STOPPED',acknowledged_ms=? WHERE task_id=?",now.toEpochMilli(),task);return Map.of("state","CANCELLED");
@@ -82,8 +75,6 @@ public class ExecutionYieldService {
         long expiry=repo.jdbc().queryForObject("SELECT lease_expires_at_epoch_ms FROM work_task WHERE id=?",Long.class,task);
         if(row.get("stop_requested_at_epoch_ms")==null && expiry>System.currentTimeMillis()) throw new IllegalStateException("Explicit stop request or expired Lease required");
         if(guard.unknownTask(task)) throw new IllegalStateException("Reconcile outstanding operations before confirming stopped");
-        if (t.requiredCapabilities().contains(me.asu.aidev.execution.tools.SharedToolAccess.CAPABILITY))
-            sharedTools.requireSettled(task);
         var now=Instant.now();ledger.settle(lease.attemptId(),now.toEpochMilli());
         repo.jdbc().update("""
                 UPDATE work_task SET state='CANCELLED',current_worker_id=NULL,lease_token=NULL,lease_acquired_at_epoch_ms=NULL,
@@ -117,12 +108,9 @@ public class ExecutionYieldService {
                 || successor.type()!=old.type() || !validContinuationCapabilities(source,old,successor)
                 || !Objects.equals(successor.repositoryRef(),old.repositoryRef()) || !validContinuationBase(source,old,successor,decisionId))
             throw new IllegalStateException("Exact waiting source and fixed successor required");
-        if(!guard.canClaim(source)) throw new IllegalStateException("Continuation control or budget blocked");
+        if(!guard.canClaim(source)) throw new IllegalStateException("Continuation blocked by the task execution rules");
         tasks.lock(old.id());tasks.insert(successor);
-        configurations.getObject().continueBinding(source,successor.id().value());
-        factoryProfiles.inherit(source,successor.id().value());
-        if (old.requiredCapabilities().contains(me.asu.aidev.execution.tools.SharedToolAccess.CAPABILITY))
-            sharedTools.inherit(source,successor.id().value());
+        skillFiles.inherit(source,successor.id().value());
         if (me.asu.aidev.work.application.WorkTaskService.direct(old))
             members.inherit(source,successor.id().value());
         var refs=new ArrayList<>(c.snapshot().references());refs.addAll(additionalRefs);
@@ -145,12 +133,11 @@ public class ExecutionYieldService {
                         "A fixed workspace operation is awaiting its approved continuation.",attempt));
             }
         }
-        // This is a continuation of the original grant. Replacing a policy never expands it.
-        ledger.task(c.planId());String json=repo.encode(new ExecutionGuard.Snapshot(successor,List.copyOf(inputs),List.copyOf(refs)));
+        String json=repo.encode(new ExecutionGuard.Snapshot(successor,List.copyOf(inputs),List.copyOf(refs)));
         repo.jdbc().update("""
-                INSERT INTO execution_context(task_id,plan_id,policy_revision,generation,decision_id,config_digest,policy_json,input_json,input_digest,task_version,resumes_task_id)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?)
-                """,successor.id().value(),c.planId(),row.get("policy_revision"),row.get("generation"),decisionId,c.configurationDigest(),row.get("policy_json"),json,AuthorityRepository.hash(json),successor.version(),source);
+                INSERT INTO execution_context(task_id,plan_id,config_digest,input_json,input_digest,resumes_task_id)
+                VALUES(?,?,?,?,?,?)
+                """,successor.id().value(),c.planId(),c.configurationDigest(),json,AuthorityRepository.hash(json),source);
         if(!tasks.transitionState(old.id(),TaskState.WAITING_INPUT,TaskState.CONTINUED,Instant.now())) throw new IllegalStateException("Continuation lost source race");
         repo.jdbc().update("UPDATE execution_context SET successor_task_id=? WHERE task_id=? AND successor_task_id IS NULL",successor.id().value(),source);
         return successor.id();

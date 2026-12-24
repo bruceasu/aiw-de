@@ -56,7 +56,7 @@
       const id=path.startsWith('/ui/tasks/')?path.slice('/ui/tasks/'.length):null;
       if (id && !identifier.test(id)) return null;
       key = path = section;
-      for (const name of ['goalId', 'execution']) {
+      for (const name of ['execution']) {
         const value = url.searchParams.get(name);
         if (identifier.test(value || '')) search.set(name, value);
       }
@@ -64,9 +64,8 @@
         const value = url.searchParams.get(name);
         if (value) search.set(name, value.slice(0, 160));
       }
-    } else if (path === '/ui/skills' || path === '/ui/discussions/goal' || path === '/ui/discussions') {
-      if (path === '/ui/discussions/goal') section = '/ui/discussions';
-      const name = path === '/ui/skills' ? 'skill' : path === '/ui/discussions/goal' ? 'goal' : 'wish';
+    } else if (path === '/ui/skills') {
+      const name = 'skill';
       const value = url.searchParams.get(name);
       if (identifier.test(value || '')) {
         search.set(name, value);
@@ -248,10 +247,6 @@
     menu.querySelector('summary').focus();
   });
   window.addEventListener('aiw:desktop-location', () => {
-    // The Wish Pool clears its detail selection in place when the window closes.
-    if (page(location.href)?.key === '/ui/discussions/goal' && active?.startsWith('/ui/discussions/goal?goal=')) {
-      pages = pages.filter(entry => entry.key !== active);
-    }
     rememberCurrent(location.href);
   });
   window.addEventListener('aiw:desktop-content', () => {

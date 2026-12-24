@@ -11,7 +11,6 @@ public record FleetDashboard(
         WorkerFleet workers,
         AdmissionBudget admission,
         Backlog backlog,
-        RunFleet runs,
         ExecutionFleet execution) {
 
 
@@ -55,7 +54,6 @@ public record FleetDashboard(
             int claimableReady,
             int unmatchedReady,
             int capacityBlockedReady,
-            int admissionBlockedReady,
             int fleetAdmissionBlockedReady,
             int policyBlockedReady,
             Map<String, Integer> readyByType,
@@ -71,41 +69,9 @@ public record FleetDashboard(
             int priority,
             int compatibleActiveWorkers,
             int claimableWorkers,
-            boolean admissionAllowed,
             boolean fleetAdmissionAllowed,
             boolean policyAllowed,
             Instant createdAt) {}
-
-    public record RunFleet(
-            int total,
-            int lifecycleRunning,
-            int engineeringPassed,
-            int waitingApproval,
-            int succeeded,
-            int failed,
-            int rejected,
-            int paused,
-            int cancelled,
-            Map<String, Integer> byPhase,
-            List<RunSummary> activeRuns,
-            List<RunSummary> attentionRuns) {}
-
-    public record RunSummary(
-            String runId,
-            String lifecycleStatus,
-            String controlState,
-            String effectiveStatus,
-            String phase,
-            int totalTasks,
-            int readyTasks,
-            int activeTasks,
-            int failedTasks,
-            int maxParallelism,
-            int activeSlots,
-            Integer availableSlots,
-            int overcommittedSlots,
-            Instant startedAt,
-            Instant statusUpdatedAt) {}
 
     public record ExecutionFleet(
             int leasedTasks,
@@ -113,7 +79,6 @@ public record FleetDashboard(
             int running,
             int currentParallelism,
             int workerLeaseAccountingDelta,
-            int runSlotAccountingDelta,
             List<ActiveLeaseSummary> activeLeases) {}
 
     public record ActiveLeaseSummary(

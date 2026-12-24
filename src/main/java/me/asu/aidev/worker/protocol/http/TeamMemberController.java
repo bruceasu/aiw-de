@@ -6,7 +6,6 @@ import java.util.NoSuchElementException;
 import me.asu.aidev.authority.AuthorityRepository;
 import me.asu.aidev.webconsole.security.WebConsoleSecurityService;
 import me.asu.aidev.worker.application.ManagerPatrol;
-import me.asu.aidev.worker.application.MemberImprovements;
 import me.asu.aidev.worker.application.MemberReviews;
 import me.asu.aidev.worker.application.TeamMembers;
 import org.springframework.http.ResponseEntity;
@@ -18,11 +17,10 @@ public class TeamMemberController {
     private final TeamMembers members;private final WebConsoleSecurityService security;private final AuthorityRepository db;
     private final MemberReviews reviews;
     private final ManagerPatrol patrol;
-    private final MemberImprovements improvements;
     public TeamMemberController(TeamMembers members,WebConsoleSecurityService security,AuthorityRepository db,
-                                MemberReviews reviews,ManagerPatrol patrol,MemberImprovements improvements){
+                                MemberReviews reviews,ManagerPatrol patrol){
         this.members=members;this.security=security;this.db=db;this.reviews=reviews;
-        this.patrol=patrol;this.improvements=improvements;
+        this.patrol=patrol;
     }
     private String actor(HttpSession session){security.requireOperator(session);return security.actor(session);}
     public record State(long revision,String action) {}
@@ -50,41 +48,25 @@ public class TeamMemberController {
         return reviews.decide(actor, id, db.decodeComplete(raw, MemberReviews.Decision.class));
     }
     @GetMapping("/improvements")
-    public MemberImprovements.Page improvements(HttpSession session,@RequestParam(defaultValue="0") int page) {
-        return improvements.page(actor(session),page);
+    public ManagerPatrol.Page improvements(HttpSession session,@RequestParam(defaultValue="0") int page) {
+        return patrol.page(actor(session),page);
     }
-    @PostMapping("/improvements/scan")
-    public Object scan(HttpSession session) {
-        return Map.of("created",patrol.scan(actor(session)));
+    @GetMapping("/{memberId}/improvements/{id:[a-f0-9]{64}}")
+    public ManagerPatrol.Detail improvement(HttpSession session,@PathVariable String memberId,@PathVariable String id,
+                                            @RequestParam(required=false) String ref) {
+        return patrol.detail(actor(session),memberId,id,ref);
     }
-    @GetMapping("/improvements/{id:[a-f0-9]+}")
-    public MemberImprovements.Detail improvement(HttpSession session,@PathVariable String id,
-                                                  @RequestParam(required=false) String ref) {
-        return improvements.detail(actor(session),id,ref);
-    }
-    @PostMapping("/improvements/{id}/draft")
-    public MemberImprovements.Detail saveDraft(HttpSession session,@PathVariable String id,@RequestBody String raw) {
-        String actor=actor(session);
-        if(raw.length()>100_000)throw new IllegalArgumentException("Skill draft is too large.");
-        return improvements.save(actor,id,db.decodeComplete(raw,MemberImprovements.Save.class));
-    }
-    @PostMapping("/improvements/{id}/evaluate")
-    public MemberImprovements.Detail evaluate(HttpSession session,@PathVariable String id,@RequestBody String raw) {
-        String actor=actor(session);
-        if(raw.length()>1024)throw new IllegalArgumentException("Comparison request is too large.");
-        return improvements.evaluate(actor,id,db.decodeComplete(raw,MemberImprovements.Evaluate.class));
-    }
-    @PostMapping("/improvements/{id}/decision")
-    public MemberImprovements.Detail decideImprovement(HttpSession session,@PathVariable String id,@RequestBody String raw) {
+    @PostMapping("/{memberId}/improvements/{id:[a-f0-9]{64}}/adopt")
+    public ManagerPatrol.Adoption adopt(HttpSession session,@PathVariable String memberId,@PathVariable String id,
+                                         @RequestBody String raw) {
         String actor=actor(session);
         security.requireApprover(session);
-        if(raw.length()>8000)throw new IllegalArgumentException("Decision is too large.");
-        return improvements.decide(actor,id,db.decodeComplete(raw,MemberImprovements.Decide.class));
+        if(raw.length()>100_000)throw new IllegalArgumentException("Skill revision is too large.");
+        return patrol.adopt(actor,memberId,id,db.decodeComplete(raw,ManagerPatrol.Adopt.class));
     }
     @GetMapping("/{id}/skills/{ref}/versions") public TeamMembers.SkillHistory skillHistory(HttpSession session,@PathVariable String id,@PathVariable String ref){return members.skillHistory(actor(session),id,ref);}
     @GetMapping("/{id}/skills/{ref}/versions/{version}") public TeamMembers.SkillContent skillVersion(HttpSession session,@PathVariable String id,@PathVariable String ref,@PathVariable int version){return members.skillVersion(actor(session),id,ref,version);}
     @PostMapping("/{id}/skills/{ref}/restore") public TeamMembers.SkillHistory restoreSkill(HttpSession session,@PathVariable String id,@PathVariable String ref,@RequestBody RestoreSkillRequest request){if(request==null)throw new IllegalArgumentException("Skill restore request required");return members.restoreSkill(actor(session),id,ref,request.expectedVersion(),request.targetVersion());}
-    @GetMapping("/{id}/experience-source") public Object experienceSource(HttpSession session,@PathVariable String id,@RequestParam String runId){return members.evidence(actor(session),id,runId);}
     @GetMapping("/{id}/export") public Object export(HttpSession session,@PathVariable String id){return Map.of("protocol","aiw.team-member.v1","member",members.get(actor(session),id),"scope","Member settings, explicitly attached reference text and human-confirmed experience only; external knowledge services and model credentials are not included.");}
     @PostMapping("/{id}/state") public Object state(HttpSession session,@PathVariable String id,@RequestBody State input){return members.state(actor(session),id,input.revision(),input.action());}
     public record RestoreSkillRequest(int expectedVersion,int targetVersion) {}

@@ -12,8 +12,6 @@ import static me.asu.aidev.execution.config.ConfigurationContract.*;
 /** Immutable method/assets, separate from task facts and effective permissions. */
 @Service
 public class ExecutionConfigurations {
-    private me.asu.aidev.execution.skills.SkillFiles skillFiles;
-    @org.springframework.beans.factory.annotation.Autowired public void setSkillFiles(me.asu.aidev.execution.skills.SkillFiles value) { skillFiles=value; }
     private final AuthorityRepository repo;private final AuthorityBoundary boundary;private final ExecutionGuard guard;
     private final WorkerRepository workers;private final Catalogue catalogue;private final ComposedRoles roles;
     public ExecutionConfigurations(AuthorityRepository repo,AuthorityBoundary boundary,ExecutionGuard guard,WorkerRepository workers) {
@@ -104,7 +102,7 @@ public class ExecutionConfigurations {
         return saveAuthorized(compiled.candidate());
     }
     public ComposedRoles.Definition role(PreparedConfigRef reference) {
-        var content=repo.decode(get(currentOwner(),reference).contentJson(),Content.class);
+        var content=get(currentOwner(),reference);
         if(!ComposedRoles.CAPABILITY.equals(content.candidate().method().roleCapability())) throw new ComposedRoles.Invalid("NOT_COMPOSED_ROLE");
         return roles.verify(content.candidate(),content.assets());
     }
@@ -121,12 +119,7 @@ public class ExecutionConfigurations {
         return List.copyOf(choices);
     }
     public ExecutionObservations.Snapshot observations() {
-        String owner=currentOwner();
-        return new ExecutionObservations(repo).read(owner,binding->{
-            var content=repo.decode(get(owner,binding.ref()).contentJson(),Content.class);var candidate=content.candidate();
-            return ComposedRoles.CAPABILITY.equals(candidate.method().roleCapability())
-                    ?roles.verify(candidate,content.assets()).name():candidate.method().name();
-        });
+        return new ExecutionObservations(repo).read(currentOwner());
     }
     PreparedConfigRef existing(Candidate input) {
         for(var row:repo.jdbc().queryForList("SELECT content_json,digest FROM execution_configuration WHERE owner_id=? AND repository_ref=? ORDER BY id,revision",input.ownerId(),input.repositoryRef())) {
@@ -149,13 +142,13 @@ public class ExecutionConfigurations {
         return new Proposal(reused!=null?"EXACT_REUSE":strategy,reused,reused==null?candidate:null);
     }
     private PreparedConfigRef ref(Candidate c,String digest) { return new PreparedConfigRef(c.id(),c.revision(),digest,PROTOCOL,c.method().resultKind(),c.skills(),c.knowledge(),c.toolRequirements()); }
-    public Payload get(String owner,PreparedConfigRef expected) {
+    private Content get(String owner,PreparedConfigRef expected) {
         var rows=repo.jdbc().queryForList("SELECT content_json,digest FROM execution_configuration WHERE owner_id=? AND id=? AND revision=?",owner,expected.id(),expected.revision());
         if(rows.size()!=1) throw new IllegalArgumentException("Configuration not registered");var row=rows.getFirst();String json=String.valueOf(row.get("content_json"));
         if(!AuthorityRepository.hash(json).equals(row.get("digest"))) throw new IllegalStateException("Stored configuration corrupted");
         var c=repo.decode(json,Content.class);
         if(!ref(c.candidate(),String.valueOf(row.get("digest"))).equals(expected)) throw new IllegalStateException("Prepared reference mismatch");
-        return new Payload(expected,json,null);
+        return c;
     }
     public Candidate defaultCandidate(String role,String owner,String repository) {
         var m=catalogue.methods().stream().filter(method->method.role().equals(role)).findFirst().orElseThrow(()->new IllegalArgumentException("Unknown default software method"));
@@ -167,16 +160,6 @@ public class ExecutionConfigurations {
         return new Candidate("default-"+role+"-"+AuthorityRepository.hash(repository).substring(0,12),1,owner,repository,m.category(),m.method(),refs,List.of(),tools,
                 "Use the registered engineering-artifact-protocol and return "+m.method().resultKind()+". List checks actually run and checks not run.","bundled-python-profile:"+role);
     }
-    public boolean managed(String task) { return repo.jdbc().queryForObject("SELECT COUNT(*) FROM execution_task_configuration WHERE task_id=?",Long.class,task)>0; }
-    public Binding binding(String task) { return repo.decode(repo.jdbc().queryForObject("SELECT binding_json FROM execution_task_configuration WHERE task_id=?",String.class,task),Binding.class); }
-    public void bindTask(String task,Binding binding) {
-        repo.jdbc().update("INSERT INTO execution_task_configuration VALUES(?,?)",task,repo.encode(binding));
-        skillFiles.configured(task,repo.decode(get(binding.configOwner(),binding.ref()).contentJson(),Content.class));
-    }
-    public void continueBinding(String source,String successor) {
-        skillFiles.inherit(source,successor);
-        if(managed(source)) repo.jdbc().update("INSERT INTO execution_task_configuration VALUES(?,?)",successor,repo.encode(binding(source)));
-    }
     @Transactional public void registerWorker(WorkerRegistration input) {
         boundary.requireWorker(input.workerId(),false);
         boundary.lock();var worker=workers.find(new WorkerId(input.workerId())).orElseThrow();var capabilities=input.capabilities();
@@ -185,48 +168,4 @@ public class ExecutionConfigurations {
         repo.jdbc().update("INSERT INTO execution_worker_configuration VALUES(?,?,?) ON CONFLICT(worker_id) DO UPDATE SET capabilities_json=excluded.capabilities_json,capabilities_digest=excluded.capabilities_digest",input.workerId(),json,AuthorityRepository.hash(json));
     }
     public void invalidateWorker(String worker) { repo.jdbc().update("DELETE FROM execution_worker_configuration WHERE worker_id=?",worker); }
-    public boolean compatible(Worker worker,Binding binding) {
-        if(!worker.capabilities().containsAll(Set.of(CAPABILITY,GuardContract.CAPABILITY,me.asu.aidev.execution.skills.SkillFileContract.CAPABILITY)) || !worker.runtimeType().startsWith(binding.runtime()+":")) return false;
-        if(binding.runtime().equals("openai-agents")) {
-            String provider=binding.guidance()==null||binding.guidance().allowedProfiles().isEmpty()?"openai":binding.guidance().allowedProfiles().getFirst().profile().provider();
-            boolean deepseek=worker.runtimeType().startsWith("openai-agents:deepseek:");
-            if(provider.equals("deepseek")!=deepseek)return false;
-            if(!me.asu.aidev.modelauth.ModelCapabilities.protocolMatches(worker.runtimeType(),provider,binding.apiProtocol()))return false;
-        }
-        var rows=repo.jdbc().queryForList("SELECT capabilities_json,capabilities_digest FROM execution_worker_configuration WHERE worker_id=?",worker.id().value());
-        if(rows.size()!=1) return false;var row=rows.getFirst();String json=String.valueOf(row.get("capabilities_json"));
-        if(!AuthorityRepository.hash(json).equals(row.get("capabilities_digest"))) return false;
-        var metadata=repo.decode(json,WorkerCapabilities.class);
-        return metadata.runtime().equals(binding.runtime()) && (!binding.ref().toolRequirements().contains(GuardContract.Tool.COMMAND)
-                || worker.capabilities().contains("guarded-command-v1") || worker.capabilities().contains("guarded-command-linux-v1"))
-                && (!binding.ref().toolRequirements().contains(GuardContract.Tool.QUESTION) || worker.capabilities().contains(me.asu.aidev.questions.QuestionContract.CAPABILITY)
-                    && metadata.protocolVersions().contains(me.asu.aidev.questions.QuestionContract.PROTOCOL));
-    }
-    public boolean canClaim(String task,Worker worker) {
-        var binding=binding(task);if(!compatible(worker,binding)) return false;
-        var payload=get(binding.configOwner(),binding.ref());var content=repo.decode(payload.contentJson(),Content.class);var context=guard.context(task);
-        var expected=new ArrayList<GuardContract.FrozenRef>();binding.ref().skills().forEach(r->expected.add(r.frozen("skill")));binding.ref().knowledge().forEach(r->expected.add(r.frozen("knowledge")));
-        expected.add(new GuardContract.FrozenRef("configuration",binding.ref().id(),Long.toString(binding.ref().revision()),binding.ref().digest()));
-        return content.candidate().repositoryRef().equals(context.snapshot().task().repositoryRef()) && context.configurationDigest().equals(binding.ref().digest())
-                && context.snapshot().references().stream().filter(r->OWNED_REFERENCE_KINDS.contains(r.kind())).toList().size()==expected.size()
-                && new HashSet<>(context.snapshot().references().stream().filter(r->OWNED_REFERENCE_KINDS.contains(r.kind())).toList()).equals(new HashSet<>(expected));
-    }
-    public void claimed(String task,String attempt,String worker) {
-        if(!managed(task)) return;
-        if(!canClaim(task,workers.find(new WorkerId(worker)).orElseThrow())) throw new IllegalStateException("Prepared worker capabilities changed");
-        repo.jdbc().update("INSERT INTO execution_attempt_configuration SELECT ?,?,worker_id,capabilities_json,capabilities_digest FROM execution_worker_configuration WHERE worker_id=?",attempt,task,worker);
-    }
-    public Payload payload(String task,String attempt) {
-        if(!managed(task)) return null;var b=binding(task);var result=get(b.configOwner(),b.ref());
-        var row=repo.jdbc().queryForMap("SELECT capabilities_json,capabilities_digest FROM execution_attempt_configuration WHERE attempt_id=? AND task_id=?",attempt,task);
-        String json=String.valueOf(row.get("capabilities_json"));if(!AuthorityRepository.hash(json).equals(row.get("capabilities_digest"))) throw new IllegalStateException("Capability snapshot corrupted");
-        return new Payload(result.configRef(),result.contentJson(),repo.decode(json,WorkerCapabilities.class));
-    }
-    public me.asu.aidev.execution.domain.AiSelection select(String task,String worker,String profile,String version,String reason,String attempt) {
-        var payload=payload(task,attempt);var b=binding(task);var registered=repo.jdbc().queryForObject("SELECT capabilities_digest FROM execution_worker_configuration WHERE worker_id=?",String.class,worker);
-        if(!registered.equals(AuthorityRepository.hash(repo.encode(payload.workerCapabilities())))) throw new IllegalStateException("Worker resources changed after claim");
-        var selected=b.guidance().allowedProfiles().getFirst();
-        if(!selected.id().equals(profile) || !b.guidance().version().equals(version)) throw new IllegalArgumentException("Exact prepared AI profile required");
-        var p=selected.profile();return new me.asu.aidev.execution.domain.AiSelection(profile,version,p.provider(),p.runtime(),p.model(),p.effort(),p.fast(),"Prepared immutable configuration");
-    }
 }
