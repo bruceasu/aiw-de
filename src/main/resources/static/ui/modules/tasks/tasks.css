@@ -103,6 +103,10 @@
 }
 .task-filters { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); margin-bottom: 12px; }
 .task-filters .field, .task-number-grid .field { min-width: 0; }
+#task-pagination label, #task-jump { display: inline-flex; align-items: center; gap: 6px; }
+#task-pagination input, #task-pagination select { width: 5rem; min-width: 0; }
+#task-page-label { margin-inline-end: auto; }
+#task-list { scroll-margin-top: 12px; }
 .task-view-options { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: var(--theme-radius, 5px); background: var(--nav); }
 .task-view-options label { position: relative; display: grid; place-items: center; width: 36px; height: 34px; border: 1px solid transparent; border-radius: 4px; color: var(--muted); cursor: pointer; }
 .task-view-options input { position: absolute; width: 1px; height: 1px; opacity: 0; }

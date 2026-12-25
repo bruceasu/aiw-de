@@ -24,7 +24,10 @@ def advice_prompt(mode, language, draft):
             "Use INSUFFICIENT_EVIDENCE if the delivery cannot be verified from what you received. "
             "The worker's own verdict and a handoff reference alone do not prove acceptance. "
             "Only a supplied check receipt proves a required command ran. Do not claim to have opened files or run checks. "
-            "Give the evidence and any missing checks in advice under 2000 characters. Set content to null."
+            "Match each requirement to evidence from this attempt. For either non-accepted outcome, "
+            "name the gap and give a concrete next step. Ask for the smallest missing proof first. "
+            "Do not ask to repeat work that is already proven. Suggest a linked correction if a new "
+            "workspace or new permissions are needed. Give advice under 2000 characters. Set content to null."
         )
     elif mode == "skill":
         guidance = (

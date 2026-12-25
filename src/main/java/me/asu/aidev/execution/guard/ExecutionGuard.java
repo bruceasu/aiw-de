@@ -282,14 +282,64 @@ public class ExecutionGuard {
         String json=repo.encode(input);
         if("RECONCILED".equals(op.get("state"))) { if(!json.equals(op.get("reconciliation_json"))) throw new IllegalStateException("RECONCILIATION_CONFLICT");return receipt(op,false,"NO_AUTOMATIC_REPLAY"); }
         if(!Set.of("STARTED","UNKNOWN").contains(op.get("state"))) throw new IllegalStateException("Only unknown effects require reconciliation");
+        if ("STARTED".equals(op.get("state")) && !awaitingStop((String)op.get("task_id"),(String)op.get("attempt_id")))
+            throw new IllegalStateException("The original execution is active again");
         repo.jdbc().update("UPDATE execution_operation SET state='RECONCILED',reconciliation_json=?,finished_ms=? WHERE operation_id=?",json,System.currentTimeMillis(),input.operationId());
         repo.jdbc().update("UPDATE execution_meter SET time_unknown=TRUE WHERE attempt_id=? AND settled=FALSE",op.get("attempt_id"));
         repo.audit("PLAN:"+op.get("plan_id"),null,input.operationId(),boundary.human(),"EXECUTION_EFFECT_RECONCILED",AuthorityRepository.hash(json));
         return Map.of("state","RECONCILED","replay",false);
     }
-    /** Guarded lost leases remain occupied and non-replayable until actual quiescence is confirmed. */
+    boolean resumable(String task,String attempt) {
+        return repo.jdbc().queryForObject("""
+                SELECT COUNT(*) FROM work_task_control_event
+                 WHERE task_id=? AND attempt_id=? AND action='TASK_RESUME_ENABLED'
+                """,Long.class,task,attempt)>0;
+    }
+    boolean awaitingStop(String task,String attempt) {
+        return repo.jdbc().queryForObject("""
+                SELECT COUNT(*) FROM work_task t JOIN execution_attempt a ON a.task_id=t.id AND a.lease_token=t.lease_token
+                 WHERE t.id=? AND a.id=? AND t.state IN ('CLAIMED','RUNNING','YIELDING')
+                   AND (t.lease_expires_at_epoch_ms<=? OR a.stop_requested_at_epoch_ms IS NOT NULL)
+                """,Long.class,task,attempt,System.currentTimeMillis())==1;
+    }
+
+    /** Only the original attempt can renew. No claim, tool call or model request is repeated. */
+    public boolean resumeExpired(String task,Lease lease,long now,long expires) {
+        boundary.lock();
+        if (!tasks.lock(new TaskId(task))) return false;
+        verifyLease(task,lease,false,false);
+        if (managed(task)) {
+            var context=contextRow(task);
+            if (!active(policyRow((String)context.get("plan_id"))) || !unchanged(task,context)) return false;
+        }
+        int renewed=repo.jdbc().update("""
+                UPDATE work_task SET lease_heartbeat_at_epoch_ms=?,lease_expires_at_epoch_ms=?,
+                       version=version+1,updated_at_epoch_ms=?
+                 WHERE id=? AND state='RUNNING' AND subject_type='user-task' AND lease_expires_at_epoch_ms<=?
+                   AND current_worker_id=? AND lease_token=?
+                   AND EXISTS (SELECT 1 FROM execution_attempt a JOIN work_task_control_event c
+                                 ON a.id=c.attempt_id AND c.task_id=a.task_id AND c.action='TASK_RESUME_ENABLED'
+                                 JOIN worker w ON w.id=a.worker_id
+                                WHERE a.task_id=work_task.id AND a.id=? AND a.lease_token=work_task.lease_token
+                                  AND a.state='RUNNING' AND a.instruction_revision=work_task.instruction_revision
+                                  AND a.stop_requested_at_epoch_ms IS NULL AND a.stop_acknowledged_at_epoch_ms IS NULL
+                                  AND w.retired_at_epoch_ms IS NULL AND w.status<>'OFFLINE')
+                   AND NOT EXISTS (SELECT 1 FROM execution_operation WHERE attempt_id=?
+                                   AND (state='RECONCILED' OR (state='UNKNOWN' AND finished_ms IS NOT NULL)))
+                """,now,expires,now,task,now,lease.workerId(),lease.leaseToken(),lease.attemptId(),lease.attemptId());
+        if (renewed!=1) return false;
+        // Only undo the lease scanner's provisional state. The original operation must still report its result.
+        repo.jdbc().update("""
+                UPDATE execution_operation SET state='STARTED' WHERE task_id=? AND attempt_id=? AND lease_token=?
+                  AND state='UNKNOWN' AND finished_ms IS NULL AND finish_digest IS NULL AND reconciliation_json IS NULL
+                """,task,lease.attemptId(),lease.leaseToken());
+        return true;
+    }
+
+    /** Guarded lost leases remain occupied until the original attempt reconnects or quiescence is confirmed. */
     public boolean retainExpired(String task,String attempt) {
         if(!managed(task)) return false;boundary.lock();
+        if (!awaitingStop(task,attempt)) return true;
         repo.jdbc().update("UPDATE execution_operation SET state='UNKNOWN' WHERE attempt_id=? AND state='STARTED'",attempt);
         // Only a started attempt can have unverified execution or model usage.
         repo.jdbc().update("UPDATE execution_meter SET usage_unknown=TRUE,time_unknown=TRUE WHERE attempt_id=? AND settled=FALSE AND started_ms IS NOT NULL",attempt);

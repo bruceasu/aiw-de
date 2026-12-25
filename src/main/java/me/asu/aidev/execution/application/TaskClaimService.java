@@ -118,6 +118,14 @@ public class TaskClaimService {
             attempts.insert(new ExecutionAttempt(
                     attemptId, candidate.id(), attemptNo, claimedTask.instructionRevision(), workerId, token,
                     ExecutionAttemptState.CLAIMED, null, now, null, null));
+            if (me.asu.aidev.work.application.WorkTaskService.direct(claimedTask)
+                    && worker.capabilities().contains("task-resume-v1"))
+                tasks.recordControlEvent("resume-" + attemptId.value(), candidate.id(), attemptId.value(),
+                        "TASK_RESUME_ENABLED", "worker:" + workerId.value(), "Retain this attempt on disconnect", false, now);
+            if (me.asu.aidev.work.application.WorkTaskService.direct(claimedTask)
+                    && worker.capabilities().contains("task-pause-v1"))
+                tasks.recordControlEvent("pausable-" + attemptId.value(), candidate.id(), attemptId.value(),
+                        "TASK_PAUSE_SUPPORTED", "worker:" + workerId.value(), "Worker supports cooperative pause", false, now);
             if(guard!=null) guard.claimed(claimedTask.id().value(),new me.asu.aidev.execution.guard.GuardContract.Lease(
                     workerId.value(),attemptId.value(),token.value()));
 

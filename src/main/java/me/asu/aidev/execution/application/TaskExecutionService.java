@@ -174,7 +174,9 @@ public class TaskExecutionService {
         var task = tasks.find(taskId).orElseThrow(() -> new IllegalStateException("task not found: " + taskId.value()));
         assertExecutionAllowed(task);
         var now = clock.instant();
-        if (!tasks.heartbeatLease(taskId, workerId, leaseToken, now, now.plus(leaseDuration))) {
+        if (!tasks.heartbeatLease(taskId, workerId, leaseToken, now, now.plus(leaseDuration))
+                && (guard == null || !guard.resumeExpired(taskId.value(), guardLease(workerId, leaseToken),
+                        now.toEpochMilli(), now.plus(leaseDuration).toEpochMilli()))) {
             throw new IllegalStateException("cannot heartbeat task lease; lease is missing, expired, or not owned by worker");
         }
         attachExternalSession(workerId, leaseToken, externalSessionId);
@@ -185,6 +187,21 @@ public class TaskExecutionService {
     @Transactional(readOnly = true)
     public boolean stopRequested(WorkerId workerId, LeaseToken leaseToken) {
         return attempts.stopRequested(leaseToken, workerId);
+    }
+
+    public record Heartbeat(boolean stopRequested, String pauseId) {}
+
+    @Transactional
+    public Heartbeat workerHeartbeat(TaskId task, WorkerId worker, LeaseToken token, String session, String pausedAt) {
+        // Renew first. The lease update holds the task row until the acknowledgement commits.
+        if (heartbeat(task,worker,token,session)) return new Heartbeat(true,null);
+        String attempt = attempts.findAttemptId(token).orElseThrow().value();
+        var pause = tasks.pendingPause(task,attempt).orElse(null);
+        if (pause == null) return new Heartbeat(false,null);
+        if (!pause.acknowledged() && pause.requestId().equals(pausedAt))
+            tasks.recordControlEvent("ack-" + pausedAt, task, attempt, "TASK_PAUSED", "worker:" + worker.value(),
+                    "Waiting at a safe point", false, clock.instant());
+        return new Heartbeat(false,pause.requestId());
     }
 
     @Transactional

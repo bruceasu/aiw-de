@@ -86,16 +86,25 @@ public class ExecutionYieldService {
         for(int i=concurrency.size()-1;i>=0;i--) concurrency.get(i).release(t,now);
     }
     @Transactional public Object humanStopped(String task,StopEvidence input) {
-        boundary.lock();guard.owner(String.valueOf(guard.policyRow(String.valueOf(guard.contextRow(task).get("plan_id"))).get("owner_id")));
+        boundary.lock();
+        boolean managed=guard.managed(task);
+        if (managed) guard.owner(String.valueOf(guard.policyRow(String.valueOf(guard.contextRow(task).get("plan_id"))).get("owner_id")));
+        else if (boundary.human()==null || boundary.delegated() || !tasks.visible(new TaskId(task),boundary.human())
+                || !guard.resumable(task,input.attemptId())) throw new SecurityException("Current task owner required");
+        if (!tasks.lock(new TaskId(task))) throw new IllegalStateException("Task unavailable");
+        if (repo.jdbc().queryForObject("SELECT COUNT(*) FROM execution_attempt WHERE id=? AND task_id=?",Long.class,input.attemptId(),task)!=1)
+            throw new IllegalStateException("Attempt changed");
         String json=repo.encode(input);var previous=repo.jdbc().queryForList("SELECT decision_json FROM execution_stop_evidence WHERE attempt_id=?",String.class,input.attemptId());
         if(!previous.isEmpty()) { if(!previous.getFirst().equals(json)) throw new IllegalStateException("STOP_CONFIRMATION_CONFLICT");return Map.of("state","CANCELLED","replay",false); }
         var row=repo.jdbc().queryForMap("SELECT worker_id,lease_token,stop_acknowledged_at_epoch_ms FROM execution_attempt WHERE id=? AND task_id=?",input.attemptId(),task);
         if(row.get("stop_acknowledged_at_epoch_ms")!=null) return Map.of("state","CANCELLED","replay",false);
+        if(!guard.awaitingStop(task,input.attemptId())) throw new IllegalStateException("Attempt is no longer interrupted");
         if(guard.unknownTask(task)) throw new IllegalStateException("Reconcile each outstanding effect first");
         repo.jdbc().update("UPDATE execution_attempt SET stop_requested_at_epoch_ms=COALESCE(stop_requested_at_epoch_ms,?) WHERE id=?",System.currentTimeMillis(),input.attemptId());
         stopped(task,new Lease(String.valueOf(row.get("worker_id")),input.attemptId(),String.valueOf(row.get("lease_token"))));
         repo.jdbc().update("INSERT INTO execution_stop_evidence VALUES(?,?)",input.attemptId(),json);
-        repo.audit("PLAN:"+guard.contextRow(task).get("plan_id"),null,input.attemptId(),boundary.human(),"GUARDED_PROCESS_STOP_CONFIRMED",repo.encode(input));
+        repo.audit(managed ? "PLAN:"+guard.contextRow(task).get("plan_id") : "TASK:"+task,
+                null,input.attemptId(),boundary.human(),"GUARDED_PROCESS_STOP_CONFIRMED",json);
         return Map.of("state","CANCELLED","replay",false);
     }
     /** Called in the formal answer APPLIED transaction. Never starts work or dispatches a question. */

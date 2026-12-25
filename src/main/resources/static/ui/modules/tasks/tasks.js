@@ -27,6 +27,8 @@
   const utf8 = new TextEncoder();
   let selected = null;
   let editableInstruction = '';
+  let correctionTarget = null;
+  let awaitingAcceptance = false;
   let retryTarget;
   let retryCherry;
   const detailPreviews = [];
@@ -34,17 +36,23 @@
   let requestId = null, originalDraft = '';
   let tasks=[];
   let taskProgress = {};
+  let reworkTaskIds = new Set();
   let refreshGeneration = 0;
   let polling = false;
-  const taskPageSize = 40;
-  let taskPage = 0;
+  const pageSize = $('task-page-size'), jump = $('task-page-number');
+  let taskPage = 1, totalPages = 1, total = 0;
+  let searchTimer, browsing = 0;
+  let dependencyTasks = [], dependencyPage = 1, dependencyGeneration = 0, dependencyTimer;
+  const dependencySearch = $('task-dependency-search');
   const dependencies = new Map();
   const page = $('task-page'), picker = $('task-dependency-picker'), view = $('task-view');
   const statusLabels = Object.fromEntries([...state.options].map(option => [option.value, option.textContent]));
   statusLabels.YIELDING = '等待停止';
   statusLabels.INTERRUPTED = '中断，待核对';
   const statusNames = value => statusLabels[value] || value;
-  const displayedState = (task, progress = taskProgress[task.id.value]) => progress?.interrupted ? 'INTERRUPTED' : task.state;
+  const displayedState = (task, progress = taskProgress[task.id.value], rework = reworkTaskIds) =>
+    task.state === 'COMPLETED' && rework.has(task.id.value) ? 'REWORK' : progress?.interrupted ? 'INTERRUPTED'
+    : ['PAUSING','PAUSED'].includes(progress?.phase) ? progress.phase : task.state;
   const activeTask = task => ['CLAIMED','RUNNING','YIELDING'].includes(task.state);
   try {
     const saved = localStorage.getItem('aiw.task-list-view');
@@ -97,16 +105,17 @@
   }
 
   function openComposer() {
-    if (execution) return;
+    if (execution && create.elements.confirmCopy.disabled) return;
     if (!desktop.has(create)) {
       originalDraft = composerSnapshot();
       create.hidden = false;
     }
     desktop.open(create, {
-      title: '新建任务', icon: 'tasks', maxWidth: 1080,
+      title: correctionTarget ? '新建修正任务' : '新建任务', icon: 'tasks', maxWidth: 1080,
       canClose: () => !pending, canMinimize: () => !pending,
       beforeClose: canDiscardComposer, onClose: closeComposer
     });
+    if ($('task-advanced').open) loadDependencies(1);
     focusInstruction();
     activateEditor();
   }
@@ -115,9 +124,18 @@
     create.hidden = true;
     expandEditor(null);
     create.reset();
+    $('task-copy-confirm').hidden = true;
+    create.elements.confirmCopy.disabled = true;
+    correctionTarget = null;
+    $('task-correction').hidden = true;
+    create.elements.correctionReason.disabled = true;
     for (const {cherry} of richEditors.values()) cherry.setMarkdown('');
     for (const edit of create.querySelectorAll('[data-mode=editOnly]')) edit.click();
     checks?.replaceChildren();
+    clearTimeout(dependencyTimer);
+    dependencyGeneration++;
+    dependencyTasks = [];
+    $('task-dependency-pages').hidden = true;
     dependencies.clear();
     syncWorkspace();
     renderDependencies();
@@ -146,6 +164,8 @@
       : {cache:'no-store'});
     if (!response.ok) {
       const failure = await response.json().catch(() => null);
+      if (response.status === 404 && path.endsWith('/resolve-rework') && (!failure?.error || failure.error === 'Not Found'))
+        throw Error('找不到结束返工接口。请确认服务已更新，刷新后再核对任务。');
       throw Error(failure?.error || ('请求失败（HTTP ' + response.status + '）。请刷新核对任务状态。'));
     }
     return response.json();
@@ -242,9 +262,12 @@
     section.replaceChildren();
     section.hidden = !progress;
     if (!progress) return;
-    const phases = {INTERRUPTED:'租约已过期，经理正在核对执行证据', MODEL:'等待模型回复', TOOL:'正在执行工具操作',
+    const phases = {INTERRUPTED:'租约已过期，等待原员工重连或核对中断', MODEL:'等待模型回复', TOOL:'正在执行工具操作',
+      PAUSING:'已请求暂停，正在等待员工完成当前操作并确认。',
+      PAUSED:progress.attemptId ? '已暂停。继续时沿用本次执行，暂停期间仍占用员工名额，原期限继续计时。' : '已暂停领取。继续后仍需满足前置条件。',
       DELIVERING:'正在提交交付', STOPPING:'等待员工确认停止', CLAIMED:'已领取，等待开始', RUNNING:'执行中', YIELDING:'正在保存进度'};
     section.append(node('p', phases[progress.phase] || statusNames(task.state)));
+    if (!progress.attemptId) return;
     const facts = node('dl','');
     for (const [label, when] of [['最后心跳', progress.heartbeatAt], ['最后记录的进展', progress.lastProgressAt],
       ['当前操作开始', progress.operationStartedAt], ['租约到期', progress.leaseExpiresAt]]) {
@@ -261,6 +284,7 @@
     if (request !== detailRequest) return;
     const {task, attempts, dependsOn, role, successorTaskId} = detail;
     const changedTask = selected?.id.value !== id;
+    if (changedTask || selected.version !== task.version) $('task-rework-reason').value = '';
     if (changedTask) {
       control.reset();
     }
@@ -273,6 +297,9 @@
     }
     setEventAttempts(attempts, changedTask || !detailVisible());
     selected = task;
+    if (task.state === 'COMPLETED' && !detail.correctionTaskId && !detail.reworkResolution
+        && ['CHANGES_REQUIRED','INSUFFICIENT_EVIDENCE'].includes(detail.managerAcceptance?.verdict)) reworkTaskIds.add(id);
+    else reworkTaskIds.delete(id);
     if (detail.progress) taskProgress[id] = detail.progress;
     else delete taskProgress[id];
     renderTaskProgress(task, detail.progress);
@@ -311,6 +338,38 @@
       link.href = '/ui/tasks?task='+encodeURIComponent(successorTaskId);
       result.append(link);
     }
+    if (controllable(task) && task.state === 'CANCELLED' && detail.editableInstruction != null) {
+      const copy = node('button','复制为新任务');
+      copy.type = 'button';
+      copy.className = 'btn primary';
+      copy.onclick = () => {
+        if (desktop.has(create)) {
+          detailStatus.textContent = '请先保存或关闭已打开的任务草稿。';
+          return;
+        }
+        const heading = '\n\nAcceptance criteria:\n';
+        const content = detail.editableInstruction;
+        const pos = content.lastIndexOf(heading);
+        const instruction = pos < 0 ? content : content.slice(0, pos);
+        const acceptance = pos < 0 ? '' : content.slice(pos + heading.length);
+        for (const [key, value] of Object.entries({instruction, acceptance})) {
+          create.elements[key].value = value;
+          richEditors.get(key)?.cherry.setMarkdown(value);
+        }
+        $('task-role').value = '';
+        $('task-role').dispatchEvent(new Event('change'));
+        create.elements.reviewerId.value = '';
+        dependencies.clear();
+        renderDependencies();
+        $('task-copy-confirm').hidden = false;
+        create.elements.confirmCopy.disabled = false;
+        create.elements.confirmCopy.checked = false;
+        $('task-advanced').open = true;
+        requestId = null;
+        openComposer();
+      };
+      result.append(copy);
+    }
     if (controllable(task) && task.state==='WAITING_INPUT') {
       const link = node('a','打开待处理审批');
       link.href = '/ui/questions';
@@ -339,22 +398,77 @@
       if (attempt.handoff) record.append(node('p', attempt.handoff.manifest + ' · SHA-256 ' + attempt.handoff.sha256));
       result.append(record);
     }
-    if (controllable(task) && task.state === 'COMPLETED' && latest?.state === 'COMPLETED') {
+    awaitingAcceptance = false;
+    if (controllable(task) && !detail.reviewTask && task.state === 'COMPLETED' && latest?.state === 'COMPLETED') {
       const acceptance = node('section','');
-      acceptance.append(node('h3','经理验收'));
+      acceptance.append(node('h3',detail.reviewTaskId ? '交付验收' : '经理验收'));
+      if (detail.reviewTaskId) {
+        const link = node('a', '打开验收任务');
+        link.href = '/ui/tasks?task=' + encodeURIComponent(detail.reviewTaskId);
+        acceptance.append(link);
+      }
       const decision = detail.managerAcceptance;
       const verdicts = {ACCEPTED:'已验收', CHANGES_REQUIRED:'需要修正', INSUFFICIENT_EVIDENCE:'证据不足'};
       if (decision) {
         acceptance.append(node('p', verdicts[decision.verdict]), node('p', decision.reason));
-        if (detail.correctionTaskId) {
+        if (detail.reworkResolution) {
+          const resolution = detail.reworkResolution;
+          const confirmed = resolution.outcome === 'CONFIRMED';
+          const heading = node('h4', confirmed ? '已人工确认完成' : '已取消返工');
+          heading.dataset.i18nKey = confirmed ? 'tasks.resolve.confirmed' : 'tasks.resolve.cancelled';
+          const date = new Date(resolution.createdAt).toLocaleString(window.aiwI18n?.locale || 'en');
+          const record = node('p', [resolution.actor, date, resolution.reason].filter(Boolean).join(' · '));
+          record.dataset.i18nSkip = '';
+          acceptance.append(heading, record);
+        } else if (detail.correctionTaskId) {
           const correction = node('a','打开修正任务');
           correction.href = '/ui/tasks?task=' + encodeURIComponent(detail.correctionTaskId);
           acceptance.append(correction);
+        } else if (['CHANGES_REQUIRED','INSUFFICIENT_EVIDENCE'].includes(decision.verdict)) {
+          editableInstruction += '\n\nReview feedback for this attempt (keep the original scope):\n' + decision.reason;
+          if (detail.correctionRequired) {
+            acceptance.append(node('p','工作区输入已锁定或已有下游任务，如需继续修正，请新建关联修正任务。'));
+          } else {
+            const edit = node('button','补充资料并返工');
+            edit.type = 'button';
+            edit.className = 'btn primary';
+            edit.onclick = () => $('task-retry-edit').click();
+            acceptance.append(edit);
+          }
+          if (!execution) {
+            const fix = node('button','新建修正任务');
+            fix.type = 'button';
+            fix.className = 'btn ghost';
+            fix.onclick = () => {
+              if (desktop.has(create)) {
+                detailStatus.textContent = '请先保存或关闭已打开的任务草稿。';
+                return;
+              }
+              correctionTarget = {id, version:task.version};
+              $('task-correction').hidden = false;
+              create.elements.correctionReason.disabled = false;
+              create.elements.correctionReason.value = verdicts[decision.verdict];
+              create.elements.instruction.value = editableInstruction;
+              richEditors.get('instruction')?.cherry.setMarkdown(editableInstruction);
+              dependencies.set(id, summary(task));
+              renderDependencies();
+              $('task-advanced').open = true;
+              openComposer();
+            };
+            acceptance.append(fix);
+          } else {
+            const open = node('a','前往任务页新建修正任务');
+            open.href = '/ui/tasks?task=' + encodeURIComponent(id);
+            acceptance.append(open);
+          }
         }
       } else {
-        acceptance.append(node('p','待经理验收'));
+        awaitingAcceptance = detail.acceptancePending || !!detail.reviewTaskId;
+        acceptance.append(node('p', detail.reviewTaskId ? '待验收员工提交结论。如验收任务失败，可交给经理验收。'
+          : detail.acceptancePending ? '正在安排验收，请稍候。' : '暂无验收结论，请检查经理配置后手动验收。'));
         const review = node('button','交给经理验收');
         review.type = 'button';
+        review.disabled = detail.acceptancePending;
         review.className = 'btn ghost';
         review.onclick = () => perform(async () => {
           review.disabled = true;
@@ -365,7 +479,7 @@
             review.disabled = false;
           }
           detailStatus.textContent = '';
-          if (detailVisible()) await show(task.id.value);
+          await refresh();
         });
         acceptance.append(review);
       }
@@ -377,14 +491,23 @@
       recover.href = '/ui/authority?' + new URLSearchParams({stopTask:task.id.value}) + '#execution-recovery';
       result.append(recover);
     }
-    const retry = controllable(task) && (task.state === 'FAILED' && latest?.state === 'FAILED'
-      || task.state === 'COMPLETED' && detail.managerAcceptance?.verdict === 'CHANGES_REQUIRED' && !detail.correctionTaskId);
+    const retry = controllable(task) && task.state === 'FAILED' && latest?.state === 'FAILED';
+    const rework = controllable(task) && task.state === 'COMPLETED' && latest?.state === 'COMPLETED'
+      && !detail.reviewTask && !detail.reworkResolution && !detail.correctionTaskId
+      && ['CHANGES_REQUIRED','INSUFFICIENT_EVIDENCE'].includes(detail.managerAcceptance?.verdict);
+    $('task-rework-close').hidden = !rework;
     const cancel = controllable(task) && !detail.progress?.interrupted
       && ['READY','BLOCKED','CLAIMED','RUNNING','WAITING_INPUT'].includes(task.state) && !latest?.stopRequested;
     control.hidden = !retry && !cancel;
     control.dataset.action = retry ? 'retry' : 'cancel';
+    const pause = $('task-pause');
+    pause.hidden = pause.disabled = !cancel || !(['READY','BLOCKED'].includes(task.state) || detail.progress?.canPause);
+    const resuming = ['PAUSED','PAUSING'].includes(detail.progress?.phase);
+    pause.dataset.action = resuming ? 'resume' : 'pause';
+    pause.textContent = detail.progress?.phase === 'PAUSING' ? '撤回暂停请求' : resuming ? '继续执行' : '暂停执行';
     $('task-control-submit').textContent = retry ? '重试' : '取消任务';
-    $('task-retry-edit').hidden = !retry;
+    $('task-retry-edit').hidden = !(rework && !detail.correctionRequired)
+      && !(retry && !detail.reviewTask && task.skillRef !== 'workspace-work');
     render();
     if (open) {
       if (changedTask || !desktop.has(taskWindow)) {
@@ -426,37 +549,40 @@
     row.onclick = () => perform(() => show(task.id.value, true));
     return row;
   }
+  function pageLabel(page, pages, count) {
+    const values = {page, pages, count:count.toLocaleString(window.aiwI18n?.locale || 'zh-CN')};
+    return window.aiwI18n?.format('tasks.page.summary', values) || `第 ${page} / ${pages} 页，共 ${values.count} 条`;
+  }
+  function renderPagination() {
+    $('task-pagination').hidden = false;
+    $('task-first').disabled = $('task-prev').disabled = taskPage <= 1;
+    $('task-last').disabled = $('task-next').disabled = taskPage >= totalPages;
+    $('task-page-label').textContent = pageLabel(taskPage, totalPages, total);
+    jump.max = totalPages;
+    if (document.activeElement !== jump) jump.value = taskPage;
+  }
   function render() {
     const list = $('task-list');
-    const query = search.value.trim().toLocaleLowerCase();
-    const matches = tasks.filter(task => (!state.value || state.value === displayedState(task))
-      && (!query || [task.id.value, task.instruction].some(text => text.toLocaleLowerCase().includes(query))));
-    const lastPage = Math.max(0, Math.ceil(matches.length / taskPageSize) - 1);
-    taskPage = Math.min(taskPage, lastPage);
-    const visible = matches.slice(taskPage * taskPageSize, (taskPage + 1) * taskPageSize);
-    $('task-pagination').hidden = lastPage === 0;
-    $('task-prev').disabled = taskPage === 0;
-    $('task-next').disabled = taskPage === lastPage;
-    $('task-page-label').textContent = '第 ' + (taskPage + 1) + ' 页';
+    renderPagination();
     const layout = create.hidden ? view.querySelector(':checked').value : 'list';
     list.dataset.view = layout;
     list.replaceChildren();
-    if (!visible.length) {
-      list.append(node('p', tasks.length ? '没有符合筛选条件的任务。' : '尚无任务。'));
+    if (!tasks.length) {
+      list.append(node('p', state.value || search.value.trim() ? '没有符合筛选条件的任务。' : '尚无任务。'));
       return;
     }
     if (layout !== 'board') {
-      for (const task of visible) list.append(taskRow(task));
+      for (const task of tasks) list.append(taskRow(task));
       return;
     }
     const groups = [
       ['待开始', ['READY','BLOCKED']],
-      ['进行中或待处理', ['CLAIMED','RUNNING','YIELDING','WAITING_INPUT','INTERRUPTED']],
+      ['进行中或待处理', ['CLAIMED','RUNNING','YIELDING','WAITING_INPUT','INTERRUPTED','PAUSING','PAUSED','REWORK']],
       ['已结束', ['COMPLETED','CONTINUED','FAILED','CANCELLED']]
     ];
     for (const [title, states] of groups) {
       const column = node('section', '');
-      const rows = visible.filter(task => states.includes(displayedState(task)));
+      const rows = tasks.filter(task => states.includes(displayedState(task)));
       column.append(node('h3', title + ' · ' + rows.length));
       for (const task of rows) column.append(taskRow(task));
       list.append(column);
@@ -482,7 +608,7 @@
     }
     const previous = picker.value;
     picker.replaceChildren(new Option('选择任务', ''));
-    for (const task of tasks) {
+    for (const task of dependencyTasks) {
       if (task.subjectType !== 'user-task' || dependencies.has(task.id.value)) continue;
       picker.add(new Option(summary(task) + ' · ' + statusNames(task.state), task.id.value));
     }
@@ -504,30 +630,80 @@
     renderDependencies();
     picker.focus();
   };
-  async function refresh(background = false) {
-    const generation = ++refreshGeneration;
-    const filter = new URLSearchParams({view:'console'});
-    if (execution) filter.set('execution', execution);
+  async function fetchPage(page, size, q, filterState, scope) {
+    const filter = new URLSearchParams({view:'console', page, pageSize:size});
+    if (q.trim()) filter.set('q', q.trim());
+    if (filterState) filter.set('state', filterState);
+    if (scope) filter.set('execution', scope);
     const snapshot = await api(endpoint + '?' + filter);
-    if (generation !== refreshGeneration || background && pending) return;
-    const previous = new Map(tasks.map(task => [task.id.value, task]));
-    const changed = !background || snapshot.tasks.length !== tasks.length || snapshot.tasks.some(task => {
-      const old = previous.get(task.id.value);
-      return !old || displayedState(old) !== displayedState(task, snapshot.progress[task.id.value] ?? {})
-        || old.instruction !== task.instruction;
-    });
-    taskProgress = snapshot.progress;
-    const byId = new Map(snapshot.tasks.map(task => [task.id.value, task]));
-    tasks = changed ? snapshot.tasks : tasks.map(task => byId.get(task.id.value));
-    if (changed) {
+    if (!Number.isInteger(snapshot.totalPages)) throw Error('服务尚未支持任务分页，请更新服务后刷新。');
+    return snapshot;
+  }
+  async function loadDependencies(page) {
+    const generation = ++dependencyGeneration;
+    try {
+      const result = await fetchPage(page, 20, dependencySearch.value, '', null);
+      if (generation !== dependencyGeneration) return;
+      dependencyPage = result.page;
+      dependencyTasks = result.tasks;
+      $('task-dependency-pages').hidden = false;
+      $('task-dependency-prev').disabled = result.page === 1;
+      $('task-dependency-next').disabled = result.page === result.totalPages;
+      $('task-dependency-label').textContent = pageLabel(result.page, result.totalPages, result.total);
       renderDependencies();
-      render();
+    } catch (error) {
+      if (generation === dependencyGeneration) createStatus.textContent = error.message;
     }
+  }
+  $('task-advanced').addEventListener('toggle', () => {
+    if ($('task-advanced').open && !create.hidden) loadDependencies(1);
+  });
+  dependencySearch.oninput = () => {
+    clearTimeout(dependencyTimer);
+    dependencyGeneration++;
+    dependencyTimer = setTimeout(() => loadDependencies(1), 250);
+  };
+  dependencySearch.onkeydown = event => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    clearTimeout(dependencyTimer);
+    loadDependencies(1);
+  };
+  $('task-dependency-prev').onclick = () => loadDependencies(dependencyPage - 1);
+  $('task-dependency-next').onclick = () => loadDependencies(dependencyPage + 1);
+
+  async function refresh(background = false, requested = taskPage, listOnly = false) {
+    const generation = ++refreshGeneration;
+    const snapshot = await fetchPage(requested, pageSize.value, search.value, state.value, execution);
+    if (generation !== refreshGeneration || background && pending) return;
+    const rework = new Set(snapshot.reworkTaskIds);
+    const changed = !background || taskPage !== snapshot.page || total !== snapshot.total
+      || snapshot.tasks.length !== tasks.length || snapshot.tasks.some((task, index) => {
+      const old = tasks[index];
+      return old.id.value !== task.id.value || displayedState(old) !== displayedState(task, snapshot.progress[task.id.value] ?? {}, rework)
+        || old.instruction !== task.instruction || old.updatedAt !== task.updatedAt;
+    });
+    taskPage = snapshot.page;
+    totalPages = snapshot.totalPages;
+    total = snapshot.total;
+    const previousState = selected && displayedState(selected);
+    const current = selected && snapshot.tasks.find(task => task.id.value === selected.id.value);
+    if (selected && !current) {
+      const id = selected.id.value;
+      if (reworkTaskIds.has(id)) rework.add(id);
+      if (taskProgress[id]) snapshot.progress[id] = taskProgress[id];
+    }
+    taskProgress = snapshot.progress;
+    reworkTaskIds = rework;
+    tasks = snapshot.tasks;
+    if (changed) render();
+    if (listOnly) return;
     if (selected && detailVisible()) {
-      const current = byId.get(selected.id.value);
       const currentProgress = taskProgress[selected.id.value];
       const newAttempt = currentProgress?.attemptId && currentProgress.attemptId !== detailAttempts[0]?.id;
-      if (!background || current && (current.state !== selected.state || current.instructionRevision !== selected.instructionRevision || newAttempt))
+      if (!background || awaitingAcceptance || !current && (activeTask(selected) || previousState === 'REWORK')
+          || current && (displayedState(current) !== previousState || current.state !== selected.state
+              || current.instructionRevision !== selected.instructionRevision || newAttempt))
         await show(selected.id.value);
       else if (current) {
         selected = current;
@@ -557,6 +733,7 @@
     (row || search).focus({ preventScroll: true });
   }
   function currentFeedback() {
+    if ((correctionTarget || !create.elements.confirmCopy.disabled) && desktop.visible(create)) return createStatus;
     if (detailVisible()) return detailStatus;
     return desktop.visible(create) ? createStatus : status;
   }
@@ -821,11 +998,18 @@
         throw Error('请填写任务说明。');
       }
       if (!taskContentFits(instruction, acceptance)) throw Error(taskContentLimitMessage);
-      const task = await api(endpoint, {requestId, instruction, acceptance,
+      const draft = {requestId, instruction, acceptance, reviewerId:data.get('reviewerId') || null,
         dependsOn:[...dependencies.keys()].map(value => ({value})), memberId:data.get('memberId') || null,
         workspace:writable, workingDirectory:data.get('workingDirectory')?.trim() || null,
-        requiredChecks, price, commandApprovalMode:writable ? data.get('approvalProfile').toUpperCase() : null});
+        requiredChecks, price, commandApprovalMode:writable ? data.get('approvalProfile').toUpperCase() : null};
+      const task = correctionTarget
+        ? await api(path(correctionTarget.id) + '/corrections', {version:correctionTarget.version, reason:data.get('correctionReason'), task:draft})
+        : await api(endpoint, draft);
       desktop.close(create);
+      if (execution) {
+        location.assign('/ui/tasks?' + new URLSearchParams({task:task.id.value}));
+        return;
+      }
       await show(task.id.value, true);
       await refresh();
     });
@@ -889,12 +1073,41 @@
       }
     }, retryStatus);
   };
+  function resolveRework(outcome) {
+    const task = selected;
+    if (!task || $('task-rework-close').hidden) return;
+    const reason = $('task-rework-reason').value.trim();
+    const message = outcome === 'CONFIRMED'
+      ? window.aiwI18n?.t('tasks.resolve.confirmPrompt') || '确认问题已解决并人工通过验收？提交后将结束本次返工。'
+      : window.aiwI18n?.t('tasks.resolve.cancelPrompt') || '确认不再跟进本次返工？原任务保持执行完成，验收不会标记为通过。';
+    perform(async () => {
+      if (!await window.aiwConfirm(message, {title:summary(task)}) || selected !== task) return;
+      await api(path(task.id.value) + '/resolve-rework', {version:task.version, outcome, reason});
+      await refresh();
+    }, detailStatus);
+  }
+  $('task-rework-confirm').onclick = () => resolveRework('CONFIRMED');
+  $('task-rework-cancel').onclick = () => resolveRework('CANCELLED');
   control.onsubmit = event => {
     event.preventDefault();
     perform(async () => {
       if (!selected) return;
-      const body = {version:selected.version, reason:control.elements.reason.value};
-      await api(path(selected.id.value) + '/' + control.dataset.action, body);
+      const target = selected;
+      const id = target.id.value;
+      const body = {version:target.version, reason:control.elements.reason.value};
+      const action = event.submitter === $('task-pause') ? event.submitter.dataset.action : control.dataset.action;
+      if (activeTask(target)) {
+        // A heartbeat changes the version even when the same attempt is still running.
+        const current = await api(path(id));
+        if (current.task.state !== target.state || current.progress?.attemptId !== detailAttempts[0]?.id
+            || displayedState(current.task, current.progress ?? {}) !== displayedState(target)
+            || current.progress?.interrupted || current.attempts[0]?.stopRequested) {
+          await refresh();
+          throw Error('执行状态已变化，请核对后再操作。');
+        }
+        body.version = current.task.version;
+      }
+      await api(path(id) + '/' + action, body);
       control.reset();
       await refresh();
     });
@@ -910,20 +1123,46 @@
     render();
   };
   window.addEventListener('aiw:locale-changed', () => {
+    renderPagination();
     for (const time of $('task-list').querySelectorAll('time[datetime]'))
       time.textContent = new Date(time.dateTime).toLocaleString(window.aiwI18n.locale);
   });
-  function resetTaskPage() {
-    taskPage = 0;
-    render();
+  async function browse(requested, scroll = false) {
+    clearTimeout(searchTimer);
+    searchTimer = null;
+    browsing++;
+    status.textContent = '';
+    const request = refresh(false, requested, true);
+    const generation = refreshGeneration;
+    try {
+      await request;
+      if (generation === refreshGeneration && scroll) {
+        jump.value = taskPage;
+        $('task-list').scrollIntoView({block:'start'});
+      }
+    } catch (error) {
+      if (generation === refreshGeneration) status.textContent = error.message;
+    } finally {
+      browsing--;
+    }
   }
-  search.addEventListener('input',resetTaskPage);
-  state.addEventListener('change',resetTaskPage);
-  $('task-prev').onclick = () => { taskPage--; render(); };
-  $('task-next').onclick = () => { taskPage++; render(); };
+  search.oninput = () => {
+    clearTimeout(searchTimer);
+    refreshGeneration++;
+    searchTimer = setTimeout(() => browse(1), 250);
+  };
+  state.onchange = pageSize.onchange = () => browse(1);
+  $('task-first').onclick = () => browse(1, true);
+  $('task-prev').onclick = () => browse(taskPage - 1, true);
+  $('task-next').onclick = () => browse(taskPage + 1, true);
+  $('task-last').onclick = () => browse(totalPages, true);
+  $('task-jump').onsubmit = event => {
+    event.preventDefault();
+    browse(jump.valueAsNumber, true);
+  };
   $('task-refresh').onclick = () => perform(refresh);
   const progressTimer = setInterval(async () => {
-    if (document.hidden || pending || polling || retryEditor.open || !tasks.some(activeTask)) return;
+    if (document.hidden || pending || polling || browsing || searchTimer || retryEditor.open) return;
     polling = true;
     try { await refresh(true); }
     catch { /* Keep the last confirmed snapshot until the next refresh. */ }

@@ -70,15 +70,20 @@ public final class GuardContract {
             if(!Set.of("SUCCEEDED","FAILED","UNKNOWN").contains(state)) throw new IllegalArgumentException("Invalid actual outcome"); }
     }
     public record Reconcile(String operationId, String conclusion, String evidenceRef, String evidenceDigest) {
-        public Reconcile { text(operationId,128);text(evidenceRef,1024);hash(evidenceDigest);
+        public Reconcile { text(operationId,128);optionalEvidence(evidenceRef,evidenceDigest);
             if(!Set.of("SUCCEEDED","FAILED","NOT_STARTED").contains(conclusion)) throw new IllegalArgumentException("Explicit reconciliation conclusion required"); }
     }
     public record Yield(Lease lease, String operationId, FrozenRef checkpoint) {
         public Yield { Objects.requireNonNull(lease);text(operationId,128);Objects.requireNonNull(checkpoint); }
     }
     public record StopEvidence(String attemptId, String evidenceRef, String evidenceDigest, boolean allProcessesQuiescent) {
-        public StopEvidence { text(attemptId,128);text(evidenceRef,1024);hash(evidenceDigest);
+        public StopEvidence { text(attemptId,128);optionalEvidence(evidenceRef,evidenceDigest);
             if(!allProcessesQuiescent) throw new IllegalArgumentException("Actual process quiescence must be confirmed"); }
+    }
+    private static void optionalEvidence(String ref, String digest) {
+        if (ref == null && digest == null) return;
+        text(ref,1024);
+        hash(digest);
     }
     public record Delivery(String scope, String baseline, String resultRevision, List<String> changes,
                            List<String> commandsRun, List<String> checksNotRun, List<String> unresolved, List<FrozenRef> sources) {

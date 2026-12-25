@@ -26,6 +26,8 @@ public interface WorkTaskRepository {
                            LeaseToken leaseToken, Instant updatedAt);
     void recordControlEvent(String eventId, TaskId id, String attemptId, String action,
                             String actor, String reason, boolean warningConfirmed, Instant createdAt);
+    record Pause(String requestId, boolean acknowledged) {}
+    Optional<Pause> pendingPause(TaskId id, String attemptId);
     boolean cancellationRequested(TaskId id, LeaseToken token);
     void linkCorrection(TaskId completedTaskId, TaskId correctionTaskId,
                         String actor, String reason, Instant createdAt);
@@ -33,6 +35,9 @@ public interface WorkTaskRepository {
     List<WorkTask> findBySubjectAndState(String subjectType, String subjectId, TaskState state);
     List<WorkTask> findBySubject(String subjectType, String subjectId);
     List<WorkTask> findVisible(String actor, String execution);
+    record Page(List<WorkTask> tasks, int page, int pageSize, int total, int totalPages) {}
+    Page findVisiblePage(String actor, String execution, String state, String query, int page, int pageSize, long now);
+    List<String> findReworkIds(List<String> completedIds);
     boolean visible(TaskId taskId, String actor);
     boolean lock(TaskId id);
     boolean transitionState(TaskId id, TaskState expected, TaskState target, Instant updatedAt);

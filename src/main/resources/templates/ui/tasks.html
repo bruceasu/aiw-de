@@ -5,7 +5,7 @@
   <meta name="csrf-token" th:content="${csrfToken}">
   <title>任务 · AIW:DE</title>
   <link rel="stylesheet" href="/ui/modules/shared/console.css?v=list-pagination-1"><link rel="stylesheet" href="/ui/modules/shared/appearance.css">
-  <link rel="stylesheet" href="/ui/modules/tasks/tasks.css?v=diagram-1">
+  <link rel="stylesheet" href="/ui/modules/tasks/tasks.css?v=server-pages-1">
   <link rel="stylesheet" href="/ui/modules/editor/task-diagrams.css?v=1">
   <script src="/ui/modules/shared/appearance.js"></script><script src="/ui/modules/editor/task-diagrams.js?v=preview-5" defer></script>
   <script src="/ui/modules/editor/markdown-editor.js?v=live-file-1" defer></script>
@@ -69,6 +69,14 @@
         <form class="card task-compose" id="task-create" th:data-admin="${taskWorkspaceEnabled}"
               th:data-open-directory="${canOpenTaskDirectory}" hidden>
           <p id="task-create-status" class="task-feedback" role="status" aria-live="polite"></p>
+          <label id="task-copy-confirm" class="field" hidden>
+            <span>已复制取消任务的说明及验收条件。原任务可能已写入文件或执行命令，请先核对实际结果。</span>
+            <span><input type="checkbox" name="confirmCopy" disabled required> 我已重新确认角色、前置任务、工作区及命令设置</span>
+          </label>
+          <label id="task-correction" class="field" hidden>关联修正的操作理由（仅记录，不发送给模型）
+            <input name="correctionReason" maxlength="2000" disabled required>
+            <span class="help">请核对修正说明，按需重新选择工作区和检查命令。原任务的授权不会转移。</span>
+          </label>
           <div class="task-form-section">
             <fieldset class="task-options" th:if="${taskWorkspaceEnabled}">
               <legend>执行方式</legend>
@@ -196,14 +204,27 @@
                         th:selected="${role.id == selectedTaskRole}"></option>
               </select></div>
               <p class="help" th:if="${taskRoleUnavailable}" id="task-role-unavailable">此角色目前不可用，请选择另一个角色或「不指定角色」。</p>
+              <div class="task-role-row"><label for="task-reviewer">验收员工</label><select class="input" name="reviewerId" id="task-reviewer">
+                <option value="">由经理验收</option>
+                <option th:each="role : ${taskRoles}" th:value="${role.id}" th:text="${role.name}"></option>
+              </select></div>
+              <p class="help">请选择其他角色。验收员工会收到任务要求、员工报告和交付记录，无权修改原工作区。</p>
             </section>
             <section class="task-options">
               <h3>前置任务 <span class="muted">选填</span></h3>
               <p class="help">需要等待其他任务成功，或接收它的交付成果时才添加。</p>
+              <label class="field"><span data-i18n-key="tasks.page.searchDependencies">搜索前置任务</span>
+                <input id="task-dependency-search" type="search" maxlength="160">
+              </label>
               <div class="task-inline">
                 <label class="field">选择可添加的任务<select id="task-dependency-picker"></select></label>
                 <button type="button" class="btn ghost" id="task-add-dependency" disabled>添加</button>
                 <button type="button" class="btn ghost" id="task-clear-dependencies" hidden>清空</button>
+              </div>
+              <div class="list-pagination" id="task-dependency-pages" hidden>
+                <button type="button" class="btn ghost" id="task-dependency-prev">上一页</button>
+                <span class="muted" id="task-dependency-label" aria-live="polite"></span>
+                <button type="button" class="btn ghost" id="task-dependency-next">下一页</button>
               </div>
               <ul id="task-dependencies" class="task-dependencies"></ul>
             </section>
@@ -267,16 +288,31 @@
               <option value="">所有状态</option><option value="READY">待领取</option>
               <option value="BLOCKED">等待前置任务</option><option value="CLAIMED">已领取</option>
               <option value="RUNNING">执行中</option><option value="WAITING_INPUT">等待审批</option>
+              <option value="PAUSING">等待暂停</option><option value="PAUSED">已暂停</option>
               <option value="CONTINUED">已接续</option><option value="COMPLETED">执行完成</option>
+              <option value="REWORK" data-i18n-key="message.pending-rework">待返工</option>
               <option value="FAILED">失败</option><option value="INTERRUPTED">中断，待核对</option>
               <option value="CANCELLED">已取消</option>
             </select></label>
           </div>
           <div id="task-list" class="task-list"></div>
           <nav class="list-pagination" id="task-pagination" aria-label="任务分页" hidden>
-            <button type="button" class="btn ghost" id="task-prev">上一页</button>
+            <label><span data-i18n-key="tasks.page.size">每页条数</span>
+              <select id="task-page-size">
+                <option>20</option><option selected>40</option><option>80</option><option>100</option>
+              </select>
+            </label>
             <span class="muted" id="task-page-label" aria-live="polite"></span>
+            <button type="button" class="btn ghost" id="task-first" data-i18n-key="tasks.page.first">首页</button>
+            <button type="button" class="btn ghost" id="task-prev">上一页</button>
             <button type="button" class="btn ghost" id="task-next">下一页</button>
+            <button type="button" class="btn ghost" id="task-last" data-i18n-key="tasks.page.last">末页</button>
+            <form id="task-jump">
+              <label><span data-i18n-key="tasks.page.number">页码</span>
+                <input id="task-page-number" type="number" min="1" step="1" required>
+              </label>
+              <button type="submit" class="btn ghost" data-i18n-key="tasks.page.go">跳转</button>
+            </form>
           </nav>
         </section>
       </div>
@@ -299,9 +335,23 @@
     </div>
     <section id="task-progress" class="task-progress" aria-label="当前执行进展" hidden></section>
     <div id="task-result"></div>
+    <section id="task-rework-close" hidden>
+      <h3 data-i18n-key="tasks.resolve.title">结束返工</h3>
+      <p class="help" data-i18n-key="tasks.resolve.help">已由其他人处理好，可确认完成。如无需再修正，可取消返工。两项操作都会保留原验收记录，不会再次派工。</p>
+      <label class="field"><span data-i18n-key="tasks.resolve.reason">操作理由（选填，仅记录，不发送给模型）</span>
+        <input id="task-rework-reason" maxlength="2000" autocomplete="off">
+      </label>
+      <div class="form-actions">
+        <button type="button" class="btn primary" id="task-rework-confirm" data-i18n-key="tasks.resolve.confirm">确认完成</button>
+        <button type="button" class="btn ghost" id="task-rework-cancel" data-i18n-key="tasks.resolve.cancel">取消返工</button>
+      </div>
+    </section>
     <form id="task-control" hidden>
-      <label class="field">操作理由<input name="reason" maxlength="2000" required></label>
-      <button class="btn" id="task-control-submit" type="submit"></button>
+      <label class="field">操作理由（仅记录，不发送给模型）<input name="reason" maxlength="2000" required></label>
+      <div class="form-actions">
+        <button class="btn ghost" id="task-pause" type="submit" hidden></button>
+        <button class="btn" id="task-control-submit" type="submit"></button>
+      </div>
     </form>
   </section>
   <section class="task-detail-preview task-events-panel" id="task-events-panel" role="tabpanel" aria-labelledby="task-events-tab" tabindex="0" hidden>
@@ -331,7 +381,8 @@
         <svg aria-hidden="true"><use href="#task-icon-split"/></svg>
       </button>
     </div>
-    <label class="field">操作理由<input name="reason" maxlength="2000" required></label>
+    <p class="help">请在任务说明中补充资料、证据或检查要求。保存后，员工会收到修改后的内容。</p>
+    <label class="field">操作理由（仅记录，不发送给模型）<input name="reason" maxlength="2000" required></label>
     <p class="task-feedback" id="task-retry-status" role="status" aria-live="polite"></p>
     <button class="btn primary" id="task-retry-save" type="submit">保存并重试</button>
   </form>
@@ -367,5 +418,5 @@
   <p id="task-diagram-status" role="status" aria-live="polite"></p>
   <div id="task-diagram-frame"></div>
 </dialog>
-<script src="/ui/modules/tasks/tasks.js?v=usage-only" defer></script>
+<script src="/ui/modules/tasks/tasks.js?v=server-pages-1" defer></script>
 </body></html>

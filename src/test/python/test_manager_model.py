@@ -24,6 +24,8 @@ class ManagerModelTest(unittest.TestCase):
         self.assertIn("CHANGES_REQUIRED", prompt)
         self.assertIn("INSUFFICIENT_EVIDENCE", prompt)
         self.assertIn("handoff reference alone do not prove acceptance", prompt)
+        self.assertIn("smallest missing proof", prompt)
+        self.assertIn("linked correction", prompt)
 
     def test_api_protocols_return_text_and_do_not_offer_tools(self):
         client = Mock()

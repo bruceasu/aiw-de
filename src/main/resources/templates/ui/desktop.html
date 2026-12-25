@@ -54,8 +54,8 @@
             <div class="desktop-widget-head"><h3 id="desktop-attention-title" data-console-icon="questions">Pending work</h3></div>
             <div class="desktop-attention">
               <a href="/ui/questions">Pending approvals</a>
-              <a th:if="${canOperate}" href="/ui/tasks?state=WAITING_USER">Tasks waiting for input</a>
-              <a th:if="${canOperate}" href="/ui/tasks?state=WAITING_MEMBER">Tasks waiting for configuration</a>
+              <a th:if="${canOperate}" href="/ui/tasks?state=REWORK" data-i18n-key="message.pending-rework">Pending rework</a>
+              <a th:if="${canOperate}" href="/ui/tasks?state=INTERRUPTED" data-i18n-key="message.pending-interruptions">Interruptions to resolve</a>
             </div>
           </section>
         </div>

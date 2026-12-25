@@ -1,4 +1,35 @@
 "use strict";
+const authorityTabs = [...document.querySelectorAll(".authority-tabs [role=tab]")];
+function showAuthorityTab(active) {
+  for (const tab of authorityTabs) {
+    const selected = tab === active;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+  }
+}
+function restoreAuthorityTab() {
+  const panel = location.hash.slice(1);
+  showAuthorityTab(authorityTabs.find(tab => tab.getAttribute("aria-controls") === panel) || authorityTabs[0]);
+}
+for (const [index, tab] of authorityTabs.entries()) {
+  tab.onclick = () => {
+    showAuthorityTab(tab);
+    history.replaceState(history.state, "", "#" + tab.getAttribute("aria-controls"));
+  };
+  tab.onkeydown = event => {
+    const count = authorityTabs.length;
+    const next = {ArrowLeft:(index + count - 1) % count, ArrowRight:(index + 1) % count, Home:0, End:count - 1}[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    authorityTabs[next].focus();
+    authorityTabs[next].click();
+  };
+}
+restoreAuthorityTab();
+window.addEventListener("hashchange", restoreAuthorityTab);
+document.getElementById("authority-refresh").onclick = () => location.reload();
+
 const result = document.getElementById("authority-result");
 function feedback(message, tone = "success", needsLogin = false) {
   result.hidden = false;
@@ -98,6 +129,7 @@ for (const host of document.querySelectorAll("[data-authority-record-table]")) {
   const body = table.createTBody();
   for (const row of rows) {
     const tr = body.insertRow();
+    if (key === "effects") tr.dataset.operation = row.operation_id;
     for (const column of schema.columns) tr.append(recordCell(row, column));
   }
   host.className = "table-wrap";
@@ -120,14 +152,14 @@ async function post(path, body = {}) {
       "Current owner, identity and action authority required": "当前登录身份、所有者或操作权限不匹配（403）。请核对身份绑定。",
       "Reload authoritative state or query the original request receipt": "状态或版本已变化（409）。请刷新状态或查看原请求回执。"
     };
-    const message = typeof problem?.message === "string" ? genericMessages[problem.message] || problem.message : fallback;
+    const message = response.status === 409 && path.endsWith("/stopped")
+      ? "未取消任务。原执行可能已恢复，或仍有操作未核对。请刷新后核对当前状态。"
+      : typeof problem?.message === "string" ? genericMessages[problem.message] || problem.message : fallback;
     const error = new Error(message);
     if (typeof problem?.field === "string") error.field = problem.field;
     throw error;
   }
-  const payload = await response.json();
-  feedback("操作已记录。请刷新当前状态，核对实际结果。");
-  return payload;
+  return response.json();
 }
 function form(id, submit) {
   const node = document.getElementById(id);
@@ -138,10 +170,17 @@ function form(id, submit) {
     if (current.dataset.submitting === "true") return;
     const fields = Object.fromEntries(new FormData(current));
     const button = current.querySelector('button[type="submit"], button:not([type])');
+    current.after(result);
+    result.hidden = true;
     current.dataset.submitting = "true";
     current.setAttribute("aria-busy", "true");
     if (button) button.disabled = true;
-    try { await submit(fields); }
+    const controls = [...current.querySelectorAll("select, input, button[type=button]")].filter(item => !item.disabled);
+    controls.forEach(item => item.disabled = true);
+    try {
+      const message = await submit(fields);
+      if (message) feedback(message);
+    }
     catch (error) {
       feedback(error.message, "error", error.needsLogin);
       const field = error.field && current.elements.namedItem(error.field);
@@ -154,6 +193,7 @@ function form(id, submit) {
     finally {
       delete current.dataset.submitting;
       current.removeAttribute("aria-busy");
+      controls.forEach(item => item.disabled = false);
       if (button) button.disabled = false;
     }
   });
@@ -164,120 +204,125 @@ form("execution-control", async value => {
   const revision = document.getElementById("execution-control").elements.planId.selectedOptions[0].dataset.revision;
   if (value.action === "revoke" && !await window.aiwConfirm(recoveryText("execution.control.confirm-revoke", "撤销这个任务的执行权限？"), {danger:true})) return;
   await post("/execution-policies/" + encodeURIComponent(value.planId) + "/" + value.action, { revision: Number(revision) });
+  return "操作已记录。请刷新当前状态，核对实际结果。";
 });
-
-function setEvidence(form, ref, digest, message) {
-  form.elements.evidenceRef.value = ref;
-  form.elements.evidenceDigest.value = digest;
-  form.querySelector("[data-evidence-status]").textContent = message;
-}
-
-function resetEvidence(form, message) {
-  form.querySelector("[data-evidence-file]").value = "";
-  setEvidence(form, "", "", message);
-}
-
-function bindEvidenceFile(form) {
-  const input = form.querySelector("[data-evidence-file]");
-  input.onchange = async () => {
-    const file = input.files[0];
-    setEvidence(form, "", "", "");
-    if (!file) return;
-    try {
-      const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
-      if (input.files[0] !== file) return;
-      const digest = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
-      setEvidence(form, file.name, digest, recoveryText("execution.recovery.file-ready", "已读取证据文件。") + " " + file.name);
-    } catch (_) {
-      if (input.files[0] === file)
-        setEvidence(form, "", "", recoveryText("execution.recovery.file-error", "无法读取证据。请重新选择文件。"));
-    }
-  };
-}
-
-function requireEvidence(value) {
-  if (!value.evidenceRef || !/^[0-9a-f]{64}$/.test(value.evidenceDigest))
-    throw new Error(recoveryText("execution.recovery.file-required", "请先选择已核对的证据文件。"));
-}
 
 const stopTask = new URLSearchParams(location.search).get("stopTask");
 const stopForm = document.getElementById("execution-stopped");
+const effectForm = document.getElementById("execution-reconcile");
+const backToStop = document.getElementById("execution-back-to-stop");
+const selectedStopTask = () => stopForm?.elements.attemptId.selectedOptions[0]?.dataset.task;
+function pendingEffects(task) {
+  if (!task || !effectForm) return [];
+  return [...effectForm.elements.operationId.options].filter(option => option.dataset.task === task);
+}
+function showStopRequirements() {
+  if (!stopForm) return;
+  const task = selectedStopTask();
+  const count = pendingEffects(task).length;
+  document.getElementById("execution-stop-note").textContent = count
+    ? "此任务还有 " + count + " 项操作未核对。请逐项记录实际结果，再确认停止。"
+    : task ? "确认进程和工具已停止后，请勾选并提交。" : "";
+  document.getElementById("execution-check-effects").hidden = !count;
+  stopForm.querySelector('button[type="submit"]').disabled = count > 0;
+  backToStop.hidden = !task || count > 0;
+}
+backToStop.onclick = () => {
+  document.getElementById("execution-stop-panel").open = true;
+  stopForm.scrollIntoView({block:"center"});
+  stopForm.elements.allProcessesQuiescent.focus({preventScroll:true});
+};
 if (stopTask) document.getElementById("execution-stop-panel").open = true;
 if (stopForm) {
-  bindEvidenceFile(stopForm);
   const choice = stopForm.elements.attemptId;
-  const evidence = document.getElementById("execution-stop-evidence");
   const back = document.getElementById("execution-stop-return");
-  const updateEvidence = () => {
-    const selected = choice.selectedOptions[0].dataset;
-    const automatic = Boolean(selected.evidenceRef && selected.evidenceDigest);
-    evidence.hidden = !selected.task;
-    evidence.open = Boolean(selected.task);
-    stopForm.querySelector("[data-external-evidence]").hidden = automatic;
+  document.getElementById("execution-check-effects").onclick = () => {
+    const next = pendingEffects(selectedStopTask())[0];
+    if (!next || effectForm.dataset.submitting === "true") return;
+    document.getElementById("execution-unknown-panel").open = true;
+    const picker = effectForm.elements.operationId;
+    if (picker.value !== next.value) {
+      picker.value = next.value;
+      picker.dispatchEvent(new Event("change"));
+    }
+    effectForm.scrollIntoView({block:"center"});
+    picker.focus({preventScroll:true});
+  };
+  const updateStop = () => {
+    showStopRequirements();
+    back.hidden = !selectedStopTask();
+    if (!back.hidden) back.href = "/ui/tasks?" + new URLSearchParams({task: selectedStopTask()});
     stopForm.elements.allProcessesQuiescent.checked = false;
-    resetEvidence(stopForm, selected.task && !automatic
-      ? recoveryText("execution.recovery.remote-evidence", "请在员工所在设备确认进程已停止，再选择退出证据。") : "");
-    if (automatic)
-      setEvidence(stopForm, selected.evidenceRef, selected.evidenceDigest,
-        recoveryText("execution.recovery.local-evidence", "已找到本机执行记录，请核对后确认。") + " " + selected.evidenceRef);
   };
   const preselected = [...choice.options].find(option => stopTask && option.dataset.task === stopTask);
   if (preselected) choice.value = preselected.value;
-  choice.addEventListener("change", updateEvidence);
-  updateEvidence();
+  choice.addEventListener("change", updateStop);
+  updateStop();
+  // A matching task heartbeat can make the open stop form stale without changing the attempt ID.
+  let checking = false;
+  setInterval(async () => {
+    const task = selectedStopTask();
+    const attempt = choice.value;
+    if (!task || checking || document.hidden || document.getElementById("execution-recovery").hidden
+        || !document.getElementById("execution-stop-panel").open) return;
+    checking = true;
+    try {
+      const response = await fetch("/api/tasks/" + encodeURIComponent(task), {cache:"no-store"});
+      if (!response.ok) return;
+      const {progress} = await response.json();
+      if (choice.value !== attempt || stopForm.dataset.submitting || effectForm?.dataset.submitting
+          || progress?.attemptId !== attempt || progress.interrupted || progress.phase === "STOPPING") return;
+      for (const option of pendingEffects(task)) option.remove();
+      choice.selectedOptions[0].remove();
+      choice.value = "";
+      updateStop();
+      stopForm.hidden = choice.options.length === 1;
+      stopForm.after(result);
+      feedback("原员工已恢复连接，正在接续本次执行。无需确认停止。");
+      back.href = "/ui/tasks?" + new URLSearchParams({task});
+      back.hidden = false;
+    } catch (_) { /* The server checks the current lease again on submission. */ }
+    finally { checking = false; }
+  }, 8000);
   form("execution-stopped", async value => {
     const option = choice.selectedOptions[0];
-    requireEvidence(value);
-    await post("/execution-tasks/" + encodeURIComponent(option.dataset.task) + "/stopped", {
-      attemptId: value.attemptId, evidenceRef: value.evidenceRef, evidenceDigest: value.evidenceDigest,
+    const response = await post("/execution-tasks/" + encodeURIComponent(option.dataset.task) + "/stopped", {
+      attemptId: value.attemptId,
       allProcessesQuiescent: value.allProcessesQuiescent === "on"
     });
+    if (response?.state !== "CANCELLED") throw new Error("未收到任务取消确认，请刷新并核对任务状态。");
     option.remove();
     choice.value = "";
-    updateEvidence();
+    updateStop();
     back.href = "/ui/tasks?" + new URLSearchParams({task: option.dataset.task});
     back.hidden = false;
+    stopForm.hidden = choice.options.length === 1;
+    return "已确认停止，任务已取消。可点击「查看任务」核对状态。";
   });
 }
-const effectForm = document.getElementById("execution-reconcile");
 if (effectForm) {
-  bindEvidenceFile(effectForm);
   const choice = effectForm.elements.operationId;
-  const picker = effectForm.querySelector("[data-external-evidence]");
-  let lookup = 0;
-  const updateEvidence = async () => {
-    const current = ++lookup;
-    const option = choice.selectedOptions[0];
-    picker.hidden = !option.value;
-    resetEvidence(effectForm, option.value ? recoveryText("execution.recovery.verify-result",
-      "请先到原工作区检查实际结果，再选择证据。") : "");
-    if (!option.value) return;
-    try {
-      const url = "/api/r1/authority/execution-tasks/" + encodeURIComponent(option.dataset.task) + "/recovery";
-      const response = await fetch(url, { credentials: "same-origin", cache: "no-store" });
-      if (!response.ok) return;
-      const {effects} = await response.json();
-      const found = effects?.find(effect => effect.id === option.value);
-      if (current !== lookup || effectForm.querySelector("[data-evidence-file]").files.length
-          || !found?.evidenceRef || !found.evidenceDigest) return;
-      picker.hidden = true;
-      setEvidence(effectForm, found.evidenceRef, found.evidenceDigest,
-        recoveryText("execution.recovery.local-evidence", "已找到本机执行记录，请核对后确认。") + " " + found.evidenceRef);
-    } catch (_) { /* The local file picker is available when no server evidence can be loaded. */ }
-  };
-  const matching = [...choice.options].filter(option => stopTask && option.dataset.task === stopTask);
+  const matching = pendingEffects(stopTask);
   if (matching.length) {
     document.getElementById("execution-unknown-panel").open = true;
     if (matching.length === 1) choice.value = matching[0].value;
   }
-  choice.addEventListener("change", updateEvidence);
-  updateEvidence();
+  choice.addEventListener("change", () => { effectForm.elements.conclusion.value = ""; });
   form("execution-reconcile", async value => {
-    requireEvidence(value);
+    const task = choice.selectedOptions[0].dataset.task;
     await post("/execution-effects/reconcile", value);
+    const table = document.querySelector('[data-authority-record-table="effects"]');
+    for (const row of table.querySelectorAll("tr[data-operation]")) {
+      if (row.dataset.operation === value.operationId) row.remove();
+    }
+    if (!table.querySelector("tr[data-operation]")) table.textContent = recordTables.effects.empty;
     choice.selectedOptions[0].remove();
-    choice.value = "";
+    const remaining = pendingEffects(task);
+    choice.value = remaining[0]?.value || "";
     effectForm.elements.conclusion.value = "";
-    updateEvidence();
+    effectForm.hidden = choice.options.length === 1;
+    showStopRequirements();
+    if (remaining.length) return "已记录实际结果。此任务还有 " + remaining.length + " 项操作待核对。";
+    return task === selectedStopTask() ? "该任务的操作已核对。请返回确认停止。" : "已记录实际结果。";
   });
 }

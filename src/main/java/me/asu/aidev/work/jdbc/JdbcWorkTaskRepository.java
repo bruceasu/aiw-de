@@ -16,6 +16,7 @@ import me.asu.aidev.worker.domain.WorkerId;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import javax.sql.DataSource;
@@ -92,6 +93,87 @@ public class JdbcWorkTaskRepository implements WorkTaskRepository {
                 (row,index)->mapTask(row),execution,actor);
     }
 
+    private static final String REWORK = """
+            t.state='COMPLETED' AND NOT EXISTS (
+                SELECT 1 FROM work_task_correction c WHERE c.completed_task_id=t.id)
+            AND EXISTS (
+                SELECT 1 FROM execution_attempt a
+                 WHERE a.task_id=t.id AND a.attempt_no=t.attempt_no AND a.state='COMPLETED'
+                   AND NOT EXISTS (SELECT 1 FROM work_task_control_event r WHERE r.id='rework-'||a.id)
+                   AND (SELECT e.action FROM work_task_control_event e
+                         WHERE e.task_id=t.id AND e.attempt_id=a.id AND e.action IN
+                           ('MANAGER_ACCEPTED','MANAGER_CHANGES_REQUIRED','MANAGER_INSUFFICIENT_EVIDENCE',
+                            'REVIEWER_ACCEPTED','REVIEWER_CHANGES_REQUIRED','REVIEWER_INSUFFICIENT_EVIDENCE')
+                         ORDER BY e.created_at_epoch_ms DESC, e.id DESC LIMIT 1)
+                       IN ('MANAGER_CHANGES_REQUIRED','MANAGER_INSUFFICIENT_EVIDENCE',
+                           'REVIEWER_CHANGES_REQUIRED','REVIEWER_INSUFFICIENT_EVIDENCE'))
+            """;
+
+    @Override
+    public List<String> findReworkIds(List<String> completedIds) {
+        String placeholders = String.join(",", java.util.Collections.nCopies(completedIds.size(), "?"));
+        return jdbc.queryForList("SELECT t.id FROM work_task t WHERE t.id IN (" + placeholders + ") AND " + REWORK,
+                String.class, completedIds.toArray());
+    }
+
+    // Match the task detail's phase precedence before counting or limiting rows.
+    private static final String ACTIVE_STATE = """
+            CASE WHEN t.state IN ('CLAIMED','RUNNING','YIELDING')
+                       AND a.id IS NOT NULL AND t.lease_expires_at_epoch_ms<=? THEN 'INTERRUPTED'
+                 WHEN t.state IN ('READY','BLOCKED') OR
+                      (t.state='RUNNING' AND a.stop_requested_at_epoch_ms IS NULL
+                       AND EXISTS (SELECT 1 FROM work_task_control_event s WHERE s.id='pausable-'||a.id))
+                 THEN COALESCE((
+                       SELECT CASE WHEN p.attempt_id IS NULL OR ack.id IS NOT NULL THEN 'PAUSED' ELSE 'PAUSING' END
+                         FROM work_task_control_event p
+                         LEFT JOIN work_task_control_event ack ON ack.id='ack-'||p.id
+                        WHERE p.task_id=t.id AND p.action='TASK_PAUSE_REQUESTED'
+                          AND COALESCE(p.attempt_id,'')=COALESCE(a.id,'')
+                          AND NOT EXISTS (SELECT 1 FROM work_task_control_event r WHERE r.id='continue-'||p.id)
+                        LIMIT 1),t.state)
+                 ELSE t.state END
+            """;
+
+    @Override
+    public Page findVisiblePage(String actor, String execution, String state, String query, int page, int pageSize, long now) {
+        var args = new ArrayList<Object>();
+        String from = " FROM work_task t";
+        String where = " WHERE " + VISIBLE;
+        args.add(actor);
+        if (execution != null) {
+            where += " AND EXISTS (SELECT 1 FROM execution_context x WHERE x.task_id=t.id AND x.plan_id=?)";
+            args.add(execution);
+        }
+        if (!query.isEmpty()) {
+            String pattern = "%" + query.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+            where += " AND (LOWER(t.id) LIKE LOWER(?) ESCAPE '!' OR LOWER(t.instruction) LIKE LOWER(?) ESCAPE '!')";
+            args.add(pattern);
+            args.add(pattern);
+        }
+        switch (state) {
+            case "" -> {}
+            case "REWORK" -> where += " AND " + REWORK;
+            case "READY", "BLOCKED", "CLAIMED", "RUNNING", "YIELDING", "PAUSED", "PAUSING", "INTERRUPTED" -> {
+                from += " LEFT JOIN execution_attempt a ON a.task_id=t.id AND a.lease_token=t.lease_token";
+                where += " AND t.state IN ('READY','BLOCKED','CLAIMED','RUNNING','YIELDING') AND " + ACTIVE_STATE + "=?";
+                args.add(now);
+                args.add(state);
+            }
+            default -> {
+                where += " AND t.state=?";
+                args.add(TaskState.valueOf(state).name());
+            }
+        }
+        int total = jdbc.queryForObject("SELECT COUNT(*)" + from + where, Integer.class, args.toArray());
+        int totalPages = total == 0 ? 1 : 1 + (total - 1) / pageSize;
+        int current = Math.min(page, totalPages);
+        args.add(pageSize);
+        args.add((current - 1) * pageSize);
+        var rows = jdbc.query("SELECT t.*" + from + where + " ORDER BY t.updated_at_epoch_ms DESC,t.id LIMIT ? OFFSET ?",
+                (rs, index) -> mapTask(rs), args.toArray());
+        return new Page(rows, current, pageSize, total, totalPages);
+    }
+
     @Override
     public boolean visible(TaskId id,String actor) {
         return !jdbc.queryForList("SELECT t.id FROM work_task t WHERE t.id=? AND "+VISIBLE,
@@ -161,6 +243,18 @@ public class JdbcWorkTaskRepository implements WorkTaskRepository {
                 ) VALUES(?,?,?,?,?,?,?,?)
                 """, eventId, id.value(), attemptId, action, actor, reason,
                 warningConfirmed ? 1 : 0, createdAt.toEpochMilli());
+    }
+
+    // Each pause has its own acknowledgement and resume IDs, even if two actions share a timestamp.
+    @Override
+    public Optional<Pause> pendingPause(TaskId id, String attemptId) {
+        return jdbc.query("""
+                SELECT p.id,ack.id AS acknowledged FROM work_task_control_event p
+                  LEFT JOIN work_task_control_event ack ON ack.id='ack-'||p.id
+                 WHERE p.task_id=? AND COALESCE(p.attempt_id,'')=? AND p.action='TASK_PAUSE_REQUESTED'
+                   AND NOT EXISTS (SELECT 1 FROM work_task_control_event r WHERE r.id='continue-'||p.id)
+                """, (row,i) -> new Pause(row.getString("id"),row.getString("acknowledged")!=null),
+                id.value(),attemptId==null?"":attemptId).stream().findFirst();
     }
 
     @Override
@@ -237,15 +331,21 @@ public class JdbcWorkTaskRepository implements WorkTaskRepository {
         return changed == 1;
     }
 
+    private static final String NOT_PAUSED = """
+            NOT EXISTS (SELECT 1 FROM work_task_control_event p
+                         WHERE p.task_id=%s.id AND p.attempt_id IS NULL AND p.action='TASK_PAUSE_REQUESTED'
+                           AND NOT EXISTS (SELECT 1 FROM work_task_control_event r WHERE r.id='continue-'||p.id))
+            """;
+
     @Override
     public List<WorkTask> findReadyCandidates() {
         return jdbc.query("""
                 SELECT id,task_type,state,subject_type,subject_id,required_capabilities,skill_ref,instruction,
                        repository_ref,base_revision,priority,version,instruction_revision,created_at_epoch_ms,updated_at_epoch_ms
                   FROM work_task
-                 WHERE state='READY' AND lease_token IS NULL
+                 WHERE state='READY' AND lease_token IS NULL AND %s
                  ORDER BY priority DESC, created_at_epoch_ms, id
-                """, (rs, rowNum) -> mapTask(rs));
+                """.formatted(NOT_PAUSED.formatted("work_task")), (rs, rowNum) -> mapTask(rs));
     }
 
     @Override
@@ -262,20 +362,22 @@ public class JdbcWorkTaskRepository implements WorkTaskRepository {
                          GROUP BY subject_type,subject_id
                   ) active
                     ON active.subject_type=wt.subject_type AND active.subject_id=wt.subject_id
-                 WHERE wt.state='READY' AND wt.lease_token IS NULL
-                """, (rs, rowNum) -> new ReadyTaskCandidate(mapTask(rs), rs.getInt("active_subject_leases")));
+                 WHERE wt.state='READY' AND wt.lease_token IS NULL AND %s
+                """.formatted(NOT_PAUSED.formatted("wt")), (rs, rowNum) -> new ReadyTaskCandidate(mapTask(rs), rs.getInt("active_subject_leases")));
     }
 
     @Override
     public Optional<TaskLease> claim(TaskId taskId, WorkerId workerId, LeaseToken leaseToken,
                                      Instant acquiredAt, Instant expiresAt, Instant heartbeatAt) {
+        // Read the pause events after any competing pause transaction has released the task row.
+        if (!lock(taskId)) return Optional.empty();
         int changed = jdbc.update("""
                 UPDATE work_task
                    SET state='CLAIMED', current_worker_id=?, lease_token=?,
                        lease_acquired_at_epoch_ms=?, lease_expires_at_epoch_ms=?, lease_heartbeat_at_epoch_ms=?,
                        attempt_no=attempt_no+1, version=version+1, updated_at_epoch_ms=?
-                 WHERE id=? AND state='READY' AND lease_token IS NULL
-                """, workerId.value(), leaseToken.value(), acquiredAt.toEpochMilli(), expiresAt.toEpochMilli(),
+                 WHERE id=? AND state='READY' AND lease_token IS NULL AND %s
+                """.formatted(NOT_PAUSED.formatted("work_task")), workerId.value(), leaseToken.value(), acquiredAt.toEpochMilli(), expiresAt.toEpochMilli(),
                 heartbeatAt.toEpochMilli(), acquiredAt.toEpochMilli(), taskId.value());
         return changed == 1
                 ? Optional.of(new TaskLease(taskId, workerId, leaseToken, acquiredAt, expiresAt, heartbeatAt))
@@ -375,6 +477,11 @@ public class JdbcWorkTaskRepository implements WorkTaskRepository {
                   FROM work_task
                  WHERE state IN ('CLAIMED','RUNNING','YIELDING')
                    AND lease_token IS NOT NULL AND lease_expires_at_epoch_ms<=?
+                   AND NOT (state='RUNNING' AND subject_type='user-task'
+                            AND NOT EXISTS (SELECT 1 FROM execution_context x WHERE x.task_id=work_task.id)
+                            AND EXISTS (SELECT 1 FROM execution_attempt a JOIN work_task_control_event c
+                                          ON c.attempt_id=a.id AND c.task_id=a.task_id AND c.action='TASK_RESUME_ENABLED'
+                                         WHERE a.task_id=work_task.id AND a.lease_token=work_task.lease_token))
                    AND (EXISTS (SELECT 1 FROM execution_context x WHERE x.task_id=work_task.id) OR subject_type='workflow-recommendation' OR NOT EXISTS (SELECT 1 FROM execution_attempt ea
                                     WHERE ea.lease_token=work_task.lease_token
                                       AND ea.stop_requested_at_epoch_ms IS NOT NULL))

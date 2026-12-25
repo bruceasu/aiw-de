@@ -20,7 +20,11 @@ public class ExecutionGuardController {
     public record DeliveryInput(Lease lease,Delivery delivery) {}
     @PostMapping("/api/r1/authority/execution-policies/{plan}/{action:pause|resume|revoke}") public Object control(@PathVariable String plan,@PathVariable String action,@RequestBody String raw) { return guard.control(plan,read(raw,Control.class).revision(),action); }
     @PostMapping("/api/r1/authority/execution-effects/reconcile") public Object reconcile(@RequestBody String raw) { return guard.reconcile(read(raw,Reconcile.class)); }
-    @PostMapping("/api/r1/authority/execution-tasks/{task}/stopped") public Object stopped(@PathVariable String task,@RequestBody String raw) { var input=read(raw,StopEvidence.class);return guard.managed(task)?yields.humanStopped(task,input):runs.humanNativeStopped(task,input); }
+    @PostMapping("/api/r1/authority/execution-tasks/{task}/stopped") public Object stopped(@PathVariable String task,@RequestBody String raw) {
+        var input=read(raw,StopEvidence.class);
+        return guard.managed(task) || guard.resumable(task,input.attemptId())
+                ? yields.humanStopped(task,input) : runs.humanNativeStopped(task,input);
+    }
     public Object context(String task,String raw) { return context(task,raw,"fixed"); }
     @PostMapping("/api/r1/worker-protocol/v1/tasks/{task}/execution-context/read") public Object context(@PathVariable String task,@RequestBody String raw,@RequestParam(defaultValue="fixed") String kind) {
         if("workbench".equals(kind))return workbench.machine(task,read(raw,me.asu.aidev.execution.config.WorkbenchContract.MachineCommand.class));

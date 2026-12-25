@@ -129,8 +129,9 @@ public class WorkerProtocolV1Controller {
 
     @PostMapping("/tasks/{taskId}/heartbeat")
     public HeartbeatResponse taskHeartbeat(@PathVariable String taskId, @RequestBody LeaseActionRequest request) {
-        return new HeartbeatResponse(executions.heartbeat(
-                new TaskId(taskId), workerId(request), leaseToken(request), request.externalSessionId()));
+        var state = executions.workerHeartbeat(new TaskId(taskId), workerId(request), leaseToken(request),
+                request.externalSessionId(), request.pausedAt());
+        return new HeartbeatResponse(state.stopRequested(), state.pauseId());
     }
 
     @PostMapping("/tasks/{taskId}/stop-acknowledgement")
@@ -231,10 +232,15 @@ public class WorkerProtocolV1Controller {
     public record ClaimRequest(String workerId,String capabilitiesDigest) {
         public ClaimRequest(String workerId) { this(workerId,null); }
     }
-    public record HeartbeatResponse(boolean stopRequested) {}
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public record HeartbeatResponse(boolean stopRequested, String pauseId) {}
     public record StopAcknowledgementRequest(String workerId, String leaseToken) {}
     public record HandoffRequest(String workerId,String leaseToken,me.asu.aidev.execution.application.TaskHandoffs.Reference handoff) {}
-    public record LeaseActionRequest(String workerId, String leaseToken, String externalSessionId) {}
+    public record LeaseActionRequest(String workerId, String leaseToken, String externalSessionId, String pausedAt) {
+        public LeaseActionRequest(String workerId, String leaseToken, String externalSessionId) {
+            this(workerId,leaseToken,externalSessionId,null);
+        }
+    }
     public record StartTaskRequest(String workerId, String leaseToken, String externalSessionId,
                                    String profileId, String profileVersion, String selectionReason) {}
     public record FailTaskRequest(String workerId, String leaseToken, String externalSessionId,

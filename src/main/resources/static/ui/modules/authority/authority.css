@@ -1,6 +1,7 @@
 /* Personal Worker authority uses the shared console shell and color tokens. */
 .authority-page .content{max-width:1400px;margin:0 auto;padding:28px 32px 48px}
 .authority-page [hidden]{display:none!important}
+.authority-page [role="tabpanel"]{scroll-margin-top:76px}
 .authority-intro{display:flex;justify-content:space-between;gap:32px;padding:8px 0 26px}
 .authority-intro-copy{max-width:740px;min-width:0}
 .authority-eyebrow{color:var(--accent);font-size:11px;font-weight:650;letter-spacing:.08em}

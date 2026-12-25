@@ -2,22 +2,22 @@
 <html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="csrf-token" th:content="${csrfToken}"><title>操作记录 · AIW:DE</title>
-<link rel="stylesheet" href="/ui/modules/shared/console.css"><link rel="stylesheet" href="/ui/modules/shared/appearance.css"><script src="/ui/modules/shared/appearance.js"></script><link rel="stylesheet" href="/ui/modules/authority/authority.css?v=permission-multiselect-1"><script src="/ui/modules/authority/authority.js?v=recovery-evidence-1" defer></script></head>
+<link rel="stylesheet" href="/ui/modules/shared/console.css"><link rel="stylesheet" href="/ui/modules/shared/appearance.css"><script src="/ui/modules/shared/appearance.js"></script><link rel="stylesheet" href="/ui/modules/authority/authority.css?v=tabs-1"><script src="/ui/modules/authority/authority.js?v=tabs-1" defer></script></head>
 <body><div class="app authority-page">
 <nav th:replace="~{ui/fragments :: nav('authority')}"></nav><main class="main">
 <header th:replace="~{ui/fragments :: topbar('操作记录','查看执行和秘书代办记录')}"></header>
 <div class="content">
   <div class="form-actions">
-    <a class="btn ghost" href="/ui/authority">刷新记录</a>
+    <button class="btn ghost" type="button" id="authority-refresh">刷新记录</button>
+  </div>
+  <div class="authority-tabs" role="tablist" aria-label="操作记录">
+    <button type="button" role="tab" id="recovery-tab" aria-selected="true" aria-controls="execution-recovery" data-i18n-key="execution.recovery.title">中断处理</button>
+    <button type="button" role="tab" id="audit-tab" aria-selected="false" tabindex="-1" aria-controls="authority-audit" data-i18n-key="authority.recent-operations">最近操作</button>
+    <button type="button" role="tab" id="permissions-tab" aria-selected="false" tabindex="-1" aria-controls="authority-execution" data-i18n-key="execution.control.title">工作区授权管理</button>
   </div>
   <p id="authority-result" class="authority-feedback" role="status" hidden></p>
-  <section class="card section" id="authority-audit">
-    <h2>最近操作</h2>
-    <div data-authority-record-table="audit"></div><span id="authority-records-audit" th:text="${audit}" hidden></span>
-  </section>
-  <section class="card section" id="execution-recovery">
-    <h2>中断处理</h2>
-    <p class="help" data-i18n-key="execution.recovery.steps">先核对待确认的操作结果，再确认员工进程和工具已经停止。证据可以选文件，页面会自动计算校验值。</p>
+  <section class="card section" id="execution-recovery" role="tabpanel" aria-labelledby="recovery-tab" tabindex="0">
+    <p class="help" data-i18n-key="execution.recovery.steps">先核对操作结果，再确认员工进程和工具已经停止。无需上传文件。</p>
 <details class="authority-disclosure" id="execution-stop-panel">
   <summary>确认任务与进程停止</summary>
   <p class="help" th:if="${#lists.isEmpty(stopCandidates)}">当前没有待确认停止的执行。可刷新此页核对最新状态。</p>
@@ -25,15 +25,12 @@
     <label class="field">选择中断的执行<select name="attemptId" required>
       <option value="">选择任务的执行尝试</option>
       <option th:each="candidate : ${stopCandidates}" th:value="${candidate.attemptId}" th:text="${candidate.label}"
-              th:attr="data-task=${candidate.taskId},data-evidence-ref=${candidate.evidenceRef},data-evidence-digest=${candidate.evidenceDigest}"></option>
+              th:attr="data-task=${candidate.taskId}"></option>
     </select></label>
-    <p id="execution-stop-evidence-note" class="help" role="status"></p>
-    <details id="execution-stop-evidence" hidden>
-      <summary>进程退出证据</summary>
-      <label class="field" data-external-evidence><span data-i18n-key="execution.recovery.select-file">选择证据文件</span><input type="file" data-evidence-file></label>
-      <input type="hidden" name="evidenceRef"><input type="hidden" name="evidenceDigest">
-      <p class="help" role="status" data-evidence-status></p>
-    </details>
+    <p class="help">需要接续执行时，请等待原员工恢复连接，不要确认停止。只有在进程和工具确实停止且要取消任务时才提交。此处不会远程终止进程。</p>
+    <p class="help" role="status"><span id="execution-stop-note"></span>
+      <button type="button" class="btn ghost" id="execution-check-effects" hidden>去核对操作结果</button>
+    </p>
     <label class="field"><input type="checkbox" name="allProcessesQuiescent" required>我已核验全部进程和工具已停止</label>
     <button class="btn warn-btn" type="submit">确认停止并取消此任务</button>
   </form>
@@ -44,6 +41,7 @@
       <summary data-i18n-key="execution.recovery.unknown-results">核对操作结果</summary>
       <div data-authority-record-table="effects"></div><span id="authority-records-effects" th:text="${executionEffects}" hidden></span>
       <form th:unless="${#lists.isEmpty(unknownOperations)}" id="execution-reconcile" class="form-grid authority-form">
+        <p class="help">请先确认操作已结束，检查工作区和执行记录。结果仍不确定时请勿猜测。</p>
         <label class="field"><span data-i18n-key="execution.recovery.select-operation">选择待核对的操作</span>
           <select name="operationId" required>
             <option value="" data-i18n-key="execution.recovery.choose-operation">请选择</option>
@@ -58,22 +56,20 @@
           <option value="FAILED" data-i18n-key="execution.recovery.failed">操作失败</option>
           <option value="NOT_STARTED" data-i18n-key="execution.recovery.not-started">操作未开始</option>
         </select></label>
-        <div data-external-evidence hidden>
-          <label class="field"><span data-i18n-key="execution.recovery.select-file">选择证据文件</span><input type="file" data-evidence-file></label>
-        </div>
-        <input type="hidden" name="evidenceRef"><input type="hidden" name="evidenceDigest">
-        <p class="help" role="status" data-evidence-status></p>
         <button class="btn warn-btn" type="submit" data-i18n-key="execution.recovery.record-outcome">记录实际结果</button>
       </form>
+      <button id="execution-back-to-stop" class="btn ghost" type="button" hidden>返回确认停止</button>
     </details>
     <details class="authority-disclosure">
       <summary data-i18n-key="execution.recovery.unknown-usage">待核对的用量和费用</summary>
       <div data-authority-record-table="meters"></div><span id="authority-records-meters" th:text="${executionMeters}" hidden></span>
     </details>
   </section>
-  <details class="card section authority-disclosure" id="authority-execution">
-    <summary data-i18n-key="execution.control.title">任务执行控制</summary>
-    <p class="help" data-i18n-key="execution.control.help">暂停会阻止新领取。恢复会重新允许领取。撤销会禁止该任务后续的受控操作。</p>
+  <section class="card section" id="authority-audit" role="tabpanel" aria-labelledby="audit-tab" tabindex="0" hidden>
+    <div data-authority-record-table="audit"></div><span id="authority-records-audit" th:text="${audit}" hidden></span>
+  </section>
+  <section class="card section" id="authority-execution" role="tabpanel" aria-labelledby="permissions-tab" tabindex="0" hidden>
+    <p class="help" data-i18n-key="execution.control.help">暂停授权会阻止新领取和部分命令，已开始的操作可能继续。恢复授权后可重新领取。撤销授权不可恢复。要暂停、继续或取消任务，请打开任务详情。</p>
     <p class="help" th:if="${#lists.isEmpty(executionPolicies)}" data-i18n-key="execution.control.empty">暂无可管理的工作区任务。</p>
     <form th:unless="${#lists.isEmpty(executionPolicies)}" id="execution-control" class="form-grid authority-form">
       <label class="field"><span data-i18n-key="execution.control.task">选择工作区任务</span>
@@ -86,9 +82,9 @@
       </label>
       <label class="field">操作<select name="action" required>
         <option value="" data-i18n-key="execution.recovery.choose-operation">请选择</option>
-        <option value="pause">暂停执行</option><option value="resume">恢复执行</option><option value="revoke">撤销执行权限</option>
+        <option value="pause">暂停授权</option><option value="resume">恢复授权</option><option value="revoke">撤销授权</option>
       </select></label>
-      <button class="btn primary" type="submit">确认执行控制</button>
+      <button class="btn primary" type="submit">确认变更授权</button>
     </form>
-  </details>
+  </section>
 </div></main></div></body></html>

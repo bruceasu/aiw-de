@@ -92,12 +92,15 @@ public class AuthorityPageController {
     public String page(Model model) {
         String actor=Objects.requireNonNull(boundary.human(),"Authenticated human required");
         model.addAttribute("audit",repo.encode(repo.recentAudit(actor)));
-        model.addAttribute("executionPolicies",repo.jdbc().queryForList("""
+        // SQLite returns numeric flags in raw row maps. Thymeleaf conditions need booleans.
+        model.addAttribute("executionPolicies",repo.jdbc().query("""
                 SELECT p.plan_id,p.revision,p.paused,p.revoked,COALESCE(NULLIF(t.instruction,''),p.plan_id) AS title
                   FROM execution_policy p JOIN authority_owner o ON o.id=p.owner_id
                   LEFT JOIN work_task t ON t.id=p.plan_id
                  WHERE o.actor=? ORDER BY p.confirmed_ms DESC LIMIT 100
-                """,actor));
+                """,(rs,i)->Map.of("plan_id",rs.getString("plan_id"),"revision",rs.getLong("revision"),
+                        "paused",rs.getBoolean("paused"),"revoked",rs.getBoolean("revoked"),
+                        "title",rs.getString("title")),actor));
         var effects=repo.jdbc().queryForList("""
                 SELECT e.operation_id,e.task_id,e.attempt_id,e.tool_id,e.state,
                        COALESCE(NULLIF(t.instruction,''),e.task_id) AS title
@@ -106,7 +109,13 @@ public class AuthorityPageController {
                  WHERE o.actor=? AND e.state IN ('STARTED','UNKNOWN') ORDER BY e.started_ms DESC LIMIT 100
                 """,actor);
         model.addAttribute("executionEffects",repo.encode(effects));
-        model.addAttribute("unknownOperations",effects.stream().filter(e->"UNKNOWN".equals(e.get("state"))).toList());
+        var candidates=stopCandidates(actor,null);
+        model.addAttribute("stopCandidates",candidates);
+        // Guard blocks confirmation on both states, even before lease recovery marks a lost operation UNKNOWN.
+        var stoppingTasks=new HashSet<>();
+        for(var candidate:candidates) stoppingTasks.add(candidate.get("taskId"));
+        model.addAttribute("unknownOperations",effects.stream().filter(e->"UNKNOWN".equals(e.get("state"))
+                || stoppingTasks.contains(e.get("task_id"))).toList());
         model.addAttribute("executionMeters",repo.encode(repo.jdbc().queryForList("""
                 SELECT m.attempt_id,m.task_id,m.usage_unknown,m.time_unknown,
                        m.settled AND p.price_unit IS NOT NULL AND m.cost_micros IS NULL AS cost_unknown
@@ -115,7 +124,6 @@ public class AuthorityPageController {
                         OR (m.settled AND p.price_unit IS NOT NULL AND m.cost_micros IS NULL))
                  ORDER BY m.started_ms DESC LIMIT 100
                 """,actor)));
-        model.addAttribute("stopCandidates",stopCandidates(actor,null));
         return "ui/authority";
     }
 
@@ -164,10 +172,13 @@ public class AuthorityPageController {
                   FROM work_task t JOIN execution_attempt a ON a.task_id=t.id AND a.lease_token=t.lease_token
                   LEFT JOIN execution_context x ON x.task_id=t.id
                   LEFT JOIN execution_policy ep ON ep.plan_id=x.plan_id
-                  JOIN authority_owner o ON o.id=ep.owner_id
+                  LEFT JOIN authority_owner o ON o.id=ep.owner_id
                   LEFT JOIN worker w ON w.id=a.worker_id
                   LEFT JOIN factory_worker_registration f ON f.worker_id=w.id
-                 WHERE o.actor=? AND (a.state='RUNNING' OR (a.state='CLAIMED' AND x.task_id IS NOT NULL))
+                 WHERE (o.actor=? OR (x.task_id IS NULL AND t.subject_id=? AND EXISTS (
+                     SELECT 1 FROM work_task_control_event c WHERE c.task_id=t.id AND c.attempt_id=a.id
+                       AND c.action='TASK_RESUME_ENABLED')))
+                   AND (a.state='RUNNING' OR (a.state='CLAIMED' AND x.task_id IS NOT NULL))
                    AND t.subject_type = 'user-task'
                    AND t.state IN ('CLAIMED','RUNNING','YIELDING') AND (t.lease_expires_at_epoch_ms<=? OR a.stop_requested_at_epoch_ms IS NOT NULL)
                    AND (? IS NULL OR t.id=?)
@@ -181,10 +192,10 @@ public class AuthorityPageController {
                     item.put("workflow",rs.getBoolean("workflow"));
                     item.put("directTask",rs.getBoolean("direct_task"));
                     item.put("label",preview(rs.getString("plan_title"))+" · #"+rs.getInt("attempt_no")+" · "+worker);
-                    var evidence=rs.getBoolean("local_exit")?factoryWorkers.exitEvidence(worker,rs.getLong("claimed_at")):null;
+                    var evidence=task!=null&&rs.getBoolean("local_exit")?factoryWorkers.exitEvidence(worker,rs.getLong("claimed_at")):null;
                     item.put("evidenceRef",evidence==null?"":evidence.reference());
                     item.put("evidenceDigest",evidence==null?"":evidence.digest());
                     return item;
-                },actor,System.currentTimeMillis(),task,task);
+                },actor,actor,System.currentTimeMillis(),task,task);
     }
 }
